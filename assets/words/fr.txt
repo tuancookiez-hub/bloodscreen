@@ -1,0 +1,134 @@
+Background	Arrière-plan
+Export	Exporter
+Zoom	Zoom
+Cut	Couper
+Speed	Vitesse
+Note	Annotation
+Delete	Supprimer
+Pictures	Image
+Own picture	Téléverser une image
+Colours that run	Dégradé
+One colour	Couleur
+Blur the background	Flou arrière-plan
+Space around	Marge
+Round corners	Arrondi
+Shadow	Ombre
+Motion blur of the camera	Flou de mouvement
+Crop the recording	Recadrer la vidéo
+Show the sound on the time line	Afficher la forme d'onde sur la piste de découpe
+Show the pointer	Afficher le curseur
+Default	Par défaut
+Size	Taille
+Smooth its way	Lissage
+Motion blur	Flou de mouvement
+Bounce when clicking	Rebond au clic
+Keep it inside the picture	Rogner au canevas
+Layout	Mise en page
+In the picture	Incrustation d'image
+Below	Empilement vertical
+Beside	Double cadre
+Hidden	Sans webcam
+Shape	Forme du flou
+Rectangle	Rectangle
+Oval	Ovale
+Drawn	Main levée
+Smaller while zoomed in	Réduire au zoom
+Mirror	Inverser la webcam
+Kind	Format
+Film (MP4)	Vidéo MP4
+Pictures a second	Fréquence d'images GIF
+Play again and again	GIF en boucle
+Source	Source
+Original	Source
+How near	Niveau de zoom
+Exactly	Zoom personnalisé
+Follow the pointer	Auto
+Turn in space	Rotation 3D
+Flat	Aucun
+Iso	Iso
+Left	Gauche
+Right	Droite
+The camera goes where the pointer goes.	La caméra suit la position du curseur enregistré
+Size of the squares	Taille des blocs de mosaique
+Text	Texte
+Picture	Image
+Arrow	Flèche
+Choose a picture	Téléverser une image
+Choose another picture	Téléverser une image
+Direction	Direction de la flèche
+Colour	Couleur
+Font	Style de police
+Comes in	Animation de texte
+At once	Aucune
+Fade	Fondu
+Rise	Monter
+Pop	Apparition
+Slide	Glisser à gauche
+Typed	Machine à écrire
+Pulse	Pulsation
+Colour of the letters	Couleur du texte
+Behind them	Arrière-plan
+Nothing	Aucun
+New recording	Retour à l'enregistreur
+Open	Ouvrir
+Save	Enregistrer
+Undo	Annuler
+Redo	Rétablir
+Stop the export	Annuler l'export
+Export GIF	Exporter le GIF
+Export film	Exporter la vidéo
+Show in folder	Afficher dans le dossier
+Done	Terminer
+Free	Libre
+Zooms by themselves where the pointer rested	Suggérer des zooms depuis le curseur
+Pause	Pause
+Go on	Reprendre l'enregistrement
+Throw this recording away	Annuler l'enregistrement
+Restart recording	Redémarrer l'enregistrement
+Stop	Arrêter l'enregistrement
+No webcam was found.	Aucune caméra trouvée
+Records what the computer plays	Désactiver l'audio système
+The computer's sound is off	Activer l'audio système
+Records the microphone	Désactiver le microphone
+The microphone is off	Activer le microphone
+Records the webcam	Désactiver la webcam
+The webcam is off	Activer la webcam
+The pointer is part of the picture	Utiliser le curseur éditable
+The pointer can be changed later	Utiliser le curseur système
+Close Bloodscreen	Fermer l'application
+Color Wheel	Roue chromatique
+Hold to preview zoom effect	Maintenir pour prévisualiser l'effet de zoom
+Google Fonts Import URL	URL d'import Google Fonts
+Add Font	Ajouter la police
+Please enter a valid Google Fonts URL	Veuillez saisir une URL Google Fonts valide
+Could not extract font family from URL	Impossible d'extraire la famille de polices depuis l'URL
+Please enter a font name	Veuillez saisir un nom de police
+Failed to add font	Échec de l'ajout de la police
+Language	Langue
+Keyboard Shortcuts	Raccourcis clavier
+Press a key…	Appuyez sur une touche…
+Reset to defaults	Réinitialiser les valeurs par défaut
+Auto captions	Sous-titres automatiques
+Minimum words per caption	Nombre minimum de mots par sous-titre
+Maximum words per caption	Nombre maximum de mots par sous-titre
+Generate	Générer
+Cancel	Annuler
+Transcribing speech…	Transcription de la parole…
+No speech was detected.	Aucune parole n'a été détectée.
+Could not generate captions.	Impossible de générer les sous-titres.
+This film has no sound.	Cette vidéo ne contient pas d'audio exploitable pour la transcription.
+Export stopped.	Export annulé
+The export broke off.	L'export a échoué
+Open App	Ouvrir l'application
+Add Zoom	Ajouter un zoom
+Add Trim	Ajouter une coupe
+Add Speed	Ajouter une vitesse
+Add Annotation	Ajouter une annotation
+Add Blur	Ajouter un flou
+Add Keyframe	Ajouter une image-clé
+Delete Selected	Supprimer la sélection
+Play / Pause	Lecture / Pause
+Quit	Quitter
+Hide beside the clock	Masquer le HUD
+Use vertical tray	Utiliser la barre verticale
+Save Diagnostics	Enregistrer les diagnostics

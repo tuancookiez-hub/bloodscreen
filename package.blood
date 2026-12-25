@@ -1,0 +1,29 @@
+Package {
+    name: "bloodscreen"
+    version: "0.1.0"
+    entry: "bloodscreen.main"
+    // Only Windows' own libraries, and no C. urlmon fetches a Google font when the user adds one, and nothing else.
+    ffi: Ffi {
+        symbols: [
+            "@indirect", "AppendMenuW", "BeginUpdateResourceW", "ChooseColorW", "CloseClipboard", "CloseHandle", "CoCreateInstance", "CoInitializeEx", "CoTaskMemAlloc", "CoTaskMemFree", "CreateCompatibleDC",
+            "CreateDIBSection", "CreateDirect3D11DeviceFromDXGIDevice", "CreateDirectoryW", "CreateFileMappingW", "CreateFileW", "CreatePopupMenu", "CreateProcessW", "CreateStreamOnHGlobal",
+            "CreateWindowExW", "D2D1CreateFactory", "D3D11CreateDevice", "DCompositionCreateDevice", "DWriteCreateFactory", "DefWindowProcW", "DeleteDC", "DeleteFileW", "DeleteObject", "DestroyMenu", "DestroyWindow",
+            "DispatchMessageW", "DragAcceptFiles", "DragFinish", "DragQueryFileW", "DrawIconEx", "DwmGetWindowAttribute", "DwmQueryThumbnailSourceSize", "DwmRegisterThumbnail",
+            "DwmSetWindowAttribute", "DwmUnregisterThumbnail", "DwmUpdateThumbnailProperties", "EmptyClipboard", "EndUpdateResourceW", "EnumDisplayMonitors", "FindClose",
+            "FindFirstFileW", "FindNextFileW", "FindWindowW", "GetAsyncKeyState", "GetClassNameW", "GetClientRect", "GetClipboardData", "GetCurrentProcessId", "GetCurrentThreadId",
+            "GetCursorInfo", "GetCursorPos", "GetDC", "GetDpiForMonitor", "GetFileAttributesW", "GetFileSizeEx", "GetForegroundWindow", "GetHGlobalFromStream", "GetIconInfo",
+            "GetKeyState", "GetLastError", "GetLocalTime", "GetModuleFileNameW", "GetModuleHandleW", "GetMonitorInfoW", "GetObjectW", "GetOpenFileNameW", "GetSaveFileNameW",
+            "GetSystemTimeAsFileTime", "GetTopWindow", "GetWindow", "GetWindowLongPtrW", "GetWindowPlacement", "GetWindowRect", "GetWindowThreadProcessId", "GlobalAlloc",
+            "GlobalLock", "GlobalSize", "GlobalUnlock", "InternalGetWindowText", "IsIconic", "IsWindow", "IsWindowVisible", "LoadCursorW", "LoadImageW", "MFCreateAttributes",
+            "MFCreateDXGIDeviceManager", "MFCreateMediaType", "MFCreateMemoryBuffer", "MFCreateSample", "MFCreateSinkWriterFromURL", "MFCreateSourceReaderFromMediaSource",
+            "MFCreateSourceReaderFromURL", "MFCreateVideoSampleAllocatorEx", "MFEnumDeviceSources", "MFStartup", "MapViewOfFile", "MessageBoxW", "MonitorFromPoint",
+            "MonitorFromWindow", "MoveFileExW", "MsgWaitForMultipleObjectsEx", "OpenClipboard", "PeekMessageW", "PostMessageW", "PostThreadMessageW", "QueryPerformanceCounter",
+            "QueryPerformanceFrequency", "ReadFile", "RegisterClassExW", "RegisterHotKey", "ReleaseCapture", "ReleaseDC", "RoGetActivationFactory", "SHGetKnownFolderPath",
+            "SelectObject", "SendMessageW", "SetCapture", "SetClipboardData", "SetCursor", "SetForegroundWindow", "SetProcessDpiAwarenessContext", "SetStretchBltMode",
+            "SetWindowDisplayAffinity", "SetWindowLongPtrW", "SetWindowPos", "SetWindowTextW", "ShellExecuteW", "Shell_NotifyIconW", "ShowWindow", "Sleep", "StretchBlt", "TerminateProcess", "TrackMouseEvent", "TrackPopupMenu",
+            "TranslateMessage", "URLDownloadToFileW", "UnregisterHotKey", "UpdateResourceW", "UrlMkSetSessionOption", "WaitForSingleObject", "WindowsCreateString", "WindowsDeleteString", "WriteFile", "bs_monitor", "bs_window",
+            "memmove", "timeBeginPeriod",
+        ]
+        windows: Link { libs: ["user32", "kernel32", "gdi32", "shell32", "ole32", "dwmapi", "d3d11", "d2d1", "dwrite", "dcomp", "runtimeobject", "shcore", "winmm", "comdlg32", "mf", "mfplat", "mfreadwrite", "mfuuid", "urlmon"] }
+    }
+}

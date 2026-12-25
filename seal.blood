@@ -1,0 +1,28 @@
+/// `seal`: the compiler cannot give a program an icon, so it makes the finished copy of itself.
+namespace bloodscreen
+
+priv fn word_at(b: Vec<u8>, i: u64) -> u64 { b[i].to_u64() | (b[i + 1].to_u64() << 8) }
+priv fn long_at(b: Vec<u8>, i: u64) -> u64 { word_at(b, i) | (word_at(b, i + 2) << 16) }
+priv fn seal(m: u64, icon_name: str, out: str) -> bool needs { Os, std.Unsafe } {
+    let .Some(program) = read_file(m, own_path(m)) else { return false }
+    let .Some(icon) = read_file(m, icon_name) else { return false }
+    if program.len() < 1024 || icon.len() < 6 { return false }
+    // 2 instead of 3: an app with windows, without a console.
+    let kind = long_at(program, 0x3C) + 92
+    program[kind] = 2u8
+    if !write_file(m, out, program.view_of()) { return false }
+    let _ = put_text(m + TEXT, TEXT_ROOM, out)
+    let h = Os.parts_begin(m + TEXT, 0i32)
+    let good = h != 0
+    let list = icon.slice(0, 6)
+    for i in 0..word_at(icon, 4) {
+        let e = 6 + i * 16
+        let (size, at) = (long_at(icon, e + 8), long_at(icon, e + 12))
+        let one = icon.slice(at, at + size)
+        good = good && Os.part_put(h, 3, i + 1, 1033u16, one.view_of(), size.to_u32()) != 0i32
+        list.append_move(icon.slice(e, e + 12))
+        push_short(mut list, i + 1)
+    }
+    good = good && Os.part_put(h, 14, 1, 1033u16, list.view_of(), list.len().to_u32()) != 0i32
+    good && Os.parts_end(h, 0i32) != 0i32
+}

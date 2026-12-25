@@ -1,0 +1,56 @@
+/// An open project with its films, ready to be drawn at any time.
+namespace bloodscreen
+
+struct Session { project: Project, file: str = "", film: Film, cam: Vec<Film> = [], scene: Scene, length: f64 }
+
+priv fn trail_for(m: u64, video: str) -> Trail needs { Os, std.Unsafe } { if read_words(m, "$video.cursor.json") is .Some(s) { read_trail(s) } else { Trail {} } }
+/// The project for a recording, with what lies beside it.
+priv fn project_for(m: u64, video: str) -> Project needs { Os, std.Unsafe } {
+    let p = Project { video: video.clone() }
+    if read_words(m, "${stem_of(p.video)}.session.json") is .Some(s) { if read_session(s) is .Some(q) { p.webcam = q.0; p.capture = q.1 } }
+    p
+}
+priv fn read_session(text: str) -> Option<(str, str)> { read_session_inner(text) catch { _ => .None } }
+priv fn read_session_inner(text: str) -> Option<(str, str)> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(bytes.view_of())
+    .Some((c.str_or("webcamVideoPath", "")?, c.str_or("cursorCaptureMode", "")?))
+}
+
+priv fn session_open(mut c: Card, name: str) -> Result<Session, str> needs { Os, Com, std.Unsafe } {
+    let (project, file) = (Project { video: name.clone() }, "")
+    if name.ends_with(".openscreen") || name.ends_with(".bloodscreen") {
+        let .Some(text) = read_words(c.m, name) else { return .Err("The project could not be read.") }
+        let .Some(p) = read_project(text) else { return .Err("This is not an OpenScreen project.") }
+        project = p
+        file = name.clone()
+        // A project that was moved together with its recording.
+        if !file_exists(c.m, project.video) { let near = "${folder_of(name)}\\${name_of(project.video)}"; if file_exists(c.m, near) { project.video = near } }
+    } else { project = project_for(c.m, name) }
+    if !file_exists(c.m, project.video) { return .Err("The recording is gone: ${project.video}") }
+    let .Some(film) = film_open(mut c, project.video) else { return .Err("Windows cannot read this film: ${project.video}") }
+    let trail = trail_for(c.m, project.video)
+    let cam: Vec<Film> = []
+    if project.webcam != "" && file_exists(c.m, project.webcam) { if film_open(mut c, project.webcam) is .Some(k) { cam.push(k) } }
+    let length = std.f64.max(film.length.to_f64() / 10000.0, 1.0)
+    let s = Session { project, file, film, cam, scene: Scene { home: folder_of(own_path(c.m)), trail }, length }
+    // A new recording gets its zooms by itself.
+    if s.file == "" && s.project.look.wand { s.add_zooms() }
+    .Ok(s)
+}
+fn Session.close(mut s: Session) needs { Com, std.Unsafe } { s.scene.close(); s.film.close(); if s.cam.len() > 0 { s.cam[0].close(); s.cam.clear() } }
+fn Session.add_zooms(mut s: Session) {
+    let found = suggest(s.scene.trail, s.length, s.project.look.zooms)
+    for (a, b, x, y) in found {
+        let id = next_id("zoom", [z.id.clone() for z in s.project.look.zooms])
+        s.project.look.zooms.push(Zoom { id, start: std.f64.round(a), end: std.f64.round(b), x: hold_in(x, 1.8), y: hold_in(y, 1.8), follow: s.project.look.follow_all, wand: true })
+    }
+}
+/// Draws the film as it is `t` milliseconds into the recording.
+fn Session.draw(mut s: Session, mut c: Card, to: Sheet, t: f64) needs { Os, Com, std.Unsafe } {
+    let at = (t * 10000.0).to_i64() + 2000i64
+    let _ = s.film.show(mut c, at)
+    let face: Option<Sheet> = .None
+    if s.cam.len() > 0 { let _ = s.cam[0].show(mut c, at); face = .Some(s.cam[0].picture) }
+    s.scene.draw(mut c, s.project.look, to, t, s.film.picture, face)
+}

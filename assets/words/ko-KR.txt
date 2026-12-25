@@ -1,0 +1,134 @@
+Background	배경
+Export	내보내기
+Zoom	줌
+Cut	트림
+Speed	속도
+Note	주석
+Delete	삭제
+Pictures	이미지
+Own picture	직접 업로드
+Colours that run	그라디언트
+One colour	색상
+Blur the background	배경 흐림
+Space around	여백
+Round corners	모서리 둥글기
+Shadow	그림자
+Motion blur of the camera	모션 블러
+Crop the recording	비디오 자르기
+Show the sound on the time line	트림 트랙에 오디오 파형 표시
+Show the pointer	커서 표시
+Default	기본
+Size	크기
+Smooth its way	부드러움
+Motion blur	모션 블러
+Bounce when clicking	클릭 바운스
+Keep it inside the picture	캔버스에 맞춰 자르기
+Layout	레이아웃
+In the picture	화면 속 화면
+Below	세로 배치
+Beside	듀얼 프레임
+Hidden	웹캠 없음
+Shape	블러 모양
+Rectangle	사각형
+Oval	타원
+Drawn	자유 곡선
+Smaller while zoomed in	확대 시 축소
+Mirror	웹캠 미러링
+Kind	형식
+Film (MP4)	MP4 비디오
+Pictures a second	GIF 프레임 속도
+Play again and again	GIF 반복
+Source	Source
+Original	Source
+How near	줌 레벨
+Exactly	커스텀 줌
+Follow the pointer	자동
+Turn in space	3D 회전
+Flat	없음
+Iso	Iso
+Left	왼쪽
+Right	오른쪽
+The camera goes where the pointer goes.	녹화된 커서 위치를 따라 카메라가 이동합니다
+Size of the squares	모자이크 블록 크기
+Text	텍스트
+Picture	이미지
+Arrow	화살표
+Choose a picture	이미지 업로드
+Choose another picture	이미지 업로드
+Direction	화살표 방향
+Colour	색상
+Font	폰트 스타일
+Comes in	텍스트 애니메이션
+At once	없음
+Fade	페이드
+Rise	상승
+Pop	팝
+Slide	왼쪽 슬라이드
+Typed	타자기
+Pulse	펄스
+Colour of the letters	텍스트 색상
+Behind them	배경
+Nothing	없음
+New recording	녹화로 돌아가기
+Open	열기
+Save	저장
+Undo	실행 취소
+Redo	다시 실행
+Stop the export	내보내기 취소
+Export GIF	GIF 내보내기
+Export film	비디오 내보내기
+Show in folder	폴더에 표시
+Done	완료
+Free	자유
+Zooms by themselves where the pointer rested	커서 기반 줌 제안
+Pause	일시정지
+Go on	녹화 재개
+Throw this recording away	녹화 취소
+Restart recording	녹화 다시 시작
+Stop	녹화 중지
+No webcam was found.	카메라를 찾을 수 없음
+Records what the computer plays	시스템 오디오 비활성화
+The computer's sound is off	시스템 오디오 활성화
+Records the microphone	마이크 비활성화
+The microphone is off	마이크 활성화
+Records the webcam	웹캠 비활성화
+The webcam is off	웹캠 활성화
+The pointer is part of the picture	편집 가능한 커서 사용
+The pointer can be changed later	시스템 커서 사용
+Close Bloodscreen	앱 닫기
+Color Wheel	색상 휠
+Hold to preview zoom effect	누르고 있으면 줌 효과 미리보기
+Google Fonts Import URL	Google Fonts 가져오기 URL
+Add Font	폰트 추가
+Please enter a valid Google Fonts URL	유효한 Google Fonts URL을 입력해 주세요
+Could not extract font family from URL	URL에서 폰트 패밀리를 추출할 수 없습니다
+Please enter a font name	폰트 이름을 입력해 주세요
+Failed to add font	폰트 추가에 실패했습니다
+Language	언어
+Keyboard Shortcuts	키보드 단축키
+Press a key…	키를 누르세요...
+Reset to defaults	기본값으로 초기화
+Auto captions	자동 자막
+Minimum words per caption	자막당 최소 단어 수
+Maximum words per caption	자막당 최대 단어 수
+Generate	생성
+Cancel	취소
+Transcribing speech…	음성을 전사하는 중…
+No speech was detected.	음성이 감지되지 않았습니다.
+Could not generate captions.	자막을 생성할 수 없습니다.
+This film has no sound.	이 동영상에는 전사에 사용할 수 있는 음성이 없습니다.
+Export stopped.	내보내기가 취소되었습니다
+The export broke off.	내보내기에 실패했습니다
+Open App	앱 열기
+Add Zoom	줌 추가
+Add Trim	트림 추가
+Add Speed	속도 추가
+Add Annotation	주석 추가
+Add Blur	블러 추가
+Add Keyframe	키프레임 추가
+Delete Selected	선택 항목 삭제
+Play / Pause	재생 / 일시정지
+Quit	종료
+Hide beside the clock	HUD 숨기기
+Use vertical tray	세로 트레이 사용
+Save Diagnostics	Save Diagnostics

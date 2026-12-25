@@ -1,0 +1,112 @@
+<h1 align="center">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/banner.png">
+  <img src="docs/assets/banner.webp" width="100%" alt="Bloodscreen: a screen recorder and editor for Windows 11, written in Blood. A sheet of blood parts to black as the name is written into it.">
+</picture>
+</h1>
+
+**Bloodscreen records your screen and turns it into a demo video.** It zooms in where your pointer rests, writes captions on your own PC, and exports MP4 or GIF.
+It is [OpenScreen](https://github.com/siddharthvaddem/openscreen) rewritten in [Blood](https://blood-lang.org): one program of 1.5 MB that talks straight to Windows,
+with no Electron, no ffmpeg and no C.
+
+**State: 0.1, early.** It has run on one PC so far, with Windows 11 and an NVIDIA card. There is no download yet: [build it](#build-it). An independent project, not
+affiliated with OpenScreen or the Blood team.
+
+[What it does](#what-it-does) · [How it is built](#how-it-is-built) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
+
+<h2 id="what-it-does"><img src="docs/assets/does.webp" width="100%" alt="What it does"></h2>
+
+<img src="docs/assets/editor.webp" width="100%" alt="The editor: the recording with a caption on it, the time line below, and the settings with the Glass and Blood themes on the right.">
+
+- **Records** a screen or a window at 60 pictures a second, with the PC's sound. Countdown, pause, restart, and a sign beside the clock that turns red.
+- **Zooms by itself** where the pointer rested. It picked the same moments as OpenScreen on the six recordings that were compared.
+- **Writes captions** with Whisper, on the processor. Nothing is uploaded.
+- **Edits:** cut, speed, crop, blur, notes, pictures, keyframes, backgrounds, a larger and smoother pointer.
+- **Keeps what it recorded.** The film is written in finished pieces, so it still opens when the program is killed. Only the pointer's track is lost then.
+- **Opens `.openscreen` projects** and saves them. OpenScreen opens them again, but sets free zoom amounts to its own six steps.
+- **Two looks:** Glass, as it comes, and Blood.
+
+Keys: `Space` play, `Z` zoom, `T` cut, `S` speed, `A` note, `B` blur, `Del` delete, `Ctrl+E` export. `Ctrl+Shift+F9` stops a recording from anywhere. Most can be changed.
+
+<h2 id="how-it-is-built"><img src="docs/assets/built.webp" width="100%" alt="How it is built"></h2>
+
+Everything that runs is Blood. The Python and PowerShell files only build it.
+
+| Part | What Windows does | What Blood does |
+|---|---|---|
+| Recording | Windows.Graphics.Capture, WASAPI | takes the pictures and the sound, follows the pointer |
+| Films | Media Foundation, on the graphics card | reads and writes MP4 in safe pieces, writes GIF |
+| Drawing | Direct2D and Direct3D 11 | every moment of the film, the same for window and export |
+| Captions | nothing | all of Whisper tiny, in `speech.blood` |
+
+Recording and exporting are programs of their own, so the window can go without taking them along.
+
+| File | What |
+|---|---|
+| `os.blood`, `names.blood` | Windows' functions and the numbers of its objects' methods |
+| `card.blood`, `film.blood` | drawing; reading and writing films |
+| `project.blood`, `camera.blood` | the project file; zooms, pointer, cuts, layout (only arithmetic, tested) |
+| `scene.blood`, `session.blood` | draws one moment of the film |
+| `export.blood`, `record.blood`, `player.blood` | MP4 and GIF; recording; sound while playing |
+| `speech.blood`, `conf.blood` | captions; theme, language, keys and fonts |
+| `ui.blood`, `bar.blood`, `editor.blood`, `side.blood` | the window |
+
+The only thing it fetches from the internet is a Google font, when you add one.
+
+<h2 id="numbers"><img src="docs/assets/numbers.webp" width="100%" alt="Numbers"></h2>
+
+<img src="docs/assets/obs.webp" width="100%" alt="Recording the same window. OBS 33.0.3: 617 MB on disk, 173 MB of memory, 18% processor. Bloodscreen: 56 MB, 58 MB, 7.8%.">
+
+**Early numbers.** Measured on 25 and 26 December 2026 on one busy PC, with few runs. They show the direction, not the last digit.
+
+| | Bloodscreen | OpenScreen 1.5.0 | OBS 33.0.3 |
+|---|---|---|---|
+| Size on disk | **56 MB** | 1,024 MB | 617 MB |
+| Memory, recording | **58 MB** | 326 MB | 173 MB |
+| Processor, recording | **7.8%** | 64% | 18% |
+| Memory, editor open | **87 MB** | 334 MB | no editor |
+| Processor, editor open and idle | **0.3%** | 38% | no editor |
+| Export of 34 s in 1080p | **9.6 to 15 s** | 36 s | no editor |
+| Size of that film | 87 MB | **77 MB** | no editor |
+
+Middle values of one to four runs; OBS and OpenScreen's recording and export ran once. Processor is the share of one core. Memory is what belongs to the program alone, all
+its processes together. All recorded the same window at 60 pictures a second. OpenScreen's idle load comes with a 180 Hz screen, as its editor redraws all the time;
+expect less at 60 Hz. OBS also drew its preview and wrote a sound track.
+
+**OBS does far more:** streaming, scenes, sources, plugins. Bloodscreen takes its place only for recording a screen or a window.
+
+<h2 id="build-it"><img src="docs/assets/build.webp" width="100%" alt="Build it"></h2>
+
+You need Windows 11, Blood 0.0.23, LLVM 21, the Visual Studio 2022 build tools, and Python with Pillow.
+
+```powershell
+git clone https://github.com/tuancookiez-hub/bloodscreen
+git clone --depth 1 --branch v1.5.0 https://github.com/siddharthvaddem/openscreen
+cd bloodscreen
+python tools/make_assets.py ../openscreen      # wallpapers and pointers, which are not in here
+
+$env:BLOOD_BIN = "C:\path\to\blood\bin"
+$env:LLVM_HOME = "C:\path\to\llvm"
+powershell -ExecutionPolicy Bypass -File b.ps1 test
+powershell -ExecutionPolicy Bypass -File b.ps1 build -o raw.exe
+mkdir dist
+.\raw.exe seal assets\bloodscreen.ico dist\Bloodscreen.exe
+Copy-Item -Recurse assets dist\assets          # belongs beside the program
+```
+
+Recordings go to `Videos/Bloodscreen`, settings to `%APPDATA%/bloodscreen`. Without a window: `raw.exe export FILE OUT.mp4`, `raw.exe still FILE MS WIDTH OUT.png`.
+
+<h2 id="not-done-yet"><img src="docs/assets/not-yet.webp" width="100%" alt="Not done yet"></h2>
+
+- [ ] **Microphone and webcam:** written, never tried with a real one. Make a short test first.
+- [ ] **Other graphics cards** than the NVIDIA one it was written on.
+- [ ] **An updater.**
+- [ ] **All texts in 12 other languages:** what OpenScreen has no translation for stays English.
+- [ ] **macOS and Linux:** not planned. OpenScreen runs there.
+
+Tried: recordings and exports of ten minutes, the latter in 2560x1440. Films made by ffmpeg can end up with the picture up to 30 ms behind the sound.
+
+<h2 id="credits"><img src="docs/assets/credits.webp" width="100%" alt="Credits"></h2>
+
+After [OpenScreen](https://github.com/siddharthvaddem/openscreen) by Siddharth Vaddem: the idea, the behaviour and the project file are his. Captions use Whisper by OpenAI.
+MIT License, see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

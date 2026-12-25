@@ -1,0 +1,126 @@
+Background	背景
+Export	导出
+Zoom	缩放
+Cut	剪辑
+Speed	速度
+Note	标注
+Delete	删除
+Pictures	图片
+Own picture	上传自定义
+Colours that run	渐变
+One colour	颜色
+Blur the background	模糊背景
+Space around	内边距
+Round corners	圆角
+Shadow	阴影
+Motion blur of the camera	运动模糊
+Crop the recording	裁剪视频
+Show the sound on the time line	在剪辑轨道上显示音频波形
+Show the pointer	显示光标
+Default	默认
+Size	大小
+Smooth its way	平滑
+Motion blur	运动模糊
+Bounce when clicking	点击弹跳
+Keep it inside the picture	裁剪到画布
+Layout	布局
+In the picture	画中画
+Below	垂直堆叠
+Beside	双画框
+Hidden	无摄像头
+Shape	模糊形状
+Rectangle	矩形
+Oval	椭圆
+Drawn	自由手绘
+Smaller while zoomed in	缩放时缩小
+Mirror	镜像摄像头
+Kind	格式
+Film (MP4)	MP4 视频
+Pictures a second	GIF 帧率
+Play again and again	循环 GIF
+Source	Source
+Original	Source
+How near	缩放级别
+Exactly	自定义缩放
+Follow the pointer	自动
+Turn in space	3D 旋转
+Flat	无
+Iso	Iso
+Left	左
+Right	右
+The camera goes where the pointer goes.	摄像头跟随录制时的光标位置
+Size of the squares	马赛克块大小
+Text	文本
+Picture	图片
+Arrow	箭头
+Choose a picture	上传图片
+Choose another picture	上传图片
+Direction	箭头方向
+Colour	颜色
+Font	字体样式
+Colour of the letters	文本颜色
+Behind them	背景
+Nothing	无
+New recording	返回录屏
+Open	打开
+Save	保存
+Undo	撤销
+Redo	重做
+Stop the export	取消导出
+Export GIF	导出 GIF
+Export film	导出视频
+Show in folder	在文件夹中显示
+Done	完成
+Free	自由
+Zooms by themselves where the pointer rested	根据光标建议缩放
+Pause	暂停
+Go on	继续录制
+Throw this recording away	取消录制
+Restart recording	重新开始录制
+Stop	停止录制
+No webcam was found.	未找到摄像头
+Records what the computer plays	禁用系统音频
+The computer's sound is off	启用系统音频
+Records the microphone	禁用麦克风
+The microphone is off	启用麦克风
+Records the webcam	禁用摄像头
+The webcam is off	启用摄像头
+The pointer is part of the picture	使用可编辑光标
+The pointer can be changed later	使用系统光标
+Close Bloodscreen	关闭应用
+Color Wheel	颜色轮
+Hold to preview zoom effect	按住预览放大效果
+Google Fonts Import URL	Google Fonts 导入 URL
+Add Font	添加字体
+Please enter a valid Google Fonts URL	请输入有效的 Google Fonts URL
+Could not extract font family from URL	无法从 URL 中提取字体系列
+Please enter a font name	请输入字体名称
+Failed to add font	添加字体失败
+Language	语言
+Keyboard Shortcuts	键盘快捷键
+Press a key…	请按下按键…
+Reset to defaults	恢复默认设置
+Auto captions	自动字幕
+Minimum words per caption	每条字幕的最少字数
+Maximum words per caption	每条字幕的最多字数
+Generate	生成
+Cancel	取消
+Transcribing speech…	正在转写语音…
+No speech was detected.	未检测到语音。
+Could not generate captions.	无法生成字幕。
+This film has no sound.	此视频没有可用于转写的音频。
+Export stopped.	导出已取消
+The export broke off.	导出失败
+Open App	打开应用
+Add Zoom	添加缩放
+Add Trim	添加剪辑
+Add Speed	添加速度
+Add Annotation	添加标注
+Add Blur	添加模糊
+Add Keyframe	添加关键帧
+Delete Selected	删除所选
+Play / Pause	播放 / 暂停
+Quit	退出
+Hide beside the clock	隐藏控制面板
+Use vertical tray	使用竖向托盘
+Save Diagnostics	保存诊断信息

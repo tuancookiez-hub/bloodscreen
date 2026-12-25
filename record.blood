@@ -1,0 +1,516 @@
+/// Records a screen or a window with sound, and notes where the pointer is. Runs as a program of its own beside the window,
+/// so that nothing the window does can disturb a recording. The two talk through a board.
+namespace bloodscreen
+
+/// Places on the board. `STATE`: 0 starting, 1 recording, 2 finished, 3 failed. `ORDER`: 1 stop, 2 throw away.
+priv const STATE: u64 = 0
+priv const START: u64 = 1
+priv const ORDER: u64 = 2
+priv const PAUSED: u64 = 3
+priv const LASTED: u64 = 4
+priv const MIC_LEVEL: u64 = 5
+priv const PC_LEVEL: u64 = 6
+priv const PICTURES: u64 = 7
+priv const RESTED: u64 = 8
+priv const CAM_STATE: u64 = 9
+
+struct Ear { client: u64, capture: u64, next: i64 = -1i64, level: f64 = 0.0 }
+/// What was heard and is not written yet. `first` is the number of its first pair.
+struct Mix { first: i64 = 0i64, data: Vec<i32> = [] }
+
+/// `id` is the name Windows gives a microphone, or empty for the usual one. `inside` listens to what the computer plays.
+priv fn ear_open(m: u64, id: str, inside: bool) -> Option<Ear> needs { Os, Com, std.Unsafe } {
+    let _ = put_id(m, ID_AUDIO_CLASS)
+    if Os.com_make(m, 0, 23u32, put_id(m + 16, ID_AUDIO_LIST), m + OUT) < 0i32 { return .None }
+    let list = get_long(m + OUT)
+    defer let_go(list)
+    let got = -1i32
+    if id != "" { let _ = put_text(m + TEXT, TEXT_ROOM, id); got = Com.c2(at(list, AE_GET), list, m + TEXT, m + OUT) }
+    if got < 0i32 { got = Com.c3(at(list, AE_DEFAULT), list, if inside { 0 } else { 1 }, 0, m + OUT) }
+    if got < 0i32 { return .None }
+    let device = get_long(m + OUT)
+    defer let_go(device)
+    if Com.c4(at(device, AD_OPEN), device, put_id(m, ID_AUDIO_CLIENT), 23, 0, m + OUT) < 0i32 { return .None }
+    let client = get_long(m + OUT)
+    put_wave(m)
+    // Windows converts to 48000 pairs a second by itself.
+    let how = 0x88000000u64 | (if inside { 0x20000 } else { 0 })
+    if Com.c6(at(client, AC_INIT), client, 0, how, 5000000, 0, m, 0) < 0i32 { let_go(client); return .None }
+    if Com.c2(at(client, AC_SERVICE), client, put_id(m, ID_AUDIO_CAPTURE), m + OUT) < 0i32 { let_go(client); return .None }
+    let capture = get_long(m + OUT)
+    if Com.c0(at(client, AC_START), client) < 0i32 { let_go(capture); let_go(client); return .None }
+    .Some(Ear { client, capture })
+}
+priv fn far_from(a: i64, b: i64) -> i64 { if a > b { a - b } else { b - a } }
+priv fn put_wave(at: u64) needs { std.Unsafe } { put_short(at, 1u16); put_short(at + 2, 2u16); put(at + 4, 48000u32); put(at + 8, 192000u32); put_short(at + 12, 4u16); put_short(at + 14, 16u16); put_short(at + 16, 0u16) }
+fn Ear.close(mut e: Ear) needs { Com, std.Unsafe } { if e.client != 0 { let _ = Com.c0(at(e.client, AC_STOP), e.client); let_go(e.capture); let_go(e.client); e.client = 0 } }
+/// Adds what was heard since the last time. `start` is the time of pair number 0.
+fn Ear.listen(mut e: Ear, m: u64, start: i64, keep: bool, mut mix: Mix) needs { Os, Com, std.Unsafe } {
+    let most = 0i32
+    for _ in 0..200u64 {
+        put(m + OUT, 0u32)
+        if Com.c1(at(e.capture, CAP_NEXT), e.capture, m + OUT) < 0i32 || get(m + OUT) == 0u32 { break }
+        if Com.c5(at(e.capture, CAP_GET), e.capture, m + OUT, m + OUT + 8, m + OUT + 16, m + OUT + 24, m + OUT + 32) < 0i32 { break }
+        let (data, n, flags, time) = (get_long(m + OUT), get(m + OUT + 8).to_u64(), get(m + OUT + 16), get_long(m + OUT + 32).to_i64())
+        if keep && n > 0 {
+            let place = (time - start) * 48 / 10000
+            // Small steps in the clock are not real; a large one is a pause of the sound.
+            if e.next < 0 || far_from(place, e.next) > 2400 { e.next = place }
+            if (flags & 2u32) == 0u32 {
+                let piece = Vec.filled<i16>(n * 2, 0i16)
+                let _ = Os.copy_shorts_out(mut piece.slice_mut(0, n * 2), data, n * 4)
+                let at = e.next - mix.first
+                let end = (at + n.to_i64()) * 2
+                while mix.data.len().to_i64() < end { mix.data.push(0i32) }
+                for i in 0..n {
+                    let k = at + i.to_i64()
+                    for side in [0u64, 1u64] {
+                        let v = piece[i * 2 + side].to_i32()
+                        if v > most { most = v } else if -v > most { most = -v }
+                        if k >= 0 { let q = k.to_u64() * 2 + side; mix.data[q] = mix.data[q] + v }
+                    }
+                }
+            }
+            e.next = e.next + n.to_i64()
+        }
+        let _ = Com.c1(at(e.capture, CAP_FREE), e.capture, n)
+    }
+    let now = most.to_f64() / 32768.0
+    e.level = std.f64.max(now, e.level * 0.9)
+}
+/// Writes everything before pair number `upto`, with silence where nothing was heard.
+fn Mix.write(mut x: Mix, m: u64, mut tape: Tape, upto: i64) needs { Os, Com, std.Unsafe } {
+    while x.first < upto {
+        let n = std.num.min(upto - x.first, 4800).to_u64()
+        let piece = Vec.filled<i16>(n * 2, 0i16)
+        let have = std.num.min(x.data.len(), n * 2)
+        for i in 0..have { piece[i] = std.num.clamp(x.data[i], -32768i32, 32767i32).to_i16() }
+        let _ = tape.noise(m, piece.view_of(), x.first.to_u64())
+        x.data = x.data.slice(have, x.data.len())
+        x.first = x.first + n.to_i64()
+    }
+}
+
+/// The pictures of a screen or a window as Windows hands them out.
+struct Eye { item: u64, device: u64, pool: u64, session: u64, w: i32, h: i32 }
+priv fn factory_of(m: u64, name: str, id: (u64, u64)) -> u64 needs { Os, std.Unsafe } {
+    let n = put_text(m + TEXT, TEXT_ROOM, name)
+    if Os.letters_new(m + TEXT, n.to_u32(), m + OUT) < 0i32 { return 0 }
+    let s = get_long(m + OUT)
+    let r = Os.factory(s, put_id(m, id), m + OUT)
+    let _ = Os.letters_free(s)
+    if r < 0i32 { 0 } else { get_long(m + OUT) }
+}
+priv fn eye_open(mut c: Card, handle: u64, window: bool, pointer: bool) -> Result<Eye, str> needs { Os, Com, std.Unsafe } {
+    let m = c.m
+    let f = factory_of(m, "Windows.Graphics.Capture.GraphicsCaptureItem", ID_GC_INTEROP)
+    if f == 0 { return .Err("This Windows cannot record its screen.") }
+    let r = Com.c3(at(f, if window { GC_FOR_WINDOW } else { GC_FOR_MONITOR }), f, handle, put_id(m, ID_GC_ITEM), m + OUT)
+    let_go(f)
+    if r < 0i32 { return .Err("Windows does not let this window be recorded (code $r).") }
+    let item = get_long(m + OUT)
+    if Os.graphics_for_capture(c.dx, m + OUT) < 0i32 { return .Err("The graphics card cannot record.") }
+    let plain = get_long(m + OUT)
+    let device = as_kind(m, plain, ID_GC_DEVICE)
+    let_go(plain)
+    let _ = Com.c1(at(item, GC_SIZE), item, m + OUT)
+    let size = get_long(m + OUT)
+    let (w, h) = (get_i(m + OUT), get_i(m + OUT + 4))
+    let p = factory_of(m, "Windows.Graphics.Capture.Direct3D11CaptureFramePool", ID_GC_POOLS)
+    if p == 0 || Com.c5(at(p, GC_POOL_MAKE), p, device, 87, 3, size, m + OUT) < 0i32 { return .Err("The recording could not be prepared.") }
+    let pool = get_long(m + OUT)
+    let_go(p)
+    if Com.c2(at(pool, GC_POOL_SESSION), pool, item, m + OUT) < 0i32 { return .Err("The recording could not be prepared.") }
+    let session = get_long(m + OUT)
+    let s2 = as_kind(m, session, ID_GC_SESSION2)
+    if s2 != 0 { let _ = Com.c1(at(s2, GC_CURSOR), s2, if pointer { 1 } else { 0 }); let_go(s2) }
+    let s3 = as_kind(m, session, ID_GC_SESSION3)
+    if s3 != 0 { let _ = Com.c1(at(s3, GC_BORDER), s3, 0); let_go(s3) }
+    if Com.c0(at(session, GC_START), session) < 0i32 { return .Err("The recording could not be started.") }
+    .Ok(Eye { item, device, pool, session, w, h })
+}
+priv fn close_object(m: u64, o: u64) needs { Com, std.Unsafe } { let k = as_kind(m, o, ID_CLOSABLE); if k != 0 { let _ = Com.c0(at(k, WR_CLOSE), k); let_go(k) }; let_go(o) }
+fn Eye.close(mut e: Eye, m: u64) needs { Com, std.Unsafe } { close_object(m, e.session); close_object(m, e.pool); let_go(e.device); let_go(e.item); e.pool = 0 }
+/// Draws the newest picture on `to`. False when there is none.
+fn Eye.look(mut e: Eye, mut c: Card, to: Sheet) -> bool needs { Os, Com, std.Unsafe } {
+    let m = c.m
+    let newest: u64 = 0
+    loop {
+        put_long(m + OUT, 0)
+        if Com.c1(at(e.pool, GC_POOL_NEXT), e.pool, m + OUT) < 0i32 { break }
+        let f = get_long(m + OUT)
+        if f == 0 { break }
+        if newest != 0 { close_object(m, newest) }
+        newest = f
+    }
+    if newest == 0 { return false }
+    let _ = Com.c1(at(newest, GC_CONTENT), newest, m + OUT)
+    let (size, w, h) = (get_long(m + OUT), get_i(m + OUT), get_i(m + OUT + 4))
+    let drawn = false
+    if Com.c1(at(newest, GC_SURFACE), newest, m + OUT) >= 0i32 {
+        let surface = get_long(m + OUT)
+        let access = as_kind(m, surface, ID_GC_ACCESS)
+        if access != 0 && Com.c2(at(access, GC_ACCESS), access, put_id(m, ID_TEXTURE), m + OUT) >= 0i32 {
+            let texture = get_long(m + OUT)
+            let b = c.bitmap_of(texture, 3u32, 0u32)
+            // A window that was made larger or smaller stays whole in the film.
+            let (fw, fh) = (std.num.min(w, e.w).to_f64(), std.num.min(h, e.h).to_f64())
+            let k = std.f64.min(to.w.to_f64() / fw, to.h.to_f64() / fh)
+            let same = std.f64.abs(k - 1.0) < 0.01
+            c.begin(to)
+            c.clear(0xff000000u32)
+            if same { c.picture(b, box(0.0, 0.0, fw, fh), .Some(box(0.0, 0.0, fw, fh)), 1.0, NEAREST) }
+            else { c.picture(b, box((to.w.to_f64() - fw * k) / 2.0, (to.h.to_f64() - fh * k) / 2.0, fw * k, fh * k), .Some(box(0.0, 0.0, fw, fh)), 1.0, FINE) }
+            drawn = c.end()
+            let_go(b)
+            let_go(texture)
+        }
+        let_go(access)
+        let_go(surface)
+    }
+    close_object(m, newest)
+    if (w != e.w || h != e.h) && w > 0i32 && h > 0i32 { let _ = Com.c4(at(e.pool, GC_POOL_AGAIN), e.pool, e.device, 87, 3, size); e.w = w; e.h = h }
+    drawn
+}
+
+/// Notes about the pointer while recording.
+struct Watch { trail: Trail = Trail {}, known: Vec<(u64, i32)> = [], inks: Vec<u64> = [], down: bool = false, ups: Vec<bool> = [] }
+priv const SHAPES: [(u64, i32); 14] = [(32512u64, 0i32), (32513, 1), (32649, 2), (32515, 3), (32644, 6), (32645, 7), (32643, 8), (32642, 9), (32646, 10), (32648, 11), (32514, 12), (32650, 13), (32651, 14), (32516, 15)]
+priv fn watch_new() -> Watch needs { Os } { let w = Watch {}; for s in SHAPES { w.known.push((Os.pointer_load(0, s.0), s.1)) }; w }
+fn Watch.note(mut w: Watch, mut c: Card, t: f64, left: f64, top: f64, wide: f64, high: f64) needs { Os, Com, std.Unsafe } {
+    let m = c.m
+    wipe(m, 24)
+    put(m, 24u32)
+    if Os.pointer_info(m) == 0i32 { return }
+    let (flags, ink, x, y) = (get(m + 4), get_long(m + 8), get_i(m + 16).to_f64(), get_i(m + 20).to_f64())
+    let (px, py) = ((x - left) / wide, (y - top) / high)
+    let kind = -1i32
+    for k in w.known { if k.0 == ink && ink != 0 { kind = k.1 } }
+    let art = -1i32
+    for i in 0..w.inks.len() { if w.inks[i] == ink { art = i.to_i32() } }
+    if art < 0i32 && ink != 0 && w.inks.len() < 200 {
+        if pointer_art(mut c, ink, kind) is .Some(a) { w.inks.push(ink); w.trail.arts.push(a); art = (w.inks.len() - 1).to_i32() }
+    }
+    // Bit 1: pressed since the last look, however short.
+    let k = Os.key_now(1i32).to_i32()
+    let now = (k & 0x8000i32) != 0i32
+    let press = (now || (k & 1i32) != 0i32) && !w.down
+    w.ups.push(w.down && !now)
+    w.down = now
+    w.trail.t.push(t)
+    w.trail.x.push(limit(px, 0.0, 1.0))
+    w.trail.y.push(limit(py, 0.0, 1.0))
+    w.trail.seen.push((flags & 1u32) != 0u32 && px >= 0.0 && px <= 1.0 && py >= 0.0 && py <= 1.0)
+    w.trail.kind.push(kind)
+    w.trail.art.push(art)
+    w.trail.press.push(if press { 1u8 } else { 0u8 })
+}
+/// The picture of a pointer. It is drawn on black and on white, and the difference says how see-through it is.
+priv fn pointer_art(mut c: Card, ink: u64, kind: i32) -> Option<Art> needs { Os, Com, std.Unsafe } {
+    let m = c.m
+    if Os.icon_parts(ink, m) == 0i32 { return .None }
+    let (hx, hy, mask, colour) = (get(m + 4), get(m + 8), get_long(m + 16), get_long(m + 24))
+    let _ = Os.object(if colour != 0 { colour } else { mask }, 32i32, m + LIST)
+    let (w, h) = (get_i(m + LIST + 4), get_i(m + LIST + 8))
+    if colour == 0 { h = h / 2i32 }
+    if mask != 0 { let _ = Os.delete(mask) }
+    if colour != 0 { let _ = Os.delete(colour) }
+    if w <= 0i32 || h <= 0i32 || w > 512i32 || h > 512i32 { return .None }
+    let n = w.to_u64() * h.to_u64()
+    wipe(m, 48)
+    put(m, 40u32); put_i(m + 4, w); put_i(m + 8, 0i32 - h); put_short(m + 12, 1u16); put_short(m + 14, 32u16)
+    let screen = Os.dc(0)
+    let dc = Os.dc_like(screen)
+    let _ = Os.dc_free(0, screen)
+    let b = Os.dib(dc, m, 0u32, m + OUT, 0, 0u32)
+    let bits = get_long(m + OUT)
+    if b == 0 { let _ = Os.dc_delete(dc); return .None }
+    let old = Os.choose(dc, b)
+    let looks: Vec<Vec<u32>> = []
+    for back in [0xff000000u32, 0xffffffffu32] {
+        for i in 0..n { put(bits + i * 4, back) }
+        let _ = Os.icon_draw(dc, 0i32, 0i32, ink, w, h, 0u32, 0, 3u32)
+        let v = Vec.filled<u32>(n, 0u32)
+        let _ = Os.copy_words_out(mut v.slice_mut(0, n), bits, n * 4)
+        looks.push(v)
+    }
+    let _ = Os.choose(dc, old)
+    let _ = Os.delete(b)
+    let _ = Os.dc_delete(dc)
+    let data: Vec<u32> = []
+    for i in 0..n {
+        let (d, l) = (looks[0][i], looks[1][i])
+        let a = 255i32 - (((l >> 8u32) & 255u32).to_i32() - ((d >> 8u32) & 255u32).to_i32())
+        // Pointers that turn what is below them around, such as the text one, count as black.
+        if a > 255i32 { a = 255i32; d = 0u32 }
+        if a <= 0i32 { data.push(0u32); continue }
+        let v = a.to_u32() << 24u32
+        for shift in [0u32, 8u32, 16u32] { v = v | (std.num.min(((d >> shift) & 255u32) * 255u32 / a.to_u32(), 255u32) << shift) }
+        data.push(v)
+    }
+    let png = c.png(w.to_u64(), h.to_u64(), data)
+    if png.len() == 0 { return .None }
+    .Some(Art { id: "p$ink", image: "data:image/png;base64,${std.enc.base64_str(png.view_of(), .Standard)}", w: w.to_f64(), h: h.to_f64(), hx: hx.to_f64(), hy: hy.to_f64(), kind })
+}
+/// The same file as OpenScreen writes beside its recordings.
+priv fn write_trail(w: Watch) -> str {
+    let r = w.trail.clone()
+    let s = "{\"version\":2,\"provider\":\"native\",\"samples\":["
+    for i in 0..r.t.len() {
+        if i > 0 { s.push(",") }
+        let art = if r.art[i] >= 0i32 { js(r.arts[r.art[i].to_u64()].id) } else { "null" }
+        let does = if r.press[i] == 1u8 { "click" } else if w.ups[i] { "mouseup" } else { "move" }
+        s.push("{\"timeMs\":${std.text.fmt_f64_fixed(r.t[i], 1)},\"cx\":${std.text.fmt_f64_fixed(r.x[i], 6)},\"cy\":${std.text.fmt_f64_fixed(r.y[i], 6)},\"assetId\":$art,\"visible\":${r.seen[i]}")
+        if r.kind[i] >= 0i32 { s.push(",\"cursorType\":\"${KINDS[r.kind[i].to_u64()]}\"") }
+        s.push(",\"interactionType\":\"$does\"}")
+    }
+    s.push("],\"assets\":[")
+    for i in 0..r.arts.len() {
+        if i > 0 { s.push(",") }
+        let a = r.arts[i].clone()
+        s.push("{\"id\":${js(a.id)},\"platform\":\"win32\",\"imageDataUrl\":\"${a.image}\",\"width\":${num(a.w)},\"height\":${num(a.h)},\"hotspotX\":${num(a.hx)},\"hotspotY\":${num(a.hy)},\"scaleFactor\":1")
+        if a.kind >= 0i32 { s.push(",\"cursorType\":\"${KINDS[a.kind.to_u64()]}\"") }
+        s.push("}")
+    }
+    s.push("]}")
+    s
+}
+
+/// Where the recorded thing is on the screen: left, top, width, height.
+priv fn bounds_of(m: u64, handle: u64, window: bool) -> Box needs { Os, std.Unsafe } {
+    let at = m + LIST
+    if window { if Os.frame_get(handle, 9u32, at, 16u32) < 0i32 { let _ = Os.outer(handle, at) } }
+    else { put(at - 4, 40u32); let _ = Os.monitor_info(handle, at - 4) }
+    let (l, t, r, b) = (get_i(at).to_f64(), get_i(at + 4).to_f64(), get_i(at + 8).to_f64(), get_i(at + 12).to_f64())
+    box(l, t, std.f64.max(r - l, 1.0), std.f64.max(b - t, 1.0))
+}
+
+struct Wish { board: str, window: bool, handle: u64, out: str, sound: bool, mic: bool, mic_id: str = "", cam: bool = false, pointer: bool = false }
+/// record BOARD screen|window HANDLE OUT.mp4 SOUND MIC MICROPHONE CAM POINTER
+priv fn record(mut c: Card, how: Wish, b: Board) -> Result<(), str> needs { Os, Com, std.Unsafe } {
+    let m = c.m
+    let _ = Os.finer_time(1u32)
+    let eye = match eye_open(mut c, how.handle, how.window, how.pointer) { .Ok(e) => e, .Err(e) => { return .Err(e) } }
+    let (w, h) = (std.num.max(eye.w / 2i32 * 2i32, 2i32), std.num.max(eye.h / 2i32 * 2i32, 2i32))
+    // Encoders refuse very small windows.
+    if w < 160i32 || h < 128i32 { eye.close(m); return .Err("The window is too small to record.") }
+    let ears: Vec<Ear> = []
+    if how.sound { if ear_open(m, "", true) is .Some(e) { ears.push(e) } }
+    let own = 99u64
+    if how.mic { if ear_open(m, how.mic_id, false) is .Some(e) { own = ears.len(); ears.push(e) } }
+    let bits = limit(w.to_f64() * h.to_f64() * 9.6, 12000000.0, 80000000.0).to_u32()
+    let tape = tape_open(mut c, how.out, w, h, 60u32, bits, ears.len() > 0, true)
+    let shot = c.sheet(w, h)
+    let (mix, watch) = (Mix {}, watch_new())
+    let (start, rested, resting, last, fresh, count) = (0i64, 0i64, 0i64, -1i64, false, 0i64)
+    let began = now_hns(m)
+    let trouble = ""
+    let drop = false
+    loop {
+        let order = b.get(ORDER)
+        if order != 0 { drop = order == 2; break }
+        let now = now_hns(m)
+        if eye.look(mut c, shot) { fresh = true; if start == 0 { start = now_hns(m); now = start; b.set(START, start); b.set(STATE, 1) } }
+        if start == 0 { if now - began > 50000000 { trouble = "Windows sent no pictures."; break }; Os.sleep(2u32); continue }
+        if c.lost || tape.trouble != 0i32 { trouble = "The recording broke off (step ${tape.step}, code ${tape.trouble}, graphics ${c.trouble})."; break }
+        if how.window && Os.alive(how.handle) == 0i32 { break }
+        let paused = b.get(PAUSED) == 1
+        if paused && resting == 0 { resting = now }
+        if !paused && resting != 0 { rested = rested + now - resting; resting = 0; b.set(RESTED, rested); for i in 0..ears.len() { ears[i].next = -1i64 } }
+        let zero = start + rested
+        for i in 0..ears.len() { ears[i].listen(m, zero, !paused, mut mix); b.set(if i == own { MIC_LEVEL } else { PC_LEVEL }, (ears[i].level * 1000.0).to_i64()) }
+        if !paused {
+            let t = now - zero
+            b.set(LASTED, t / 10000)
+            // At most 60 pictures a second, and one now and then when nothing moves.
+            let slot = t * 60 / 10000000
+            if slot > last && (fresh || slot >= last + 15) {
+                if tape.picture(c, shot.texture, slot * 10000000 / 60, 166667i64, 8) { last = slot; count = count + 1; fresh = false; b.set(PICTURES, count) }
+            }
+            let near = watch.trail.t.len()
+            if near == 0 || t.to_f64() / 10000.0 - watch.trail.t[near - 1] >= 14.0 { let r = bounds_of(m, how.handle, how.window); watch.note(mut c, t.to_f64() / 10000.0, r.x, r.y, r.w, r.h) }
+            if ears.len() > 0 { mix.write(m, mut tape, (t - 3000000) * 48 / 10000) }
+        }
+        Os.sleep(2u32)
+    }
+    let whole = std.num.max(if resting != 0 { resting } else { now_hns(m) } - start - rested, 0i64)
+    if trouble == "" && start != 0 {
+        // The last picture stays until the end.
+        let slot = whole * 60 / 10000000
+        if slot > last { let _ = tape.picture(c, shot.texture, slot * 10000000 / 60, 166667i64, 2000) }
+        if ears.len() > 0 { mix.write(m, mut tape, whole * 48 / 10000) }
+    }
+    for i in 0..ears.len() { ears[i].close() }
+    eye.close(m)
+    let good = tape.finish()
+    if trouble == "" && !good && !drop { trouble = "The recording could not be finished (step ${tape.step}, code ${tape.trouble})." }
+    if trouble != "" || drop || start == 0 { delete_file(m, how.out); return .Err(if drop { "stopped" } else { trouble }) }
+    let _ = write_file(m, "${how.out}.cursor.json", std.bytes.of_str(write_trail(watch)).view_of())
+    .Ok(())
+}
+priv fn session_text(video: str, cam: str, pointer: bool, made: u64) -> str {
+    let k = if cam != "" { "\"webcamVideoPath\": ${js(cam)},\n  " } else { "" }
+    "{\n  \"screenVideoPath\": ${js(video)},\n  $k\"cursorCaptureMode\": \"${if pointer { "system" } else { "editable-overlay" }}\",\n  \"createdAt\": $made\n}\n"
+}
+
+/// Films the webcam `link` until the board says stop.
+priv fn film_webcam(mut c: Card, link: str, name: str, b: Board) -> Result<(), str> needs { Os, Com, std.Unsafe } {
+    let m = c.m
+    let source = camera_source(m, link)
+    if source == 0 { return .Err("The webcam could not be opened.") }
+    let how = attributes(m, 4u32)
+    set_object(m, how, MO_READER_MANAGER, c.manager)
+    set_number(m, how, MO_READER_PROCESS, 1u32)
+    set_number(m, how, MO_HARDWARE, 1u32)
+    let r = Os.media_reader_of(source, how, m + OUT)
+    let_go(how)
+    if r < 0i32 { return .Err("The webcam does not send a film.") }
+    let reader = get_long(m + OUT)
+    // The largest picture up to 1920 wide that comes 24 times a second or more.
+    let (best, most, w, h): (u64, f64, u32, u32) = (0, -1.0, 0u32, 0u32)
+    for i in 0..400u64 {
+        if Com.c3(at(reader, MR_NATIVE), reader, VIDEO, i, m + OUT) < 0i32 { break }
+        let t = get_long(m + OUT)
+        let ((tw, th), (up, down)) = (pair_of(m, t, MT_SIZE), pair_of(m, t, MT_RATE))
+        let_go(t)
+        let rate = up.to_f64() / std.f64.max(down.to_f64(), 1.0)
+        let score = if tw > 1920u32 || rate < 23.0 { 0.0 } else { tw.to_f64() * th.to_f64() + rate }
+        if score > most { most = score; best = i; w = tw; h = th }
+    }
+    if w == 0u32 { return .Err("The webcam does not send a film.") }
+    if Com.c3(at(reader, MR_NATIVE), reader, VIDEO, best, m + OUT) >= 0i32 { let t = get_long(m + OUT); let _ = Com.c3(at(reader, MR_SET_TYPE), reader, VIDEO, 0, t); let_go(t) }
+    if Os.media_type(m + OUT) < 0i32 { return .Err("The webcam does not send a film.") }
+    let t = get_long(m + OUT)
+    set_id(m, t, MT_MAJOR, MF_VIDEO)
+    set_id(m, t, MT_SUB, MF_ARGB32)
+    set_pair(m, t, MT_SIZE, w, h)
+    let set = Com.c3(at(reader, MR_SET_TYPE), reader, VIDEO, 0, t)
+    let_go(t)
+    if set < 0i32 { return .Err("The webcam's film cannot be read (code $set).") }
+    let shot = c.sheet(w.to_i32() / 2i32 * 2i32, h.to_i32() / 2i32 * 2i32)
+    let tape = tape_open(mut c, name, shot.w, shot.h, 30u32, 8000000u32, false, true)
+    let last = -1i64
+    b.set(CAM_STATE, 1)
+    while b.get(ORDER) == 0 && b.get(STATE) < 2 && tape.trouble == 0i32 {
+        put_long(m + OUT + 16, 0)
+        if Com.c6(at(reader, MR_READ), reader, VIDEO, 0, m + OUT, m + OUT + 4, m + OUT + 8, m + OUT + 16) < 0i32 { break }
+        let sample = get_long(m + OUT + 16)
+        if sample == 0 { continue }
+        let start = b.get(START)
+        if start != 0 && b.get(PAUSED) == 0 {
+            let at = now_hns(m) - start - b.get(RESTED)
+            // The first picture also stands for the moment before the camera was ready.
+            if last < 0 { at = 0 }
+            if at > last { c.take_sample(sample, shot); if tape.picture(c, shot.texture, at, 333333i64, 20) { last = at } }
+        }
+        let_go(sample)
+    }
+    let good = tape.finish()
+    let_go(reader)
+    let _ = Com.c0(at(source, SRC_CLOSE), source)
+    let_go(source)
+    if !good || last < 0 || b.get(ORDER) == 2 { delete_file(m, name); return .Err("The webcam sent no film.") }
+    .Ok(())
+}
+/// Webcams: what they are called and the name Windows knows them by.
+priv fn cameras(m: u64) -> Vec<(str, str)> needs { Os, Com, std.Unsafe } {
+    let out: Vec<(str, str)> = []
+    let a = attributes(m, 1u32)
+    set_id(m, a, MO_DEVICE_KIND, MO_DEVICE_CAMERA)
+    let r = Os.media_devices(a, m + OUT, m + OUT + 8)
+    let_go(a)
+    if r < 0i32 { return out }
+    let (list, n) = (get_long(m + OUT), get(m + OUT + 8).to_u64())
+    for i in 0..n {
+        let d = get_long(list + i * 8)
+        out.push((string_of(m, d, MO_DEVICE_NAME), string_of(m, d, MO_DEVICE_LINK)))
+        let_go(d)
+    }
+    Os.memory_free(list)
+    out
+}
+priv fn string_of(m: u64, a: u64, id: (u64, u64)) -> str needs { Os, Com, std.Unsafe } {
+    put_long(m + OUT + 32, 0)
+    if Com.c3(at(a, MA_STRING), a, put_id(m, id), m + OUT + 32, m + OUT + 40) < 0i32 { return "" }
+    let p = get_long(m + OUT + 32)
+    let s = get_text(p, 2000)
+    Os.memory_free(p)
+    s
+}
+priv fn camera_source(m: u64, link: str) -> u64 needs { Os, Com, std.Unsafe } {
+    let a = attributes(m, 1u32)
+    set_id(m, a, MO_DEVICE_KIND, MO_DEVICE_CAMERA)
+    let r = Os.media_devices(a, m + OUT, m + OUT + 8)
+    let_go(a)
+    if r < 0i32 { return 0 }
+    let (list, n, source) = (get_long(m + OUT), get(m + OUT + 8).to_u64(), 0u64)
+    for i in 0..n {
+        let d = get_long(list + i * 8)
+        if source == 0 && (link == "" || string_of(m, d, MO_DEVICE_LINK) == link) { if Com.c2(at(d, ACT_OPEN), d, put_id(m, ID_MEDIA_SOURCE), m + OUT) >= 0i32 { source = get_long(m + OUT) } }
+        let_go(d)
+    }
+    Os.memory_free(list)
+    source
+}
+/// Microphones: what they are called and the name Windows knows them by.
+priv fn microphones(m: u64) -> Vec<(str, str)> needs { Os, Com, std.Unsafe } {
+    let out: Vec<(str, str)> = []
+    let _ = put_id(m, ID_AUDIO_CLASS)
+    if Os.com_make(m, 0, 23u32, put_id(m + 16, ID_AUDIO_LIST), m + OUT) < 0i32 { return out }
+    let list = get_long(m + OUT)
+    defer let_go(list)
+    if Com.c3(at(list, AE_LIST), list, 1, 1, m + OUT) < 0i32 { return out }
+    let all = get_long(m + OUT)
+    let _ = Com.c1(at(all, ACOL_COUNT), all, m + OUT)
+    for i in 0..get(m + OUT).to_u64() {
+        if Com.c2(at(all, ACOL_ITEM), all, i, m + OUT) < 0i32 { continue }
+        let d = get_long(m + OUT)
+        let (name, id) = ("Microphone", "")
+        if Com.c1(at(d, AD_ID), d, m + OUT) >= 0i32 { let p = get_long(m + OUT); id = get_text(p, 1000); Os.memory_free(p) }
+        if Com.c2(at(d, AD_ABOUT), d, 0, m + OUT) >= 0i32 {
+            let store = get_long(m + OUT)
+            put(put_id(m, PK_NAME) + 16, 14u32)
+            wipe(m + 32, 24)
+            if Com.c2(at(store, PS_GET), store, m, m + 32) >= 0i32 && get_short(m + 32) == 31u16 { let p = get_long(m + 40); name = get_text(p, 300); Os.memory_free(p) }
+            let_go(store)
+        }
+        let_go(d)
+        out.push((name, id))
+    }
+    let_go(all)
+    out
+}
+/// Screens: handle and place.
+priv fn screens(m: u64) -> Vec<(u64, Box)> needs { Os, std.Unsafe } {
+    put_long(m + LIST + 512, 0)
+    let _ = Os.monitors(0, 0, Os.monitor_call(), (m + LIST + 512).to_i64())
+    let out: Vec<(u64, Box)> = []
+    for i in 0..get_long(m + LIST + 512) { let h = get_long(m + LIST + 520 + i * 8); out.push((h, bounds_of(m, h, false))) }
+    out
+}
+/// Windows that can be recorded: handle, title and place, the front one first.
+priv fn windows_open(m: u64) -> Vec<(u64, str, Box)> needs { Os, std.Unsafe } {
+    let out: Vec<(u64, str, Box)> = []
+    let own = Os.own_process()
+    let h = Os.top_window(0)
+    while h != 0 && out.len() < 40 {
+        let one = h
+        h = Os.next_window(h, 2u32)
+        if Os.seen(one) == 0i32 || Os.minimised(one) != 0i32 { continue }
+        let style = Os.window_style(one, -20i32)
+        if (style & 0x80i64) != 0i64 || (style & 0x08000000i64) != 0i64 { continue }
+        put(m + OUT, 0u32)
+        // Hidden by Windows itself, as apps that sleep are.
+        if Os.frame_get(one, 14u32, m + OUT, 4u32) >= 0i32 && get(m + OUT) != 0u32 { continue }
+        let _ = Os.window_process(one, m + OUT)
+        if get(m + OUT) == own { continue }
+        let n = Os.window_text(one, m + TEXT, 300i32)
+        if n <= 0i32 { continue }
+        let title = get_text(m + TEXT, 300)
+        if title == "Program Manager" { continue }
+        let b = bounds_of(m, one, true)
+        if b.w < 160.0 || b.h < 128.0 { continue }
+        out.push((one, title, b))
+    }
+    out
+}

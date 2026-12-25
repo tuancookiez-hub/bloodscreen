@@ -1,0 +1,441 @@
+/// The settings at the right: those of the whole film, or of the part that is chosen.
+namespace bloodscreen
+
+priv fn percent(v: f64) -> str { "${std.f64.round(v * 100.0).to_i64()}%" }
+priv fn times(v: f64) -> str { "${std.text.fmt_f64_fixed(v, 2)}\u{00D7}" }
+
+fn Editor.side(mut e: Editor, mut u: Ui) needs { Os, Com, std.Unsafe } {
+    let all = box(u.w - SIDE, TOP, SIDE, u.tall - TOP)
+    u.pool(box(all.x + 2.0, all.y + 2.0, SIDE - 9.0, all.h - 9.0), 28.0)
+    let (x, w) = (all.x + 14.0, SIDE - 33.0)
+    let top = all.y + 14.0
+    let one = e.chosen != ""
+    if one {
+        let name = if e.chosen.starts_with("zoom") { "Zoom" } else if e.chosen.starts_with("trim") { "Cut" } else if e.chosen.starts_with("speed") { "Speed" } else { "Note" }
+        u.c.write(box(x, top, w, 30.0), 16.0, 600i32, 0i32, u.t.ink, u.tr(name))
+        if u.tool("bin", box(x + w - 66.0, top + 1.0, 30.0, 30.0), 0xE74Du32, "Delete (Del)", 0) { e.remove(); return }
+        if u.tool("done", box(x + w - 31.0, top + 1.0, 30.0, 30.0), 0xE8BBu32, "Back to the film's settings (Esc)", 0) { e.chosen = ""; e.drawn = false; u.again = true; return }
+    } else {
+        let tabs: Vec<(u32, str)> = [(0xE771u32, "Background"), (0xE7A8, "Frame"), (0xE8B0, "Pointer"), (0xE8B8, "Webcam"), (0xE714, "Export"), (0xE713, "Settings")]
+        for i in 0..6u64 { let (icon, about) = tabs[i].clone(); if u.tool("tab$i", box(x + i.to_f64() * 47.4, top, 42.0, 32.0), icon, about, if e.tab == i { 3 } else { 1 }) { e.tab = i; e.scroll = 0.0 } }
+    }
+    let body = box(all.x + 1.0, top + 42.0, SIDE - 1.0, u.tall - top - 58.0)
+    let far = std.f64.max(e.inner - body.h + 16.0, 0.0)
+    if u.over(body) && u.wheel != 0.0 { e.scroll = e.scroll - u.wheel * 60.0 }
+    e.scroll = limit(e.scroll, 0.0, far)
+    let y = body.y + 6.0 - e.scroll
+    u.inside(body)
+    let end = if one { e.side_part(mut u, x, y, w) } else if e.tab == 0 { e.side_back(mut u, x, y, w) } else if e.tab == 1 { e.side_frame(mut u, x, y, w) } else if e.tab == 2 { e.side_pointer(mut u, x, y, w) } else if e.tab == 3 { e.side_cam(mut u, x, y, w) } else if e.tab == 5 { e.side_conf(mut u, x, y, w) } else if e.tab == 6 { e.side_talk(mut u, x, y, w) } else { e.side_export(mut u, x, y, w) }
+    e.inner = end - y
+    if far > 0.0 { let k = body.h / (body.h + far); u.c.round(box(all.x + SIDE - 13.0, body.y + e.scroll * k, 3.0, body.h * k), 1.5, u.t.edge) }
+    u.free()
+}
+
+/// Small coloured fields. Gives the colour that was pressed.
+priv fn paints(mut u: Ui, id: str, x: f64, y: f64, w: f64, chosen: str) -> Option<str> needs { Os, Com, std.Unsafe } {
+    let out: Option<str> = .None
+    let s = (w - 6.0 * 7.0) / 8.0
+    for i in 0..14u64 {
+        let b = box(x + (i % 7).to_f64() * (s + 6.0), y + (i / 7).to_f64() * 34.0, s, 28.0)
+        if u.press("$id$i", b) { out = .Some(PAINTS[i].clone()) }
+        u.c.round(b, 10.0, css_colour(PAINTS[i]))
+        u.ring(b, 10.0, if chosen == PAINTS[i] { 2.5 } else { 1.0 }, if chosen == PAINTS[i] { u.t.bright } else { u.t.edge })
+    }
+    if u.tool("${id}any", box(x + 7.0 * (s + 6.0), y, s, 62.0), 0xE790u32, "Color Wheel", 1) {
+        if ask_colour(u.c.m, u.h, if chosen.starts_with("#") { css_colour(chosen) } else { 0xffffffffu32 }) is .Some(c) { out = .Some(colour_text(c)) }
+        u.down = false
+        u.again = true
+    }
+    out
+}
+priv fn colour_text(c: u32) -> str {
+    let s = "#"
+    for i in 0..6u32 { let d = (c >> (20u32 - i * 4u32)) & 15u32; s.push_scalar(if d < 10u32 { 48u32 + d } else { 87u32 + d }) }
+    s
+}
+/// A colour as people type it: #rrggbb. Nothing while it is not finished.
+priv fn typed_colour(s: str) -> bool { if s.len() != 7 || !s.starts_with("#") { return false }; for i in 1..7u64 { if hex_digit(s.byte(i)) > 15u8 { return false } }; true }
+
+fn Editor.side_back(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 needs { Os, Com, std.Unsafe } {
+    let (y, m) = (top, u.c.m)
+    let now = e.s.project.look.wallpaper.clone()
+    u.title(box(x, y, w, 18.0), "Pictures")
+    if u.button("own", box(x + w - 96.0, y - 4.0, 96.0, 26.0), 0u32, "Own picture", 1) {
+        if ask_file(m, u.h, false, "Pictures|*.jpg;*.jpeg;*.png;*.webp;*.bmp|", "", known_folder(m, (0x4E3983BE33E28130u64, 0xBB62A56D2AA9C985u64)), "") is .Some(f) { e.s.project.look.wallpaper = "file:///${f.replace("\\", "/").replace("%", "%25").replace("#", "%23")}"; e.touch() }
+    }
+    y = y + 28.0
+    let s = (w - 10.0) / 3.0
+    for i in 0..18u64 {
+        let b = box(x + (i % 3).to_f64() * (s + 5.0), y + (i / 3).to_f64() * 58.0, s, 52.0)
+        let name = "/wallpapers/wallpaper${i + 1}.jpg"
+        if u.press("wall$i", b) { e.s.project.look.wallpaper = name.clone(); e.touch() }
+        let p = e.s.scene.photo(mut u.c, "${e.s.scene.home}\\assets\\thumbs\\wallpaper${i + 1}.jpg", 400)
+        let mask = u.c.round_shape(b, 10.0)
+        u.c.mask(mask, 1.0)
+        if p.w > 0.0 { let k = std.f64.max(b.w / p.w, b.h / p.h); u.c.picture(p.bitmap, box(b.x + (b.w - p.w * k) / 2.0, b.y + (b.h - p.h * k) / 2.0, p.w * k, p.h * k), .None, 1.0, FINE) }
+        u.c.mask_end()
+        let_go(mask)
+        if now == name { u.ring(b, 10.0, 2.5, u.t.bright) }
+    }
+    y = y + 6.0 * 58.0 + 8.0
+    u.title(box(x, y, w, 18.0), "Colours that run")
+    y = y + 24.0
+    let g = (w - 25.0) / 6.0
+    for i in 0..24u64 {
+        let b = box(x + (i % 6).to_f64() * (g + 5.0), y + (i / 6).to_f64() * 37.0, g, 32.0)
+        if u.press("run$i", b) { e.s.project.look.wallpaper = GRADIENTS[i].clone(); e.touch() }
+        if css_fade(GRADIENTS[i]) is .Some(f) {
+            let a = f.angle * std.f64.PI / 180.0
+            let (vx, vy) = (std.f64.sin(a), -std.f64.cos(a))
+            let (cx, cy, half) = (b.x + b.w / 2.0, b.y + b.h / 2.0, (std.f64.abs(vx) * b.w + std.f64.abs(vy) * b.h) / 2.0)
+            let brush = if f.round { u.c.gradient(true, b.x + f.x * b.w, b.y + f.y * b.h, b.w, b.w, f.stops) } else { u.c.gradient(false, cx - vx * half, cy - vy * half, cx + vx * half, cy + vy * half, f.stops) }
+            let mask = u.c.round_shape(b, 10.0)
+            u.c.mask(mask, 1.0)
+            if brush != 0 { u.c.fill(b, 0xff000000u32); u.c.fill_with(b, brush) }
+            u.c.mask_end()
+            let_go(mask)
+            let_go(brush)
+        }
+        if now == GRADIENTS[i] { u.ring(b, 10.0, 2.5, u.t.bright) }
+    }
+    y = y + 4.0 * 37.0 + 10.0
+    u.title(box(x, y, w, 18.0), "One colour")
+    y = y + 24.0
+    if paints(mut u, "paint", x, y, w, now) is .Some(c) { e.s.project.look.wallpaper = c; e.touch() }
+    y = y + 72.0
+    let own = if e.pick != "" { e.pick.clone() } else if now.starts_with("#") { now.clone() } else { "#" }
+    if u.field("hex", box(x, y, w, 32.0), own, false) is .Some(c) { e.pick = c.clone(); if typed_colour(c) { e.s.project.look.wallpaper = c; e.pick = ""; e.touch() } }
+    if u.focus != "hex" { e.pick = "" }
+    y = y + 44.0
+    if u.switch("soft", box(x, y, w, 28.0), "Blur the background", e.s.project.look.soft_back) { e.s.project.look.soft_back = !e.s.project.look.soft_back; e.touch() }
+    y + 40.0
+}
+fn Editor.side_frame(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 needs { Os, Com, std.Unsafe } {
+    let y = top
+    let l = e.s.project.look.clone()
+    if u.slider("padding", box(x, y, w, 42.0), "Space around", percent(l.padding / 100.0), l.padding, 0.0, 100.0, 1.0) is .Some(v) { e.s.project.look.padding = v; e.touch() }
+    y = y + 52.0
+    if u.slider("radius", box(x, y, w, 42.0), "Round corners", whole(l.radius), l.radius, 0.0, 32.0, 0.5) is .Some(v) { e.s.project.look.radius = v; e.touch() }
+    y = y + 52.0
+    if u.slider("shadow", box(x, y, w, 42.0), "Shadow", percent(l.shadow), l.shadow, 0.0, 1.0, 0.01) is .Some(v) { e.s.project.look.shadow = v; e.touch() }
+    y = y + 52.0
+    if u.slider("streak", box(x, y, w, 42.0), "Motion blur of the camera", percent(l.streak), l.streak, 0.0, 1.0, 0.01) is .Some(v) { e.s.project.look.streak = v; e.touch() }
+    y = y + 60.0
+    let cut = l.crop_w < 1.0 || l.crop_h < 1.0
+    if u.button("docrop", box(x, y, w, 32.0), 0xE7A8u32, if cut { "Crop: ${percent(l.crop_w)} by ${percent(l.crop_h)}" } else { "Crop the recording" }, if e.crop { 3 } else { 1 }) { e.crop = !e.crop; if e.player.on { e.player.stop() }; e.drawn = false }
+    y = y + 46.0
+    if u.switch("waves", box(x, y, w, 28.0), "Show the sound on the time line", l.waveform) { e.s.project.look.waveform = !l.waveform; e.touch() }
+    y + 40.0
+}
+fn Editor.side_pointer(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 needs { Os, Com, std.Unsafe } {
+    let y = top
+    let l = e.s.project.look.clone()
+    if e.s.scene.trail.t.len() == 0 { u.label(box(x, y, w, 36.0), "This film has no notes about the pointer."); y = y + 40.0 }
+    if u.switch("seen", box(x, y, w, 28.0), "Show the pointer", l.pointer) { e.s.project.look.pointer = !l.pointer; e.touch() }
+    y = y + 40.0
+    let s = (w - 18.0) / 4.0
+    for i in 0..18u64 {
+        let id = if i == 0 { "default" } else { THEMES[i - 1].0.clone() }
+        let b = box(x + (i % 4).to_f64() * (s + 6.0), y + (i / 4).to_f64() * (s * 0.86 + 6.0), s, s * 0.86)
+        if u.press("theme$i", b) { e.s.project.look.theme = id.clone(); e.touch() }
+        u.c.round(b, 12.0, if u.over(b) { mix(u.t.raised, 0xffffffffu32, 0.08) } else { u.t.raised })
+        let p = e.s.scene.photo(mut u.c, "${e.s.scene.home}\\assets\\cursors\\$id\\arrow.png", 1024)
+        if p.w > 0.0 {
+            // The plain arrow fills only the middle of its picture.
+            let k = std.f64.min((b.w - 16.0) / p.w, (b.h - 14.0) / p.h) * (if i == 0 { 1.7 } else { 1.0 })
+            u.inside(b)
+            u.c.picture(p.bitmap, box(b.x + (b.w - p.w * k) / 2.0 - (if i == 0 { 5.0 } else { 0.0 }), b.y + (b.h - p.h * k) / 2.0 - (if i == 0 { 10.0 } else { 0.0 }), p.w * k, p.h * k), .None, 1.0, FINE)
+            u.c.clip_end()
+            u.area = box(u.w - SIDE + 1.0, TOP + 54.0, SIDE - 1.0, u.tall - TOP - 54.0)
+        }
+        if l.theme == id { u.ring(b, 12.0, 2.5, u.t.bright) }
+        if u.over(b) { u.tip = if i == 0 { "Default" } else { THEMES[i - 1].1.clone() } }
+    }
+    y = y + 5.0 * (s * 0.86 + 6.0) + 10.0
+    if u.slider("psize", box(x, y, w, 42.0), "Size", times(l.pointer_size), l.pointer_size, 0.5, 10.0, 0.05) is .Some(v) { e.s.project.look.pointer_size = v; e.touch() }
+    y = y + 52.0
+    if u.slider("smooth", box(x, y, w, 42.0), "Smooth its way", percent(l.smooth), l.smooth, 0.0, 1.0, 0.01) is .Some(v) { e.s.project.look.smooth = v; e.touch() }
+    y = y + 52.0
+    if u.slider("pstreak", box(x, y, w, 42.0), "Motion blur", percent(l.pointer_streak), l.pointer_streak, 0.0, 1.0, 0.01) is .Some(v) { e.s.project.look.pointer_streak = v; e.touch() }
+    y = y + 52.0
+    if u.slider("bounce", box(x, y, w, 42.0), "Bounce when clicking", std.text.fmt_f64_fixed(l.bounce, 1), l.bounce, 0.0, 5.0, 0.1) is .Some(v) { e.s.project.look.bounce = v; e.touch() }
+    y = y + 56.0
+    if u.switch("keepin", box(x, y, w, 28.0), "Keep it inside the picture", l.keep_in) { e.s.project.look.keep_in = !l.keep_in; e.touch() }
+    y + 40.0
+}
+fn Editor.side_cam(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 needs { Os, Com, std.Unsafe } {
+    let y = top
+    let m = u.c.m
+    let l = e.s.project.look.clone()
+    let none = e.s.cam.len() == 0
+    if none { u.label(box(x, y, w, 20.0), "This recording has no webcam film."); y = y + 28.0 }
+    if u.button("addcam", box(x, y, w, 32.0), 0xE8B8u32, if none { "Add a film of yourself" } else { "Take another film" }, 1) {
+        if ask_file(m, u.h, false, "Films|*.mp4;*.mov;*.mkv;*.webm;*.avi|", "", folder_of(e.s.project.video), "") is .Some(f) {
+            if film_open(mut u.c, f) is .Some(k) { if !none { e.s.cam[0].close(); e.s.cam.clear() }; e.s.cam.push(k); e.s.project.webcam = f; e.touch() } else { e.say(m, "Windows cannot read this film.") }
+        }
+    }
+    y = y + 44.0
+    if none { return y }
+    u.title(box(x, y, w, 18.0), "Layout")
+    y = y + 24.0
+    let layouts: Vec<str> = ["picture-in-picture", "vertical-stack", "dual-frame", "no-webcam"]
+    if u.choice("layout", box(x, y, w, 62.0), ["In the picture", "Below", "Beside", "Hidden"], 2, l.cam_layout, layouts) is .Some(i) { e.s.project.look.cam_layout = layouts[i].clone(); e.touch() }
+    y = y + 76.0
+    if l.cam_layout == "picture-in-picture" {
+        u.title(box(x, y, w, 18.0), "Shape")
+        y = y + 24.0
+        let shapes: Vec<str> = ["rectangle", "rounded", "square", "circle"]
+        if u.choice("shape", box(x, y, w, 62.0), ["Rectangle", "Round corners", "Square", "Circle"], 2, l.cam_shape, shapes) is .Some(i) { e.s.project.look.cam_shape = shapes[i].clone(); e.touch() }
+        y = y + 76.0
+        if u.slider("camsize", box(x, y, w, 42.0), "Size", percent(l.cam_size / 100.0), l.cam_size, 10.0, 50.0, 1.0) is .Some(v) { e.s.project.look.cam_size = v; e.touch() }
+        y = y + 54.0
+        if u.switch("shrink", box(x, y, w, 28.0), "Smaller while zoomed in", l.cam_shrink) { e.s.project.look.cam_shrink = !l.cam_shrink; e.touch() }
+        y = y + 36.0
+    }
+    if u.switch("mirror", box(x, y, w, 28.0), "Mirror", l.cam_mirror) { e.s.project.look.cam_mirror = !l.cam_mirror; e.touch() }
+    y + 40.0
+}
+fn Editor.side_export(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 needs { Os, Com, std.Unsafe } {
+    let y = top
+    let l = e.s.project.look.clone()
+    let (vw, vh) = (e.s.film.w.to_f64(), e.s.film.h.to_f64())
+    u.title(box(x, y, w, 18.0), "Kind")
+    y = y + 24.0
+    let kinds: Vec<str> = ["mp4", "gif"]
+    if u.choice("kind", box(x, y, w, 28.0), ["Film (MP4)", "GIF"], 2, l.format, kinds) is .Some(i) { e.s.project.look.format = kinds[i].clone(); e.touch() }
+    y = y + 44.0
+    if l.format == "gif" {
+        u.title(box(x, y, w, 18.0), "Pictures a second")
+        y = y + 24.0
+        let rates: Vec<str> = ["15", "20", "25", "30"]
+        if u.choice("rate", box(x, y, w, 28.0), rates, 4, num(l.gif_rate), rates) is .Some(i) { e.s.project.look.gif_rate = std.num.parse_f64(rates[i]) ?? 15.0; e.touch() }
+        y = y + 44.0
+        u.title(box(x, y, w, 18.0), "Size")
+        y = y + 24.0
+        let sizes: Vec<str> = ["medium", "large", "original"]
+        if u.choice("gsize", box(x, y, w, 28.0), ["720p", "1080p", "Original"], 3, l.gif_size, sizes) is .Some(i) { e.s.project.look.gif_size = sizes[i].clone(); e.touch() }
+        y = y + 42.0
+        if u.switch("again", box(x, y, w, 28.0), "Play again and again", l.gif_loop) { e.s.project.look.gif_loop = !l.gif_loop; e.touch() }
+        y = y + 40.0
+        let (gw, gh) = gif_size(l, vw, vh)
+        u.label(box(x, y, w, 20.0), "$gw \u{00D7} $gh, no sound")
+        return y + 30.0
+    }
+    u.title(box(x, y, w, 18.0), "Size")
+    y = y + 24.0
+    let sizes: Vec<str> = ["medium", "good", "source"]
+    if u.choice("size", box(x, y, w, 28.0), ["720p", "1080p", "Source"], 3, l.quality, sizes) is .Some(i) { e.s.project.look.quality = sizes[i].clone(); e.touch() }
+    y = y + 40.0
+    let (fw, fh, bits) = film_size(l, vw, vh)
+    u.label(box(x, y, w, 20.0), "$fw \u{00D7} $fh, 60 pictures a second, up to ${bits / 1000000u32} Mbit/s")
+    y + 30.0
+}
+
+/// What can be set for the part that is chosen.
+fn Editor.side_part(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 needs { Os, Com, std.Unsafe } {
+    let y = top
+    let id = e.chosen.clone()
+    let i = index_of([z.id.clone() for z in e.s.project.look.zooms], id)
+    if i >= 0 {
+        let k = i.to_u64()
+        let z = e.s.project.look.zooms[k].clone()
+        u.title(box(x, y, w, 18.0), "How near")
+        y = y + 24.0
+        let depths: Vec<str> = ["1", "2", "3", "4", "5", "6"]
+        let same = if z.scale == depth_scale(z.depth) { "${z.depth}" } else { "" }
+        if u.choice("depth", box(x, y, w, 62.0), ["1.25\u{00D7}", "1.5\u{00D7}", "1.8\u{00D7}", "2.2\u{00D7}", "3.5\u{00D7}", "5\u{00D7}"], 3, same, depths) is .Some(d) { e.s.project.look.zooms[k].depth = d + 1; e.s.project.look.zooms[k].scale = depth_scale(d + 1); e.s.project.look.zooms[k].wand = false; e.touch() }
+        y = y + 74.0
+        if u.slider("near", box(x, y, w, 42.0), "Exactly", times(z.scale), z.scale, 1.0, 5.0, 0.01) is .Some(v) { e.s.project.look.zooms[k].scale = v; e.s.project.look.zooms[k].wand = false; e.touch() }
+        y = y + 56.0
+        if u.switch("follow", box(x, y, w, 28.0), "Follow the pointer", z.follow) { e.s.project.look.zooms[k].follow = !z.follow; e.s.project.look.zooms[k].wand = false; e.touch() }
+        y = y + 42.0
+        u.title(box(x, y, w, 18.0), "Turn in space")
+        y = y + 24.0
+        let tilts: Vec<str> = ["", "iso", "left", "right"]
+        if u.choice("tilt", box(x, y, w, 28.0), ["Flat", "Iso", "Left", "Right"], 4, z.tilt, tilts) is .Some(d) { e.s.project.look.zooms[k].tilt = tilts[d].clone(); e.s.project.look.zooms[k].wand = false; e.touch() }
+        y = y + 42.0
+        let was = e.peek
+        e.peek = u.drag("peek", box(x, y, w, 30.0), 32649) && u.down
+        let _ = u.button("peeks", box(x, y, w, 30.0), 0xE890u32, "Hold to preview zoom effect", if e.peek { 3 } else { 1 })
+        if was != e.peek { e.drawn = false; e.s.scene.jump(); u.again = true }
+        y = y + 40.0
+        u.label(box(x, y, w, 20.0), if z.follow { "The camera goes where the pointer goes." } else { "Drag the frame in the picture to aim." })
+        return y + 30.0
+    }
+    let p = index_of([z.id.clone() for z in e.s.project.look.paces], id)
+    if p >= 0 {
+        let k = p.to_u64()
+        let now = e.s.project.look.paces[k].speed
+        let values: Vec<str> = ["0.25", "0.5", "0.75", "1.25", "1.5", "1.75", "2", "3", "4", "5", "8", "16"]
+        if u.choice("speed", box(x, y, w, 132.0), ["$v\u{00D7}" for v in values], 3, num(now), values) is .Some(d) { e.s.project.look.paces[k].speed = std.num.parse_f64(values[d]) ?? 1.5; e.touch() }
+        y = y + 144.0
+        if u.slider("pace", box(x, y, w, 42.0), "Exactly", times(now), now, 0.1, 16.0, 0.05) is .Some(v) { e.s.project.look.paces[k].speed = v; e.touch() }
+        y = y + 54.0
+        u.label(box(x, y, w, 20.0), "Voices keep their pitch.")
+        return y + 30.0
+    }
+    let n = index_of([z.id.clone() for z in e.s.project.look.notes], id)
+    if n >= 0 { return e.side_note(mut u, x, y, w, n.to_u64()) }
+    u.label(box(x, y, w, 20.0), "This part is left out of the film.")
+    y + 30.0
+}
+fn Editor.side_note(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64, k: u64) -> f64 needs { Os, Com, std.Unsafe } {
+    let (y, m) = (top, u.c.m)
+    let a = e.s.project.look.notes[k].clone()
+    if a.kind == "blur" {
+        u.title(box(x, y, w, 18.0), "Shape")
+        y = y + 24.0
+        let shapes: Vec<str> = ["rectangle", "oval", "freehand"]
+        if u.choice("bshape", box(x, y, w, 28.0), ["Rectangle", "Oval", "Drawn"], 3, a.shape, shapes) is .Some(i) { e.s.project.look.notes[k].shape = shapes[i].clone(); if i == 2 { e.s.project.look.notes[k].points.clear() }; e.touch() }
+        y = y + 42.0
+        if u.slider("block", box(x, y, w, 42.0), "Size of the squares", whole(a.block), a.block, 4.0, 48.0, 1.0) is .Some(v) { e.s.project.look.notes[k].block = v; e.touch() }
+        y = y + 54.0
+        if u.switch("dark", box(x, y, w, 28.0), "Darken it", a.dark) { e.s.project.look.notes[k].dark = !a.dark; e.touch() }
+        return y + 40.0
+    }
+    let kinds: Vec<str> = ["text", "image", "figure"]
+    if u.choice("nkind", box(x, y, w, 28.0), ["Text", "Picture", "Arrow"], 3, a.kind, kinds) is .Some(i) {
+        // What was written comes back when the kind is changed again.
+        if a.kind == "text" { e.s.project.look.notes[k].text = a.content.clone() }
+        if a.kind == "image" { e.s.project.look.notes[k].image = a.content.clone() }
+        e.s.project.look.notes[k].kind = kinds[i].clone()
+        e.s.project.look.notes[k].content = if i == 0 { if a.text != "" { a.text.clone() } else if a.kind == "text" { a.content.clone() } else { "Your text" } } else if i == 1 { a.image.clone() } else { "" }
+        e.touch()
+    }
+    y = y + 42.0
+    if a.kind == "image" {
+        if u.button("pic", box(x, y, w, 32.0), 0xE8B9u32, if a.content == "" { "Choose a picture" } else { "Choose another picture" }, 1) {
+            if ask_file(m, u.h, false, "Pictures|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp|", "", "", "") is .Some(f) {
+                if read_file(m, f) is .Some(d) {
+                    let low = f.lower()
+                    let kind = if low.ends_with("png") { "png" } else if low.ends_with("gif") { "gif" } else if low.ends_with("webp") { "webp" } else if low.ends_with("bmp") { "bmp" } else { "jpeg" }
+                    let text = "data:image/$kind;base64,${std.enc.base64_str(d.view_of(), .Standard)}"
+                    e.s.project.look.notes[k].content = text.clone()
+                    e.s.project.look.notes[k].image = text
+                    e.touch()
+                }
+            }
+        }
+        return y + 44.0
+    }
+    if a.kind == "figure" {
+        u.title(box(x, y, w, 18.0), "Direction")
+        y = y + 24.0
+        let ways: Vec<str> = ["up-left", "up", "up-right", "left", "right", "down-left", "down", "down-right"]
+        if u.choice("way", box(x, y, w, 62.0), ["\u{2196}", "\u{2191}", "\u{2197}", "\u{2190}", "\u{2192}", "\u{2199}", "\u{2193}", "\u{2198}"], 4, a.arrow, ways) is .Some(i) { e.s.project.look.notes[k].arrow = ways[i].clone(); e.touch() }
+        y = y + 76.0
+        if u.slider("thick", box(x, y, w, 42.0), "Thickness", whole(a.stroke), a.stroke, 1.0, 20.0, 1.0) is .Some(v) { e.s.project.look.notes[k].stroke = v; e.touch() }
+        y = y + 54.0
+        u.title(box(x, y, w, 18.0), "Colour")
+        y = y + 24.0
+        if paints(mut u, "ink", x, y, w, a.ink) is .Some(c) { e.s.project.look.notes[k].ink = c; e.touch() }
+        return y + 76.0
+    }
+    if u.field("words", box(x, y, w, 92.0), a.content, true) is .Some(s) { e.s.project.look.notes[k].content = s; e.touch() }
+    y = y + 104.0
+    let fonts = [f.1.clone() for f in FONTS]
+    u.title(box(x, y, w, 18.0), "Font")
+    y = y + 24.0
+    if u.choice("font", box(x, y, w, 164.0), [f.0.clone() for f in FONTS], 3, a.family, fonts) is .Some(i) { e.s.project.look.notes[k].family = fonts[i].clone(); e.touch() }
+    y = y + 144.0
+    let own = u.conf.fonts.clone()
+    if own.len() > 0 {
+        if u.choice("ofont", box(x, y, w, 28.0), own, 2, a.family, own) is .Some(i) { e.s.project.look.notes[k].family = own[i].clone(); e.touch() }
+        y = y + ((own.len() + 1) / 2).to_f64() * 34.0 + 4.0
+    }
+    if u.field("fonts", box(x, y, w - 92.0, 30.0), if e.font_text == "" && u.focus != "fonts" { u.tr("Google Fonts Import URL") } else { e.font_text.clone() }, false) is .Some(s) { e.font_text = s }
+    if u.button("fontadd", box(x + w - 86.0, y, 86.0, 30.0), 0u32, "Add Font", 1) {
+        match font_add(mut u.c, e.font_text, own) {
+            .Ok(n) => { if !u.conf.fonts.contains(n) { u.conf.fonts.push(n.clone()); u.conf.keep(m) }; e.s.project.look.notes[k].family = n; e.font_text = ""; e.touch() }
+            .Err(why) => { u.c.fonts_again(own); e.say(m, why) }
+        }
+    }
+    y = y + 42.0
+    if u.slider("tsize", box(x, y, w, 42.0), "Size", whole(a.size), a.size, 8.0, 160.0, 1.0) is .Some(v) { e.s.project.look.notes[k].size = v; e.touch() }
+    y = y + 52.0
+    let q = (w - 30.0) / 6.0
+    for (i, icon, about, on) in [(0u64, 0xE8DDu32, "Bold", a.bold), (1, 0xE8DB, "Italic", a.slant), (2, 0xE8DC, "Underlined", a.line), (3, 0xE8E4, "Left", a.align == "left"), (4, 0xE8E3, "Middle", a.align == "center"), (5, 0xE8E2, "Right", a.align == "right")] {
+        if u.tool("tstyle$i", box(x + i.to_f64() * (q + 6.0), y, q, 30.0), icon, about, if on { 3 } else { 1 }) {
+            if i == 0 { e.s.project.look.notes[k].bold = !a.bold }
+            if i == 1 { e.s.project.look.notes[k].slant = !a.slant }
+            if i == 2 { e.s.project.look.notes[k].line = !a.line }
+            if i == 3 { e.s.project.look.notes[k].align = "left" }
+            if i == 4 { e.s.project.look.notes[k].align = "center" }
+            if i == 5 { e.s.project.look.notes[k].align = "right" }
+            e.touch()
+        }
+    }
+    y = y + 44.0
+    u.title(box(x, y, w, 18.0), "Comes in")
+    y = y + 24.0
+    let moves: Vec<str> = ["none", "fade", "rise", "pop", "slide-left", "typewriter", "pulse"]
+    if u.choice("moves", box(x, y, w, 96.0), ["At once", "Fade", "Rise", "Pop", "Slide", "Typed", "Pulse"], 3, a.moves, moves) is .Some(i) { e.s.project.look.notes[k].moves = moves[i].clone(); e.touch() }
+    y = y + 110.0
+    u.title(box(x, y, w, 18.0), "Colour of the letters")
+    y = y + 24.0
+    if paints(mut u, "tink", x, y, w, a.colour) is .Some(c) { e.s.project.look.notes[k].colour = c; e.touch() }
+    y = y + 76.0
+    u.title(box(x, y, w, 18.0), "Behind them")
+    if u.button("bare", box(x + w - 70.0, y - 4.0, 70.0, 26.0), 0u32, "Nothing", if a.back == "transparent" { 3 } else { 1 }) { e.s.project.look.notes[k].back = "transparent"; e.touch() }
+    y = y + 28.0
+    if paints(mut u, "tback", x, y, w, a.back) is .Some(c) { e.s.project.look.notes[k].back = c; e.touch() }
+    y + 80.0
+}
+
+/// What holds for the whole program: look, language and keys.
+fn Editor.side_conf(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 needs { Os, Com, std.Unsafe } {
+    let (y, m) = (top, u.c.m)
+    u.title(box(x, y, w, 18.0), "Theme")
+    y = y + 24.0
+    let looks: Vec<str> = ["glass", "blood"]
+    if u.choice("looks", box(x, y, w, 28.0), ["Glass", "Blood"], 2, if u.conf.glass { "glass" } else { "blood" }, looks) is .Some(i) { u.conf.glass = i == 0; u.conf.keep(m); u.dress() }
+    y = y + 44.0
+    u.title(box(x, y, w, 18.0), "Language")
+    y = y + 24.0
+    let ids = [l.0.clone() for l in LANGUAGES]
+    if u.choice("tongue", box(x, y, w, 28.0), [l.1.clone() for l in LANGUAGES], 3, u.conf.language, ids) is .Some(i) { u.conf.language = ids[i].clone(); u.conf.words = words_read(m, ids[i]); u.conf.keep(m); u.again = true }
+    y = y + 5.0 * 34.0 + 10.0
+    u.title(box(x, y, w, 18.0), "Keyboard Shortcuts")
+    y = y + 24.0
+    for i in 0..9u64 {
+        u.label(box(x, y, w - 124.0, 28.0), ACTIONS[i])
+        let asks = e.asks == i.to_i64()
+        if u.button("bind$i", box(x + w - 118.0, y, 118.0, 28.0), 0u32, if asks { "Press a key\u{2026}" } else { bind_text(u.conf.keys[i]) }, if asks { 3 } else { 1 }) { e.asks = if asks { -1i64 } else { i.to_i64() }; u.focus = "" }
+        y = y + 34.0
+    }
+    if u.button("usual", box(x, y + 4.0, w, 30.0), 0u32, "Reset to defaults", 1) { u.conf.keys = usual_keys(); e.asks = -1i64; u.conf.keep(m); u.open_key_on() }
+    y = y + 46.0
+    if u.switch("count", box(x, y, w, 28.0), "Count down before recording", u.conf.count) { u.conf.count = !u.conf.count; u.conf.keep(m) }
+    y = y + 38.0
+    if u.button("facts", box(x, y, w, 30.0), 0u32, "Save Diagnostics", 1) {
+        if ask_file(m, u.h, true, "Text|*.txt|", "bloodscreen-diagnostics.txt", "", "txt") is .Some(f) {
+            let s = "Bloodscreen 0.1.0\nfilm ${e.s.film.w} x ${e.s.film.h}, ${whole(e.s.length)} ms\ngraphics trouble ${u.c.trouble}, lost ${u.c.lost}\nwindow ${u.w_px()} x ${u.h_px()} at ${num(u.k)}\nzooms ${e.s.project.look.zooms.len()} cuts ${e.s.project.look.cuts.len()} speeds ${e.s.project.look.paces.len()} notes ${e.s.project.look.notes.len()}\n\n${conf_text(u.conf)}"
+            e.say(m, if write_file(m, f, std.bytes.of_str(s).view_of()) { "Saved." } else { "The project could not be saved there." })
+        }
+    }
+    y = y + 42.0
+    u.label(box(x, y, w, 20.0), "F11: Fullscreen")
+    y + 30.0
+}
+fn Editor.side_talk(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 needs { Os, Com, std.Unsafe } {
+    let (y, m) = (top, u.c.m)
+    u.title(box(x, y, w, 18.0), "Auto captions")
+    y = y + 26.0
+    u.label(box(x, y, w, 20.0), "Written on this computer. Nothing is sent.")
+    y = y + 32.0
+    if u.slider("least", box(x, y, w, 42.0), "Minimum words per caption", whole(u.conf.least), u.conf.least, 1.0, 12.0, 1.0) is .Some(v) { u.conf.least = v; u.conf.most = std.f64.max(u.conf.most, v); u.conf.keep(m) }
+    y = y + 54.0
+    if u.slider("most", box(x, y, w, 42.0), "Maximum words per caption", whole(u.conf.most), u.conf.most, 1.0, 12.0, 1.0) is .Some(v) { u.conf.most = v; u.conf.least = std.f64.min(u.conf.least, v); u.conf.keep(m) }
+    y = y + 60.0
+    if e.ears.len() > 0 {
+        let (done, all) = (e.ears[0].get(0).to_f64(), std.f64.max(e.ears[0].get(1).to_f64(), 1.0))
+        u.c.round(box(x, y, w, 32.0), 16.0, u.t.hollow)
+        u.c.round(box(x, y, std.f64.max(w * done / all, 32.0), 32.0), 16.0, u.t.main)
+        let text = u.tr("Transcribing speech\u{2026}")
+        u.c.write(box(x, y, w, 32.0), 13.0, 600i32, 1i32, u.t.ink, text)
+        if u.button("hush", box(x, y + 42.0, w, 30.0), 0u32, "Cancel", 1) { e.ears[0].set(2, 1) }
+        return y + 84.0
+    }
+    if u.button("hear", box(x, y, w, 34.0), 0xE7F0u32, "Generate", 2) { e.hear(m) }
+    y + 46.0
+}

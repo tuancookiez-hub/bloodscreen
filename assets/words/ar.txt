@@ -1,0 +1,126 @@
+Background	الخلفية
+Export	تصدير
+Zoom	تكبير
+Cut	قص
+Speed	سرعة
+Note	شرح
+Delete	حذف
+Pictures	صورة
+Own picture	رفع صورة مخصصة
+Colours that run	تدرج لوني
+One colour	لون
+Blur the background	تمويه الخلفية
+Space around	المسافة البادئة
+Round corners	الاستدارة
+Shadow	ظل
+Motion blur of the camera	ضبابية الحركة
+Crop the recording	اقتصاص الفيديو
+Show the sound on the time line	عرض الموجة الصوتية على مسار القطع
+Show the pointer	إظهار المؤشر
+Default	افتراضي
+Size	الحجم
+Smooth its way	التنعيم
+Motion blur	ضبابية الحركة
+Bounce when clicking	ارتداد النقر
+Keep it inside the picture	القص ضمن اللوحة
+Layout	التخطيط
+In the picture	صورة داخل صورة
+Below	تكدس عمودي
+Beside	إطار مزدوج
+Hidden	بدون كاميرا
+Shape	شكل التمويه
+Rectangle	مستطيل
+Oval	بيضاوي
+Drawn	رسم حر
+Smaller while zoomed in	تصغير عند التكبير
+Mirror	عكس كاميرا الويب
+Kind	الصيغة
+Film (MP4)	فيديو MP4
+Pictures a second	معدل إطارات GIF
+Play again and again	تكرار GIF
+Source	Source
+Original	Source
+How near	مستوى التكبير
+Exactly	تكبير مخصص
+Follow the pointer	تلقائي
+Turn in space	دوران ثلاثي الأبعاد
+Flat	بدون
+Iso	متساوي القياس
+Left	يسار
+Right	يمين
+The camera goes where the pointer goes.	الكاميرا تتبع موضع المؤشر المسجل
+Size of the squares	حجم كتلة الفسيفساء
+Text	نص
+Picture	صورة
+Arrow	سهم
+Choose a picture	رفع صورة
+Choose another picture	رفع صورة
+Direction	اتجاه السهم
+Colour	لون
+Font	نمط الخط
+Colour of the letters	لون النص
+Behind them	الخلفية
+Nothing	بدون
+New recording	العودة إلى المسجل
+Open	فتح
+Save	حفظ
+Undo	تراجع
+Redo	إعادة
+Stop the export	إلغاء التصدير
+Export GIF	تصدير GIF
+Export film	تصدير الفيديو
+Show in folder	عرض في المجلد
+Done	تم
+Free	حر
+Zooms by themselves where the pointer rested	اقتراح تكبير من المؤشر
+Pause	ايقاف مؤقت
+Go on	استئناف التسجيل
+Throw this recording away	إلغاء التسجيل
+Restart recording	إعادة تشغيل التسجيل
+Stop	إيقاف التسجيل
+No webcam was found.	لم يتم العثور على كاميرا
+Records what the computer plays	تعطيل صوت النظام
+The computer's sound is off	تفعيل صوت النظام
+Records the microphone	تعطيل الميكروفون
+The microphone is off	تفعيل الميكروفون
+Records the webcam	تعطيل كاميرا الويب
+The webcam is off	تفعيل كاميرا الويب
+The pointer is part of the picture	استخدام مؤشر قابل للتحرير
+The pointer can be changed later	استخدام مؤشر النظام
+Close Bloodscreen	إغلاق التطبيق
+Color Wheel	عجلة الألوان
+Hold to preview zoom effect	اضغط مع الاستمرار لمعاينة تأثير التكبير
+Google Fonts Import URL	رابط استيراد خطوط Google
+Add Font	إضافة خط
+Please enter a valid Google Fonts URL	يرجى إدخال رابط صحيح لخطوط Google
+Could not extract font family from URL	تعذر استخراج عائلة الخط من الرابط
+Please enter a font name	يرجى إدخال اسم الخط
+Failed to add font	فشل في إضافة الخط
+Language	اللغة
+Keyboard Shortcuts	اختصارات لوحة المفاتيح
+Press a key…	اضغط على مفتاح...
+Reset to defaults	إعادة تعيين إلى الافتراضيات
+Auto captions	التسميات التوضيحية التلقائية
+Minimum words per caption	الحد الأدنى من الكلمات لكل تسمية
+Maximum words per caption	الحد الأقصى من الكلمات لكل تسمية
+Generate	توليد
+Cancel	الغاء
+Transcribing speech…	جارٍ نسخ الكلام إلى نص…
+No speech was detected.	لم يتم الكشف عن أي كلام.
+Could not generate captions.	تعذّر توليد التسميات.
+This film has no sound.	لا يحتوي هذا الفيديو على صوت صالح للنسخ.
+Export stopped.	تم إلغاء التصدير
+The export broke off.	فشل التصدير
+Open App	فتح التطبيق
+Add Zoom	إضافة تكبير
+Add Trim	إضافة قص
+Add Speed	إضافة سرعة
+Add Annotation	إضافة شرح
+Add Blur	إضافة تمويه
+Add Keyframe	إضافة إطار رئيسي
+Delete Selected	حذف المحدد
+Play / Pause	تشغيل / إيقاف مؤقت
+Quit	خروج
+Hide beside the clock	إخفاء واجهة العرض
+Use vertical tray	استخدام الشريط العمودي
+Save Diagnostics	حفظ التشخيصات

@@ -1,0 +1,475 @@
+/// Draws one moment of the finished film. The window and the export both use this, so that they cannot differ.
+namespace bloodscreen
+
+priv const PERSPECTIVE: f64 = 2.6
+priv const CAM_LEAST: f64 = 0.35
+
+struct Scene {
+    home: str, trail: Trail = Trail {}, path: Path = Path {}, camera: Camera = Camera {}
+    back: Sheet = Sheet {}, back_name: str = "", front: Sheet = Sheet {}, spare: Sheet = Sheet {}, small: Sheet = Sheet {}
+    photos: Vec<(str, Photo)> = [], fonts: Vec<(str, str)> = []
+    // Where the pointer was last, to know how fast it is.
+    px: f64 = 0.0, py: f64 = 0.0, pt: f64 = -1.0
+    layout: Layout = Layout { screen: Box {} }
+}
+
+fn Scene.close(mut s: Scene) needs { Com, std.Unsafe } {
+    drop_sheet(mut s.back); drop_sheet(mut s.front); drop_sheet(mut s.spare); drop_sheet(mut s.small)
+    for p in s.photos { let_go(p.1.bitmap) }
+    s.photos.clear()
+}
+/// After a jump in time nothing may glide over from before.
+fn Scene.jump(mut s: Scene) { s.camera = Camera {}; s.pt = -1.0 }
+
+fn Scene.photo(mut s: Scene, mut c: Card, name: str, most: u64) -> Photo needs { Os, Com, std.Unsafe } {
+    for p in s.photos { if p.0 == name { return p.1 } }
+    let p = if name.starts_with("data:") { photo_in(mut c, name, most) } else { c.photo(name, most) }
+    s.photos.push((name.clone(), p))
+    p
+}
+/// A picture written into the project itself, as `data:image/png;base64,...`.
+priv fn photo_in(mut c: Card, address: str, most: u64) -> Photo needs { Os, Com, std.Unsafe } {
+    let i = address.find(",") catch { _ => { return Photo {} } }
+    let text = std.bytes.of_str(address[i + 1..address.len()])
+    let data: Option<Vec<u8>> = try std.enc.base64_decode_vec(text.view_of(), .Standard)
+    if data is .Some(d) { c.photo_from(d, most) } else { Photo {} }
+}
+
+/// The background is drawn once and kept.
+fn Scene.background(mut s: Scene, mut c: Card, l: Look, w: i32, h: i32) needs { Os, Com, std.Unsafe } {
+    let name = "$w $h ${l.soft_back} ${l.wallpaper}"
+    if s.back.bitmap != 0 && s.back_name == name { return }
+    if s.back.w != w || s.back.h != h { drop_sheet(mut s.back); s.back = c.sheet(w, h) }
+    s.back_name = name
+    let (fw, fh, p) = (w.to_f64(), h.to_f64(), l.wallpaper.trim())
+    let all = box(0.0, 0.0, fw, fh)
+    let picture = Photo {}
+    if p.starts_with("/wallpapers/") { picture = c.photo("${s.home}\\assets\\wallpapers\\${name_of(p)}", 7680) }
+    else if p.starts_with("data:") { picture = photo_in(mut c, p, 7680) }
+    else if p.starts_with("file://") { picture = c.photo(from_address(p), 7680) }
+    let to = s.back
+    if l.soft_back && s.spare.w == w && s.spare.h == h { to = s.spare }
+    c.begin(to)
+    c.clear(0xff000000u32)
+    if picture.bitmap != 0 {
+        let k = std.f64.max(fw / picture.w, fh / picture.h)
+        c.picture(picture.bitmap, box((fw - picture.w * k) / 2.0, (fh - picture.h * k) / 2.0, picture.w * k, picture.h * k), .None, 1.0, FINE)
+    } else if p.contains("gradient(") {
+        if css_fade(p) is .Some(f) {
+            let brush: u64 = 0
+            if f.round {
+                let (x, y) = (f.x * fw, f.y * fh)
+                let r = std.f64.max(std.f64.max(std.f64.hypot(x, y), std.f64.hypot(fw - x, y)), std.f64.max(std.f64.hypot(x, fh - y), std.f64.hypot(fw - x, fh - y)))
+                brush = c.gradient(true, x, y, r, r, f.stops)
+            } else {
+                let a = f.angle * std.f64.PI / 180.0
+                let (vx, vy) = (std.f64.sin(a), -std.f64.cos(a))
+                let half = (std.f64.abs(vx) * fw + std.f64.abs(vy) * fh) / 2.0
+                brush = c.gradient(false, fw / 2.0 - vx * half, fh / 2.0 - vy * half, fw / 2.0 + vx * half, fh / 2.0 + vy * half, f.stops)
+            }
+            if brush != 0 { c.fill_with(all, brush); let_go(brush) }
+        }
+    } else if !p.starts_with("/") && !p.starts_with("http") { c.fill(all, 0xff000000u32 | css_colour(p)) }
+    if to.bitmap != s.back.bitmap {
+        c.onto(s.back)
+        c.fx_number(c.blur, 0, 6.0 * std.f64.sqrt(fw * fh / 2073600.0))
+        c.fx_choice(c.blur, 2, 1u32)
+        c.effect(c.blur, to.bitmap)
+    }
+    let _ = c.end()
+    let_go(picture.bitmap)
+}
+/// file:///C:/a%20b.png as Windows writes it.
+priv fn from_address(a: str) -> str {
+    let s = a.replace("file:///", "").replace("file://", "")
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 37u8 && i + 2 < s.len() { let (x, y) = (hex_digit(s.byte(i + 1)), hex_digit(s.byte(i + 2))); if x < 16u8 && y < 16u8 { out.push(x * 16u8 + y); i = i + 3; continue } }
+        out.push(if b == 47u8 { 92u8 } else { b })
+        i = i + 1
+    }
+    let r: Option<str> = try std.text.from_utf8(out)
+    r ?? s
+}
+priv fn hex_digit(b: u8) -> u8 { if b >= 48u8 && b <= 57u8 { b - 48u8 } else if b >= 97u8 && b <= 102u8 { b - 87u8 } else if b >= 65u8 && b <= 70u8 { b - 55u8 } else { 255u8 } }
+
+/// Draws the film at time `t` on `to`. `film` and `cam` are the pictures of the recording and the webcam.
+fn Scene.draw(mut s: Scene, mut c: Card, l: Look, to: Sheet, t: f64, film: Sheet, cam: Option<Sheet>) needs { Os, Com, std.Unsafe } {
+    let (w, h) = (to.w.to_f64(), to.h.to_f64())
+    if s.front.w != to.w || s.front.h != to.h {
+        drop_sheet(mut s.front); drop_sheet(mut s.spare)
+        s.front = c.sheet(to.w, to.h)
+        s.spare = c.sheet(to.w, to.h)
+        s.jump()
+    }
+    s.background(mut c, l, to.w, to.h)
+    if s.path.how != l.smooth { s.path = smooth_path(s.trail, l.smooth) }
+    let (vw, vh) = (film.w.to_f64(), film.h.to_f64())
+    let size: Option<(f64, f64)> = .None
+    if cam is .Some(k) { size = .Some((k.w.to_f64(), k.h.to_f64())) }
+    let lay = layout_of(l, w, h, vw, vh, size)
+    s.layout = lay.clone()
+    let v = s.camera.step(l, w, h, t, s.trail.at(t))
+    // Sizes in the settings are meant for a film 1920 wide, those of text for a window half as wide.
+    let unit = std.f64.sqrt(w * h / 2073600.0)
+    let tilted = std.f64.abs(v.lean) > 0.01 || std.f64.abs(v.turn) > 0.01
+    let radius = if lay.radius is .Some(r) { r } else if lay.cover { 0.0 } else { l.radius * unit * 2.0 }
+    let all = box(0.0, 0.0, w, h)
+    let stage = if tilted { s.front } else { to }
+
+    c.begin(to)
+    c.picture(s.back.bitmap, all, .None, 1.0, NEAREST)
+    if tilted { c.onto(stage); c.clear(0u32) }
+    else if l.shadow > 0.0 {
+        c.onto(s.spare)
+        c.clear(0u32)
+        c.turn(v.scale, 0.0, 0.0, v.scale, v.x, v.y)
+        c.round(lay.screen, radius, 0xff000000u32)
+        c.place(0.0, 0.0, 1.0)
+        c.onto(to)
+        shadows(mut c, s.spare.bitmap, l.shadow, unit)
+    }
+
+    // The recording, cut to its frame.
+    let (sw, sh) = (vw * l.crop_w, vh * l.crop_h)
+    let k = if lay.cover { std.f64.max(lay.screen.w / sw, lay.screen.h / sh) } else { lay.screen.w / sw }
+    let place = box(lay.screen.x + (lay.screen.w - sw * k) / 2.0 - l.crop_x * vw * k, lay.screen.y + (lay.screen.h - sh * k) / 2.0 - l.crop_y * vh * k, vw * k, vh * k)
+    let streaked = v.streak > 0.4
+    if streaked { c.onto(s.spare); c.clear(0u32) }
+    let mask = c.round_shape(lay.screen, radius)
+    c.turn(v.scale, 0.0, 0.0, v.scale, v.x, v.y)
+    c.mask(mask, 1.0)
+    // Smaller than it was recorded: the finer way keeps thin letters whole.
+    c.picture(film.bitmap, place, .None, 1.0, if k * v.scale < 0.98 { FINE } else { 2 })
+    c.mask_end()
+    let_go(mask)
+    c.place(0.0, 0.0, 1.0)
+    if streaked {
+        c.onto(stage)
+        c.fx_number(c.streak, 0, v.streak / 3.0)
+        c.fx_number(c.streak, 1, -v.way * 180.0 / std.f64.PI)
+        c.effect(c.streak, s.spare.bitmap)
+    }
+
+    if cam is .Some(face) && lay.cam is .Some(spot) { s.webcam(mut c, l, stage, face, spot.0, spot.1, v.scale, unit) }
+    if l.pointer { s.pointer(mut c, l, stage, t, lay.screen, sw, radius, v) }
+    let notes = l.notes.clone()
+    notes.sort_by { (a: Note, b: Note) -> Ordering => if a.z < b.z { .Less } else if a.z > b.z { .Greater } else { .Equal } }
+    for n in notes { if t >= n.start && t < n.end { s.note(mut c, stage, n, t, w, h, unit * 2.0) } }
+
+    if tilted {
+        c.onto(s.spare)
+        c.clear(0u32)
+        c.picture_bent(s.front.bitmap, all, bend(v.lean, v.turn, w, h))
+        c.onto(to)
+        if l.shadow > 0.0 { shadows(mut c, s.spare.bitmap, l.shadow, unit) }
+        c.picture(s.spare.bitmap, all, .None, 1.0, NEAREST)
+    }
+    let _ = c.end()
+}
+
+/// Three shadows on top of each other: wide and soft, then closer and closer.
+priv fn shadows(mut c: Card, of: u64, much: f64, unit: f64) needs { Com, std.Unsafe } {
+    for (down, wide, dark) in [(12.0f64, 48.0f64, 0.7f64), (4.0, 16.0, 0.5), (2.0, 8.0, 0.3)] {
+        c.fx_number(c.shadow, 0, std.f64.max(wide * much * unit / 2.0, 0.1))
+        c.fx_colour(c.shadow, 1, 0.0, 0.0, 0.0, dark * much)
+        c.turn(1.0, 0.0, 0.0, 1.0, 0.0, down * much * unit)
+        c.effect(c.shadow, of)
+    }
+    c.place(0.0, 0.0, 1.0)
+}
+
+/// How a picture that is turned in space looks from the front, made small enough to stay inside.
+priv fn bend(lean: f64, turn: f64, w: f64, h: f64) -> Vec<f64> {
+    let (a, b) = (lean * std.f64.PI / 180.0, turn * std.f64.PI / 180.0)
+    let (ca, sa, cb, sb) = (std.f64.cos(a), std.f64.sin(a), std.f64.cos(b), std.f64.sin(b))
+    let d = std.f64.min(w, h) * PERSPECTIVE
+    // A place x, y on the sheet goes to these: first around the upright line, then around the level one.
+    let (mx, my) = (0.0f64, 0.0f64)
+    for (qx, qy) in [(-0.5f64, -0.5f64), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+        let (x, y) = (qx * w, qy * h)
+        let (x1, z1) = (x * cb, -x * sb)
+        let (y2, z2) = (y * ca - z1 * sa, y * sa + z1 * ca)
+        let f = d / std.f64.max(d - z2, 1.0)
+        mx = std.f64.max(mx, std.f64.abs(x1 * f))
+        my = std.f64.max(my, std.f64.abs(y2 * f))
+    }
+    let s = std.f64.min(1.0, std.f64.min(w / 2.0 / std.f64.max(mx, 1.0), h / 2.0 / std.f64.max(my, 1.0)))
+    // x' = xx x, y' = yx x + yy y, z' = zx x + zy y, all divided by 1 - z'/d; the middle of the sheet is the origin.
+    let (xx, yx, yy, zx, zy) = (cb * s, sb * sa * s, ca * s, -sb * ca * s, sa * s)
+    let (gx, gy) = (-zx / d, -zy / d)
+    let (ox, oy) = (w / 2.0, h / 2.0)
+    let g0 = 1.0 - gx * ox - gy * oy
+    [
+        xx + gx * ox, yx + gx * oy, 0.0, gx
+        gy * ox, yy + gy * oy, 0.0, gy
+        0.0, 0.0, 1.0, 0.0
+        g0 * ox - xx * ox, g0 * oy - yx * ox - yy * oy, 0.0, g0
+    ]
+}
+
+fn Scene.webcam(mut s: Scene, mut c: Card, l: Look, stage: Sheet, face: Sheet, spot: Box, radius: f64, zoom: f64, unit: f64) needs { Com, std.Unsafe } {
+    let (b, r) = (spot, radius)
+    let floats = l.cam_layout == "picture-in-picture"
+    if floats && l.cam_shrink {
+        let k = std.f64.max(CAM_LEAST, std.f64.min(1.0, 1.0 / std.f64.max(zoom, 0.01)))
+        let (right, low) = if l.cam_at is .Some(p) { (p.0 >= 0.5, p.1 >= 0.5) } else { (true, true) }
+        b = box(spot.x + (if right { spot.w * (1.0 - k) } else { 0.0 }), spot.y + (if low { spot.h * (1.0 - k) } else { 0.0 }), spot.w * k, spot.h * k)
+        r = radius * k
+    }
+    let shape = if l.cam_shape == "circle" && floats { c.oval_shape(b) } else { c.round_shape(b, r) }
+    if floats {
+        c.onto(s.spare)
+        c.clear(0u32)
+        c.shape(shape, 0xff000000u32)
+        c.onto(stage)
+        c.fx_number(c.shadow, 0, 12.0 * unit)
+        c.fx_colour(c.shadow, 1, 0.0, 0.0, 0.0, 0.35)
+        c.turn(1.0, 0.0, 0.0, 1.0, 0.0, 10.0 * unit)
+        c.effect(c.shadow, s.spare.bitmap)
+        c.place(0.0, 0.0, 1.0)
+    }
+    c.mask(shape, 1.0)
+    let (fw, fh) = (face.w.to_f64(), face.h.to_f64())
+    let k = std.f64.max(b.w / fw, b.h / fh)
+    if l.cam_mirror { c.turn(-1.0, 0.0, 0.0, 1.0, b.x * 2.0 + b.w, 0.0) }
+    c.picture(face.bitmap, box(b.x + (b.w - fw * k) / 2.0, b.y + (b.h - fh * k) / 2.0, fw * k, fh * k), .None, 1.0, FINE)
+    c.place(0.0, 0.0, 1.0)
+    c.mask_end()
+    let_go(shape)
+}
+
+fn Scene.pointer(mut s: Scene, mut c: Card, l: Look, stage: Sheet, t: f64, screen: Box, wide: f64, radius: f64, v: View) needs { Os, Com, std.Unsafe } {
+    let i = s.trail.find(t)
+    if i < 0 || !s.trail.seen[i.to_u64()] { s.pt = -1.0; return }
+    let at = s.path.at(t) ?? (s.trail.x[i.to_u64()], s.trail.y[i.to_u64()])
+    let (x, y) = ((at.0 - l.crop_x) / l.crop_w, (at.1 - l.crop_y) / l.crop_h)
+    if x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0 { s.pt = -1.0; return }
+    let (kind, art) = (s.trail.kind[i.to_u64()], s.trail.art[i.to_u64()])
+    if kind < 0 && art >= 0 { kind = s.trail.arts[art.to_u64()].kind }
+    // The theme's own picture, then the plain drawing, then what Windows showed.
+    let (found, image, pw, ph, hx, hy) = (false, "", 32.0f64, 32.0f64, 0.0f64, 0.0f64)
+    if kind >= 0 || art < 0 {
+        let name = KINDS[std.num.max(kind, 0i32).to_u64()]
+        for theme in [l.theme.clone(), "default"] {
+            for p in POINTERS { if !found && p.0 == theme && p.1 == name { found = true; image = "${s.home}\\assets\\cursors\\${p.0}\\${p.1}.png"; pw = p.2; ph = p.3; hx = p.4; hy = p.5 } }
+        }
+    }
+    if !found && art >= 0 { let a = s.trail.arts[art.to_u64()].clone(); image = a.image; pw = a.w; ph = a.h; hx = a.hx; hy = a.hy }
+    let p = s.photo(mut c, image, 1024)
+    let k = l.pointer_size * s.trail.click(t, l.bounce) * v.scale * screen.w / std.f64.max(wide, 1.0)
+    let (px, py) = ((screen.x + x * screen.w) * v.scale + v.x, (screen.y + y * screen.h) * v.scale + v.y)
+    let blur = 0.0
+    let unit = std.f64.sqrt(stage.w.to_f64() * stage.h.to_f64() / 2073600.0)
+    if l.pointer_streak > 0.0 && s.pt >= 0.0 && t > s.pt { blur = limit(std.f64.hypot(px - s.px, py - s.py) / unit / std.f64.max(t - s.pt, 1.0) * 4.0 * l.pointer_streak, 0.0, 6.0) * unit }
+    s.px = px; s.py = py; s.pt = t
+    let to = box(px - hx * k, py - hy * k, pw * k, ph * k)
+    let mask: u64 = 0
+    if l.keep_in { mask = c.round_shape(box(v.x + v.scale * screen.x, v.y + v.scale * screen.y, v.scale * screen.w, v.scale * screen.h), radius * v.scale) }
+    if blur > 0.3 {
+        c.onto(s.spare)
+        c.clear(0u32)
+        c.picture(p.bitmap, to, .None, 1.0, FINE)
+        c.onto(stage)
+        if mask != 0 { c.mask(mask, 1.0) }
+        c.fx_number(c.blur, 0, blur)
+        c.fx_choice(c.blur, 2, 0u32)
+        c.effect(c.blur, s.spare.bitmap)
+    } else {
+        if mask != 0 { c.mask(mask, 1.0) }
+        c.picture(p.bitmap, to, .None, 1.0, FINE)
+    }
+    if mask != 0 { c.mask_end(); let_go(mask) }
+}
+
+priv fn ease_back(t: f64) -> f64 { let u = t - 1.0; 1.0 + 2.70158 * u * u * u + 1.70158 * u * u }
+/// The lines of an arrow on a sheet of 100 by 100.
+priv fn arrow_lines(way: str) -> Vec<Vec<f64>> {
+    let (a, b, c, d): ((f64, f64), (f64, f64), (f64, f64), (f64, f64)) = match way {
+        "up" => ((50.0, 80.0), (50.0, 20.0), (35.0, 35.0), (65.0, 35.0))
+        "down" => ((50.0, 20.0), (50.0, 80.0), (35.0, 65.0), (65.0, 65.0))
+        "left" => ((80.0, 50.0), (20.0, 50.0), (35.0, 35.0), (35.0, 65.0))
+        "up-right" => ((25.0, 75.0), (75.0, 25.0), (60.0, 30.0), (70.0, 40.0))
+        "up-left" => ((75.0, 75.0), (25.0, 25.0), (40.0, 30.0), (30.0, 40.0))
+        "down-right" => ((25.0, 25.0), (75.0, 75.0), (70.0, 60.0), (60.0, 70.0))
+        "down-left" => ((75.0, 25.0), (25.0, 75.0), (30.0, 60.0), (40.0, 70.0))
+        _ => ((20.0, 50.0), (80.0, 50.0), (65.0, 35.0), (65.0, 65.0))
+    }
+    [[a.0, a.1, b.0, b.1], [c.0, c.1, b.0, b.1, d.0, d.1]]
+}
+
+fn Scene.note(mut s: Scene, mut c: Card, stage: Sheet, n: Note, t: f64, w: f64, h: f64, unit: f64) needs { Os, Com, std.Unsafe } {
+    let b = box(n.x / 100.0 * w, n.y / 100.0 * h, n.w / 100.0 * w, n.h / 100.0 * h)
+    if n.kind == "text" { s.words(mut c, n, b, t, unit) }
+    else if n.kind == "image" {
+        let from = if n.content.starts_with("data:") { n.content.clone() } else { n.image.clone() }
+        if !from.starts_with("data:image") { return }
+        let p = s.photo(mut c, from, 4096)
+        if p.bitmap == 0 { return }
+        let k = std.f64.min(b.w / p.w, b.h / p.h)
+        c.picture(p.bitmap, box(b.x + (b.w - p.w * k) / 2.0, b.y + (b.h - p.h * k) / 2.0, p.w * k, p.h * k), .None, 1.0, FINE)
+    } else if n.kind == "figure" {
+        let pad = 8.0 * unit
+        let (aw, ah) = (std.f64.max(b.w - pad * 2.0, 0.0), std.f64.max(b.h - pad * 2.0, 0.0))
+        let k = std.f64.min(aw, ah) / 100.0
+        if k <= 0.0 { return }
+        let g = c.paths(arrow_lines(n.arrow), false)
+        let (x, y) = (b.x + pad + (aw - 100.0 * k) / 2.0, b.y + pad + (ah - 100.0 * k) / 2.0)
+        c.onto(s.spare)
+        c.clear(0u32)
+        c.turn(k, 0.0, 0.0, k, x, y)
+        c.shape_edge(g, n.stroke, css_colour(n.ink))
+        c.onto(stage)
+        c.fx_number(c.shadow, 0, 4.0 * k)
+        c.fx_colour(c.shadow, 1, 0.0, 0.0, 0.0, 0.3)
+        c.turn(1.0, 0.0, 0.0, 1.0, 0.0, 4.0 * k)
+        c.effect(c.shadow, s.spare.bitmap)
+        c.place(0.0, 0.0, 1.0)
+        c.picture(s.spare.bitmap, box(0.0, 0.0, w, h), .None, 1.0, NEAREST)
+        let_go(g)
+    } else if n.kind == "blur" {
+        // Every block becomes one point of a small sheet, which is then drawn large again.
+        let size = std.f64.max(std.f64.round(n.block * unit), 2.0)
+        let (nw, nh) = (std.f64.ceil(b.w / size), std.f64.ceil(b.h / size))
+        if nw < 1.0 || nh < 1.0 { return }
+        let (iw, ih) = (std.f64.ceil(w / 2.0).to_i32() + 1i32, std.f64.ceil(h / 2.0).to_i32() + 1i32)
+        if s.small.w != iw || s.small.h != ih { drop_sheet(mut s.small); s.small = c.sheet(iw, ih) }
+        let from = box(b.x, b.y, nw * size, nh * size)
+        c.onto(s.small)
+        c.clear(0u32)
+        c.picture(stage.bitmap, box(0.0, 0.0, nw, nh), .Some(from), 1.0, FINE)
+        c.onto(stage)
+        let shape: u64 = 0
+        if n.shape == "oval" { shape = c.oval_shape(b) }
+        else if n.shape == "freehand" && n.points.len() >= 3 { let p: Vec<f64> = []; for q in n.points { p.push(b.x + q.0 / 100.0 * b.w); p.push(b.y + q.1 / 100.0 * b.h) }; shape = c.path(p, true) }
+        else { shape = c.round_shape(b, 0.0) }
+        c.mask(shape, 1.0)
+        c.picture(s.small.bitmap, from, .Some(box(0.0, 0.0, nw, nh)), 1.0, NEAREST)
+        c.fill(b, if n.dark { 0xb8000000u32 } else { 0x0fffffffu32 })
+        c.mask_end()
+        let_go(shape)
+    }
+}
+
+/// The first font of a list that is on this computer.
+fn Scene.font(mut s: Scene, mut c: Card, list: str) -> str needs { Com, std.Unsafe } {
+    for f in s.fonts { if f.0 == list { return f.1.clone() } }
+    let best = "Segoe UI"
+    for name in list.split(",") {
+        let n = name.replace("\"", "").replace("'", "").trim()
+        if c.has_font(n) { best = n; break }
+    }
+    s.fonts.push((list.clone(), best.clone()))
+    best
+}
+priv fn breaks_anywhere(c: u32) -> bool { (c >= 0x3040u32 && c <= 0x30FFu32) || (c >= 0x3400u32 && c <= 0x9FFFu32) || (c >= 0xAC00u32 && c <= 0xD7A3u32) || (c >= 0x20000u32 && c <= 0x3FFFFu32) }
+/// Text cut into lines that fit.
+priv fn lines_of(mut c: Card, f: u64, text: str, room: f64) -> Vec<str> needs { Com, std.Unsafe } {
+    let out: Vec<str> = []
+    for raw in text.split("\n") {
+        let parts: Vec<str> = []
+        let (now, blank) = ("", false)
+        for ch in raw.chars() {
+            let space = ch == 32u32 || ch == 9u32 || ch == 13u32
+            if now.len() > 0 && (space != blank || breaks_anywhere(ch)) { parts.push(now); now = "" }
+            now.push_scalar(if ch == 13u32 { 32u32 } else { ch })
+            blank = space
+            if breaks_anywhere(ch) { parts.push(now); now = "" }
+        }
+        if now.len() > 0 { parts.push(now) }
+        let line = ""
+        for p in parts {
+            let more = "$line$p"
+            if line.len() > 0 && c.measure(f, more) > room { out.push(line); line = p.trim_start() } else { line = more }
+        }
+        out.push(line)
+    }
+    out
+}
+fn Scene.words(mut s: Scene, mut c: Card, n: Note, b: Box, t: f64, unit: f64) needs { Os, Com, std.Unsafe } {
+    let p = limit((t - n.start) / 700.0, 0.0, 1.0)
+    let e = 1.0 - (1.0 - p) * (1.0 - p) * (1.0 - p)
+    let (alpha, size, dx, dy, shown): (f64, f64, f64, f64, f64) = match n.moves {
+        "fade" => (e, 1.0, 0.0, 0.0, 1.0)
+        "rise" => (e, 1.0, 0.0, (1.0 - e) * 18.0, 1.0)
+        "pop" => (e, std.f64.max(0.72, ease_back(p)), 0.0, 0.0, 1.0)
+        "slide-left" => (e, 1.0, (1.0 - e) * -28.0, 0.0, 1.0)
+        "typewriter" => (1.0, 1.0, 0.0, 0.0, p)
+        "pulse" => (1.0, 1.0 + std.f64.sin(p * std.f64.PI) * 0.06, 0.0, 0.0, 1.0)
+        _ => (1.0, 1.0, 0.0, 0.0, 1.0)
+    }
+    let (px, pad) = (n.size * unit, 8.0 * unit)
+    let family = s.font(mut c, n.family)
+    let f = c.style(std.f64.round(px * 4.0) / 4.0, if n.bold { 700i32 } else { 400i32 }, n.slant, family, 0i32, false)
+    let lines = lines_of(mut c, f, n.content, b.w - pad * 2.0)
+    let (mx, my) = (b.x + b.w / 2.0, b.y + b.h / 2.0)
+    let edge = c.round_shape(b, 0.0)
+    c.turn(size, 0.0, 0.0, size, mx - mx * size + dx * unit, my - my * size + dy * unit)
+    c.mask(edge, alpha)
+    let tall = px * 1.4
+    let y = my - (lines.len().to_f64() - 1.0) * tall / 2.0
+    let (ink, back) = (css_colour(n.colour), css_colour(n.back))
+    for line in lines {
+        let whole = c.measure(f, line)
+        let x = if n.align == "center" { mx - whole / 2.0 } else if n.align == "right" { b.x + b.w - pad - whole } else { b.x + pad }
+        let part = line.clone()
+        if shown < 1.0 {
+            part = ""
+            let (total, i) = (0u64, 0u64)
+            for _ in line.chars() { total = total + 1 }
+            let many = std.f64.ceil(total.to_f64() * shown).to_u64()
+            for ch in line.chars() { if i >= many { break }; part.push_scalar(ch); i = i + 1 }
+        }
+        let wide = c.measure(f, part)
+        if part.len() > 0 {
+            if (back >> 24u32) > 0u32 { c.round(box(x - px * 0.2, y - tall / 2.0 - px * 0.1, wide + px * 0.4, tall + px * 0.2), 4.0 * unit, back) }
+            c.letters(f, box(x, y - tall / 2.0, wide + px, tall), ink, part)
+            if n.line { c.fill(box(x, y + px * 0.45, wide, std.f64.max(1.0, px / 16.0)), ink) }
+        }
+        y = y + tall
+    }
+    c.mask_end()
+    let_go(edge)
+    c.place(0.0, 0.0, 1.0)
+}
+
+/// Reads what was noted about the pointer beside a recording.
+priv fn read_trail(text: str) -> Trail { read_trail_inner(text) catch { _ => Trail {} } }
+priv fn read_trail_inner(text: str) -> Trail fails { std.json.Bad } {
+    let r = Trail {}
+    let bytes = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(bytes.view_of())
+    if !(c.kind()? is .Object) { return r }
+    if c.get_field("assets")? is .Some(found) {
+        let list = found
+        if list.kind()? is .Array {
+            while list.next_elem()? is .Some(a) {
+                let k = std.f64.max(a.f64_or("scaleFactor", 1.0)?, 0.1)
+                r.arts.push(Art { id: a.str_or("id", "")?, image: a.str_or("imageDataUrl", "")?, w: a.f64_or("width", 32.0)? / k, h: a.f64_or("height", 32.0)? / k, hx: a.f64_or("hotspotX", 0.0)? / k, hy: a.f64_or("hotspotY", 0.0)? / k, kind: kind_of(a.str_or("cursorType", "")?) })
+            }
+        }
+    }
+    if c.get_field("samples")? is .Some(found) {
+        let list = found
+        if list.kind()? is .Array {
+            while list.next_elem()? is .Some(a) {
+                let t = a.f64_or("timeMs", 0.0)?
+                let n = r.t.len()
+                if n > 0 && t < r.t[n - 1] { continue }
+                let id = a.str_or("assetId", "")?
+                let art = -1i32
+                if id != "" { for i in 0..r.arts.len() { if r.arts[i].id == id { art = i.to_i32() } } }
+                r.t.push(t)
+                r.x.push(a.f64_or("cx", 0.5)?)
+                r.y.push(a.f64_or("cy", 0.5)?)
+                r.seen.push(a.bool_or("visible", true)?)
+                r.kind.push(kind_of(a.str_or("cursorType", "")?))
+                r.art.push(art)
+                r.press.push(if a.str_or("interactionType", "")? == "click" { 1u8 } else { 0u8 })
+            }
+        }
+    }
+    r
+}

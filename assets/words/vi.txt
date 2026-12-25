@@ -1,0 +1,126 @@
+Background	Nền
+Export	Xuất
+Zoom	Thu phóng
+Cut	Cắt
+Speed	Tốc độ
+Note	Chú thích
+Delete	Xóa
+Pictures	Hình ảnh
+Own picture	Tải lên tùy chỉnh
+Colours that run	Dải màu
+One colour	Màu sắc
+Blur the background	Làm mờ nền
+Space around	Phần đệm
+Round corners	Độ bo tròn
+Shadow	Bóng đổ
+Motion blur of the camera	Làm mờ chuyển động
+Crop the recording	Cắt xén video
+Show the sound on the time line	Hiển thị dạng sóng âm thanh trên rãnh cắt
+Show the pointer	Hiện con trỏ
+Default	Mặc định
+Size	Kích thước
+Smooth its way	Làm mượt
+Motion blur	Làm mờ chuyển động
+Bounce when clicking	Nảy khi nhấp
+Keep it inside the picture	Cắt theo khung
+Layout	Bố cục
+In the picture	Hình trong hình
+Below	Xếp chồng dọc
+Beside	Khung kép
+Hidden	Không có webcam
+Shape	Hình dạng làm mờ
+Rectangle	Chữ nhật
+Oval	Bầu dục
+Drawn	Vẽ tự do
+Smaller while zoomed in	Thu nhỏ khi phóng to
+Mirror	Lật webcam
+Kind	Định dạng
+Film (MP4)	Video MP4
+Pictures a second	Tốc độ khung hình GIF
+Play again and again	Lặp lại GIF
+Source	Source
+Original	Source
+How near	Mức độ thu phóng
+Exactly	Thu phóng tùy chỉnh
+Follow the pointer	Tự động
+Turn in space	Xoay 3D
+Flat	Không có
+Iso	Đẳng phối
+Left	Trái
+Right	Phải
+The camera goes where the pointer goes.	Máy ảnh đi theo vị trí con trỏ đã ghi
+Size of the squares	Kích thước khối khảm
+Text	Văn bản
+Picture	Hình ảnh
+Arrow	Mũi tên
+Choose a picture	Tải lên hình ảnh
+Choose another picture	Tải lên hình ảnh
+Direction	Hướng mũi tên
+Colour	Màu sắc
+Font	Kiểu phông chữ
+Colour of the letters	Màu văn bản
+Behind them	Nền
+Nothing	Không có
+New recording	Quay lại Trình ghi
+Open	Mở
+Save	Lưu
+Undo	Hoàn tác
+Redo	Làm lại
+Stop the export	Hủy xuất
+Export GIF	Xuất GIF
+Export film	Xuất Video
+Show in folder	Hiển thị trong thư mục
+Done	Hoàn tất
+Free	Tự do
+Zooms by themselves where the pointer rested	Đề xuất Thu phóng từ Con trỏ
+Pause	Tạm dừng
+Go on	Tiếp tục ghi hình
+Throw this recording away	Hủy ghi hình
+Restart recording	Khởi động lại ghi hình
+Stop	Dừng ghi hình
+No webcam was found.	Không tìm thấy máy ảnh
+Records what the computer plays	Tắt âm thanh hệ thống
+The computer's sound is off	Bật âm thanh hệ thống
+Records the microphone	Tắt micro
+The microphone is off	Bật micro
+Records the webcam	Tắt webcam
+The webcam is off	Bật webcam
+The pointer is part of the picture	Dùng con trỏ có thể chỉnh sửa
+The pointer can be changed later	Dùng con trỏ hệ thống
+Close Bloodscreen	Đóng ứng dụng
+Color Wheel	Vòng màu
+Hold to preview zoom effect	Giữ để xem trước hiệu ứng phóng to
+Google Fonts Import URL	URL nhập Google Fonts
+Add Font	Thêm phông chữ
+Please enter a valid Google Fonts URL	Vui lòng nhập URL Google Fonts hợp lệ
+Could not extract font family from URL	Không thể trích xuất họ phông chữ từ URL
+Please enter a font name	Vui lòng nhập tên phông chữ
+Failed to add font	Thêm phông chữ thất bại
+Language	Ngôn ngữ
+Keyboard Shortcuts	Phím tắt
+Press a key…	Nhấn một phím…
+Reset to defaults	Khôi phục mặc định
+Auto captions	Phụ đề tự động
+Minimum words per caption	Số từ tối thiểu mỗi phụ đề
+Maximum words per caption	Số từ tối đa mỗi phụ đề
+Generate	Tạo
+Cancel	Hủy
+Transcribing speech…	Đang chuyển lời nói thành văn bản…
+No speech was detected.	Không phát hiện thấy lời nói.
+Could not generate captions.	Không thể tạo phụ đề.
+This film has no sound.	Video này không có âm thanh dùng được để chuyển thành văn bản.
+Export stopped.	Đã hủy xuất
+The export broke off.	Xuất thất bại
+Open App	Mở ứng dụng
+Add Zoom	Thêm Thu phóng
+Add Trim	Thêm Cắt
+Add Speed	Thêm Tốc độ
+Add Annotation	Thêm Chú thích
+Add Blur	Thêm Làm mờ
+Add Keyframe	Thêm Khung hình chính
+Delete Selected	Xóa mục đã chọn
+Play / Pause	Phát / Tạm dừng
+Quit	Thoát
+Hide beside the clock	Ẩn HUD
+Use vertical tray	Dùng khay dọc
+Save Diagnostics	Lưu thông tin chẩn đoán

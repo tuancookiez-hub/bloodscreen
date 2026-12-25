@@ -1,0 +1,441 @@
+/// The graphics card: one device that films are decoded on, pictures are drawn with and films are written from.
+/// Lengths are in pixels of the sheet that is drawn on, times the scale given to `Card.place`.
+namespace bloodscreen
+
+struct Style { size: f64, weight: i32, slant: bool, family: str, align: i32, wrap: bool, format: u64 }
+/// A picture in the card's memory that can be drawn on and drawn from.
+@derive(Copy) struct Sheet { texture: u64 = 0, bitmap: u64 = 0, w: i32 = 0, h: i32 = 0 }
+@derive(Copy) struct Box { x: f64 = 0.0, y: f64 = 0.0, w: f64 = 0.0, h: f64 = 0.0 }
+priv fn box(x: f64, y: f64, w: f64, h: f64) -> Box { Box { x, y, w, h } }
+fn Box.has(b: Box, x: f64, y: f64) -> bool { x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h }
+fn Box.shrink(b: Box, n: f64) -> Box { Box { x: b.x + n, y: b.y + n, w: b.w - n * 2.0, h: b.h - n * 2.0 } }
+
+pub struct Card {
+    m: u64
+    device: u64 = 0, context: u64 = 0, lock: u64 = 0, dx: u64 = 0, manager: u64 = 0
+    painter: u64 = 0, painter_device: u64 = 0, pen: u64 = 0, ink: u64 = 0, stroke: u64 = 0
+    writer: u64 = 0, own: u64 = 0, wic: u64 = 0, styles: Vec<Style>
+    shadow: u64 = 0, blur: u64 = 0, streak: u64 = 0
+    scale: f64 = 1.0, ox: f64 = 0.0, oy: f64 = 0.0, trouble: i32 = 0i32, lost: bool = false
+}
+priv const UI_FONT: str = "Segoe UI Variable Text"
+priv const ICON_FONT: str = "Segoe Fluent Icons"
+
+pub fn Card.open() -> Result<Card, i32> needs { Os, Com, std.Unsafe } {
+    let c = Card { m: Os.memory(BIG), styles: [] }
+    let (m, out) = (c.m, c.m + OUT)
+    // The card with video, for blue-green-red pictures; or Windows' own drawing when there is none.
+    if Os.graphics(0, 1u32, 0, 0x820u32, 0, 0u32, 7u32, out, 0, out + 8) < 0i32 { if !c.ok(Os.graphics(0, 5u32, 0, 0x20u32, 0, 0u32, 7u32, out, 0, out + 8)) { return .Err(c.trouble) } }
+    c.device = get_long(out)
+    c.context = get_long(out + 8)
+    c.lock = as_kind(m, c.context, ID_MULTITHREAD)
+    // The decoder and the encoder work on threads of their own.
+    if c.lock != 0 { let _ = Com.c1(at(c.lock, MT_ON), c.lock, 1) }
+    c.dx = as_kind(m, c.device, ID_DXGI_DEVICE)
+    if !c.ok(Os.painter(1u32, put_id(m, ID_D2_FACTORY), 0, out)) { return .Err(c.trouble) }
+    c.painter = get_long(out)
+    if !c.ok(Com.c2(at(c.painter, D2_DEVICE), c.painter, c.dx, out)) { return .Err(c.trouble) }
+    c.painter_device = get_long(out)
+    if !c.ok(Com.c2(at(c.painter_device, D2_CONTEXT), c.painter_device, 0, out)) { return .Err(c.trouble) }
+    c.pen = get_long(out)
+    let _ = Com.two(at(c.pen, DC_DPI), c.pen, 96.0f32, 96.0f32)
+    // Grey smoothing of letters: coloured edges look wrong in a film.
+    let _ = Com.c1(at(c.pen, DC_LETTERS), c.pen, 2)
+    wipe(m, 16)
+    if !c.ok(Com.c3(at(c.pen, DC_INK), c.pen, m, 0, out)) { return .Err(c.trouble) }
+    c.ink = get_long(out)
+    // Round ends and corners.
+    wipe(m, 32)
+    for i in 0..4u64 { put(m + i * 4, 2u32) }
+    put_f(m + 16, 10.0)
+    if !c.ok(Com.c4(at(c.painter, D2_STROKE), c.painter, m, 0, 0, out)) { return .Err(c.trouble) }
+    c.stroke = get_long(out)
+    if !c.ok(Os.writer(0u32, put_id(m, ID_DW_FACTORY), out)) { return .Err(c.trouble) }
+    c.writer = get_long(out)
+    let _ = put_id(m, ID_WIC_CLASS)
+    if !c.ok(Os.com_make(m, 0, 1u32, put_id(m + 16, ID_WIC), out)) { return .Err(c.trouble) }
+    c.wic = get_long(out)
+    for (id, n) in [(FX_SHADOW, 0u64), (FX_BLUR, 1u64), (FX_STREAK, 2u64)] {
+        if !c.ok(Com.c2(at(c.pen, DC_EFFECT), c.pen, put_id(m, id), out)) { return .Err(c.trouble) }
+        let fx = get_long(out)
+        if n == 0 { c.shadow = fx } else if n == 1 { c.blur = fx } else { c.streak = fx }
+    }
+    if !c.ok(Os.media_start(0x20070u32, 0u32)) { return .Err(c.trouble) }
+    if !c.ok(Os.media_manager(m, out)) { return .Err(c.trouble) }
+    c.manager = get_long(out)
+    if !c.ok(Com.c2(at(c.manager, MM_RESET), c.manager, c.device, get(m).to_u64())) { return .Err(c.trouble) }
+    c.fonts_again(conf_parse(read_words(m, "${data_folder(m)}\\preferences.txt") ?? "").fonts)
+    .Ok(c)
+}
+/// Remembers the first thing that went wrong.
+fn Card.ok(mut c: Card, r: i32) -> bool { if r < 0i32 && c.trouble == 0i32 { c.trouble = r }; r >= 0i32 }
+
+/// How a bitmap is stored: blue, green, red and alpha. Written to `at`.
+priv fn put_format(at: u64, alpha: u32, options: u32) needs { std.Unsafe } { wipe(at, 32); put(at, 87u32); put(at + 4, alpha); put_f(at + 8, 96.0); put_f(at + 12, 96.0); put(at + 16, options) }
+
+/// An empty sheet of this size.
+fn Card.sheet(mut c: Card, w: i32, h: i32) -> Sheet needs { Com, std.Unsafe } {
+    let (m, out) = (c.m, c.m + OUT)
+    let shape: Vec<u32> = [w.to_u32(), h.to_u32(), 1u32, 1u32, 87u32, 1u32, 0u32, 0u32, 0x28u32, 0u32, 0u32]
+    for i in 0..11u64 { put(m + i * 4, shape[i]) }
+    if w <= 0i32 || h <= 0i32 || !c.ok(Com.c3(at(c.device, DEV_TEXTURE), c.device, m, 0, out)) { return Sheet {} }
+    let texture = get_long(out)
+    let bitmap = c.bitmap_of(texture, 1u32, 1u32)
+    Sheet { texture, bitmap, w, h }
+}
+/// `alpha`: 1 as it is, 3 all solid. `options`: 1 to draw on it.
+fn Card.bitmap_of(mut c: Card, texture: u64, alpha: u32, options: u32) -> u64 needs { Com, std.Unsafe } {
+    let s = as_kind(c.m, texture, ID_SURFACE)
+    if s == 0 { return 0 }
+    put_format(c.m, alpha, options)
+    let good = c.ok(Com.c3(at(c.pen, DC_BITMAP_OF), c.pen, s, c.m, c.m + OUT))
+    let_go(s)
+    if good { get_long(c.m + OUT) } else { 0 }
+}
+priv fn drop_sheet(mut s: Sheet) needs { Com, std.Unsafe } { let_go(s.bitmap); let_go(s.texture); s = Sheet {} }
+
+/// Begins to draw on a sheet. Between `begin` and `end` other sheets can be put in its place with `onto`.
+fn Card.begin(mut c: Card, s: Sheet) needs { Com, std.Unsafe } {
+    if c.lock != 0 { let _ = Com.c0(at(c.lock, MT_ENTER), c.lock) }
+    let _ = Com.c1(at(c.pen, DC_TARGET), c.pen, s.bitmap)
+    let _ = Com.c0(at(c.pen, DC_BEGIN), c.pen)
+    c.place(0.0, 0.0, 1.0)
+}
+fn Card.onto(c: Card, s: Sheet) needs { Com, std.Unsafe } { let _ = Com.c1(at(c.pen, DC_TARGET), c.pen, s.bitmap) }
+fn Card.end(mut c: Card) -> bool needs { Com, std.Unsafe } {
+    let r = Com.c2(at(c.pen, DC_END), c.pen, 0, 0)
+    let _ = Com.c1(at(c.pen, DC_TARGET), c.pen, 0)
+    if c.lock != 0 { let _ = Com.c0(at(c.lock, MT_LEAVE), c.lock) }
+    if r < 0i32 { c.lost = true; if c.trouble == 0i32 { c.trouble = r } }
+    r >= 0i32
+}
+fn Card.clear(c: Card, colour: u32) needs { Com, std.Unsafe } { put_colour(c.m + 128, colour); let _ = Com.c1(at(c.pen, DC_CLEAR), c.pen, c.m + 128) }
+/// Where the corner of the drawing is, and how large one unit.
+fn Card.place(mut c: Card, x: f64, y: f64, scale: f64) needs { Com, std.Unsafe } { c.ox = x; c.oy = y; c.scale = scale; c.turn(scale, 0.0, 0.0, scale, x, y) }
+fn Card.turn(c: Card, a: f64, b: f64, d: f64, e: f64, x: f64, y: f64) needs { Com, std.Unsafe } {
+    for (i, v) in [(0u64, a), (1u64, b), (2u64, d), (3u64, e), (4u64, x), (5u64, y)] { put_f(c.m + i * 4, v) }
+    let _ = Com.c1(at(c.pen, DC_TURN), c.pen, c.m)
+}
+
+priv fn put_box(at: u64, b: Box) needs { std.Unsafe } { put_f(at, b.x); put_f(at + 4, b.y); put_f(at + 8, b.x + b.w); put_f(at + 12, b.y + b.h) }
+priv fn put_colour(at: u64, c: u32) needs { std.Unsafe } { for (i, shift) in [(0u64, 16u32), (1u64, 8u32), (2u64, 0u32), (3u64, 24u32)] { put_f(at + i * 4, ((c >> shift) & 255u32).to_f64() / 255.0) } }
+fn Card.colour(c: Card, colour: u32) needs { Com, std.Unsafe } { put_colour(c.m + 128, colour); let _ = Com.c1(at(c.ink, INK_COLOUR), c.ink, c.m + 128) }
+/// The same colour, more see-through.
+priv fn faint(colour: u32, alpha: f64) -> u32 { (colour & 0xFFFFFFu32) | ((((colour >> 24u32).to_f64() * std.f64.clamp(alpha, 0.0, 1.0)).to_u32()) << 24u32) }
+priv fn mix(a: u32, b: u32, t: f64) -> u32 {
+    let out: u32 = 0
+    for shift in [0u32, 8u32, 16u32, 24u32] { let (x, y) = (((a >> shift) & 255u32).to_f64(), ((b >> shift) & 255u32).to_f64()); out = out | ((x + (y - x) * std.f64.clamp(t, 0.0, 1.0) + 0.5).to_u32() << shift) }
+    out
+}
+
+fn Card.fill(c: Card, b: Box, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); put_box(c.m, b); let _ = Com.c2(at(c.pen, DC_BOX), c.pen, c.m, c.ink) }
+fn Card.fill_with(c: Card, b: Box, brush: u64) needs { Com, std.Unsafe } { put_box(c.m, b); let _ = Com.c2(at(c.pen, DC_BOX), c.pen, c.m, brush) }
+priv fn put_round(at: u64, b: Box, r: f64) needs { std.Unsafe } { put_box(at, b); let r = std.f64.max(0.0, std.f64.min(r, std.f64.min(b.w, b.h) / 2.0)); put_f(at + 16, r); put_f(at + 20, r) }
+fn Card.round(c: Card, b: Box, r: f64, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); put_round(c.m, b, r); let _ = Com.c2(at(c.pen, DC_ROUND), c.pen, c.m, c.ink) }
+fn Card.round_edge(c: Card, b: Box, r: f64, width: f64, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); put_round(c.m, b, r); let _ = Com.edge(at(c.pen, DC_ROUND_EDGE), c.pen, c.m, c.ink, width.to_f32(), 0) }
+fn Card.dot(c: Card, x: f64, y: f64, r: f64, colour: u32) needs { Com, std.Unsafe } { c.oval(box(x - r, y - r, r * 2.0, r * 2.0), colour) }
+priv fn put_oval(at: u64, b: Box) needs { std.Unsafe } { put_f(at, b.x + b.w / 2.0); put_f(at + 4, b.y + b.h / 2.0); put_f(at + 8, b.w / 2.0); put_f(at + 12, b.h / 2.0) }
+fn Card.oval(c: Card, b: Box, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); put_oval(c.m, b); let _ = Com.c2(at(c.pen, DC_OVAL), c.pen, c.m, c.ink) }
+fn Card.oval_edge(c: Card, b: Box, width: f64, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); put_oval(c.m, b); let _ = Com.edge(at(c.pen, DC_OVAL_EDGE), c.pen, c.m, c.ink, width.to_f32(), 0) }
+fn Card.line(c: Card, x0: f64, y0: f64, x1: f64, y1: f64, width: f64, colour: u32) needs { Com, std.Unsafe } {
+    c.colour(colour)
+    put_f(c.m, x0); put_f(c.m + 4, y0); put_f(c.m + 8, x1); put_f(c.m + 12, y1)
+    let _ = Com.c5(at(c.pen, DC_LINE), c.pen, get_long(c.m), get_long(c.m + 8), c.ink, fb(width), c.stroke)
+}
+
+/// A shape through these points: x, y, x, y and so on. 0 when it cannot be made; let it go after use.
+fn Card.path(mut c: Card, points: Vec<f64>, closed: bool) -> u64 needs { Com, std.Unsafe } { c.paths([points.clone()], closed) }
+fn Card.paths(mut c: Card, parts: Vec<Vec<f64>>, closed: bool) -> u64 needs { Com, std.Unsafe } {
+    if !c.ok(Com.c1(at(c.painter, D2_PATH), c.painter, c.m + OUT)) { return 0 }
+    let g = get_long(c.m + OUT)
+    if !c.ok(Com.c1(at(g, GEO_OPEN), g, c.m + OUT)) { let_go(g); return 0 }
+    let sink = get_long(c.m + OUT)
+    for points in parts {
+        let n = points.len() / 2
+        if n < 2 || n > 2000 { continue }
+        for i in 0..n * 2 { put_f(c.m + TEXT + i * 4, points[i]) }
+        let _ = Com.c2(at(sink, SINK_BEGIN), sink, get_long(c.m + TEXT), if closed { 0 } else { 1 })
+        let _ = Com.c2(at(sink, SINK_LINES), sink, c.m + TEXT + 8, n - 1)
+        let _ = Com.c1(at(sink, SINK_END), sink, if closed { 1 } else { 0 })
+    }
+    let _ = c.ok(Com.c0(at(sink, SINK_CLOSE), sink))
+    let_go(sink)
+    g
+}
+fn Card.shape(c: Card, g: u64, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); let _ = Com.c3(at(c.pen, DC_SHAPE), c.pen, g, c.ink, 0) }
+fn Card.shape_edge(c: Card, g: u64, width: f64, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); let _ = Com.edge(at(c.pen, DC_SHAPE_EDGE), c.pen, g, c.ink, width.to_f32(), c.stroke) }
+
+/// Until `clip_end` only what is inside this box is drawn.
+fn Card.clip(c: Card, b: Box) needs { Com, std.Unsafe } { put_box(c.m, b); let _ = Com.c2(at(c.pen, DC_CLIP), c.pen, c.m, 0) }
+fn Card.clip_end(c: Card) needs { Com, std.Unsafe } { let _ = Com.c0(at(c.pen, DC_CLIP_END), c.pen) }
+/// Makes this box see-through.
+fn Card.hole(c: Card, b: Box) needs { Com, std.Unsafe } { c.clip(b); c.clear(0u32); c.clip_end() }
+/// The same with round corners: what is drawn takes the place of what was there.
+fn Card.round_hole(c: Card, b: Box, r: f64) needs { Com, std.Unsafe } { let _ = Com.c1(at(c.pen, DC_BLEND), c.pen, 1); c.round(b, r, 0u32); let _ = Com.c1(at(c.pen, DC_BLEND), c.pen, 0) }
+/// Until `mask_end` only what is inside this shape is drawn, and all of it as see-through as `alpha`.
+fn Card.mask(c: Card, shape: u64, alpha: f64) needs { Com, std.Unsafe } {
+    wipe(c.m, 80)
+    for (i, v) in [(0u64, -100000.0f64), (1u64, -100000.0), (2u64, 100000.0), (3u64, 100000.0), (7u64, 1.0), (10u64, 1.0), (13u64, alpha)] { put_f(c.m + i * 4, v) }
+    put_long(c.m + 16, shape)
+    let _ = Com.c2(at(c.pen, DC_LAYER), c.pen, c.m, 0)
+}
+fn Card.mask_end(c: Card) needs { Com, std.Unsafe } { let _ = Com.c0(at(c.pen, DC_LAYER_END), c.pen) }
+fn Card.round_shape(mut c: Card, b: Box, r: f64) -> u64 needs { Com, std.Unsafe } { put_round(c.m, b, r); if c.ok(Com.c2(at(c.painter, D2_ROUND), c.painter, c.m, c.m + OUT)) { get_long(c.m + OUT) } else { 0 } }
+fn Card.oval_shape(mut c: Card, b: Box) -> u64 needs { Com, std.Unsafe } { put_oval(c.m, b); if c.ok(Com.c2(at(c.painter, D2_ELLIPSE), c.painter, c.m, c.m + OUT)) { get_long(c.m + OUT) } else { 0 } }
+
+/// How pictures are stretched.
+priv const NEAREST: u64 = 0
+priv const PLAIN: u64 = 1
+priv const FINE: u64 = 5
+fn Card.picture(c: Card, bitmap: u64, to: Box, from: Option<Box>, alpha: f64, how: u64) needs { Com, std.Unsafe } {
+    if bitmap == 0 { return }
+    put_box(c.m, to)
+    if from is .Some(f) { put_box(c.m + 16, f) }
+    let _ = Com.picture(at(c.pen, DC_PICTURE), c.pen, bitmap, c.m, alpha.to_f32(), how, if from is .Some(_) { c.m + 16 } else { 0 }, 0)
+}
+/// The same, bent in space by 16 numbers.
+fn Card.picture_bent(c: Card, bitmap: u64, to: Box, bend: Vec<f64>) needs { Com, std.Unsafe } {
+    put_box(c.m, to)
+    for i in 0..16u64 { put_f(c.m + 64 + i * 4, bend[i]) }
+    let _ = Com.picture(at(c.pen, DC_PICTURE), c.pen, bitmap, c.m, 1.0f32, 4, 0, c.m + 64)
+}
+/// The result of an effect, drawn at the corner. `mode` 0 lays it over what is there.
+fn Card.effect(c: Card, fx: u64, from: u64) needs { Com, std.Unsafe } {
+    let _ = Com.c3(at(fx, FX_INPUT), fx, 0, from, 1)
+    let _ = Com.c1(at(fx, FX_OUTPUT), fx, c.m + OUT)
+    let image = get_long(c.m + OUT)
+    let _ = Com.c5(at(c.pen, DC_IMAGE), c.pen, image, 0, 0, 1, 0)
+    let_go(image)
+    let _ = Com.c3(at(fx, FX_INPUT), fx, 0, 0, 1)
+}
+fn Card.fx_number(c: Card, fx: u64, n: u64, v: f64) needs { Com, std.Unsafe } { put_f(c.m, v); let _ = Com.c4(at(fx, FX_SET), fx, n, 0, c.m, 4) }
+fn Card.fx_choice(c: Card, fx: u64, n: u64, v: u32) needs { Com, std.Unsafe } { put(c.m, v); let _ = Com.c4(at(fx, FX_SET), fx, n, 0, c.m, 4) }
+fn Card.fx_colour(c: Card, fx: u64, n: u64, r: f64, g: f64, b: f64, a: f64) needs { Com, std.Unsafe } { put_f(c.m, r); put_f(c.m + 4, g); put_f(c.m + 8, b); put_f(c.m + 12, a); let _ = Com.c4(at(fx, FX_SET), fx, n, 0, c.m, 16) }
+
+/// Colours that run into each other between two points. Let it go after use.
+fn Card.gradient(mut c: Card, round: bool, x0: f64, y0: f64, x1: f64, y1: f64, stops: Vec<(f64, u32)>) -> u64 needs { Com, std.Unsafe } {
+    let list = c.m + LIST
+    for i in 0..stops.len() { let (p, colour) = stops[i]; put_f(list + i * 20, p); put_colour(list + i * 20 + 4, colour) }
+    if !c.ok(Com.c5(at(c.pen, DC_STOPS), c.pen, list, stops.len(), 0, 0, c.m + OUT)) { return 0 }
+    let s = get_long(c.m + OUT)
+    wipe(c.m, 32)
+    put_f(c.m, x0); put_f(c.m + 4, y0)
+    if round { put_f(c.m + 16, x1); put_f(c.m + 20, y1) } else { put_f(c.m + 8, x1); put_f(c.m + 12, y1) }
+    let good = c.ok(Com.c4(at(c.pen, if round { DC_RADIAL } else { DC_LINEAR }), c.pen, c.m, 0, s, c.m + OUT))
+    let_go(s)
+    if good { get_long(c.m + OUT) } else { 0 }
+}
+
+/// Text: `align` 0 begins at the left, 1 is in the middle, 2 ends at the right.
+/// The fonts the user added, from the program's own folder. Windows does not know them.
+fn Card.fonts_again(mut c: Card, names: Vec<str>) needs { Os, Com, std.Unsafe } {
+    let (m, out) = (c.m, c.m + OUT)
+    for t in c.styles { let_go(t.format) }
+    c.styles.clear()
+    if c.own != 0 { let_go(c.own); c.own = 0 }
+    let files: Vec<str> = []
+    let folder = "${data_folder(m)}\\fonts"
+    for n in names { for i in 0..4u64 { let f = "$folder\\$n $i.ttf"; if file_exists(m, f) { files.push(f) } } }
+    if files.len() == 0 { return }
+    let w = as_kind(m, c.writer, ID_DW_FACTORY5)
+    if w == 0 { return }
+    defer let_go(w)
+    if Com.c1(at(w, 43), w, out) < 0i32 { return }
+    let b = get_long(out)
+    defer let_go(b)
+    for f in files {
+        let _ = put_text(m + TEXT, TEXT_ROOM, f)
+        if Com.c3(at(w, 7), w, m + TEXT, 0, out) >= 0i32 { let one = get_long(out); let _ = Com.c1(at(b, 7), b, one); let_go(one) }
+    }
+    if Com.c1(at(b, 6), b, out) < 0i32 { return }
+    let set = get_long(out)
+    if Com.c2(at(w, 37), w, set, out) >= 0i32 { c.own = get_long(out) }
+    let_go(set)
+}
+priv fn font_in(m: u64, all: u64, name: str) -> bool needs { Com, std.Unsafe } {
+    let _ = put_text(m + LIST, 200, name)
+    put(m + OUT + 8, 0u32)
+    let _ = Com.c3(at(all, DW_FIND), all, m + LIST, m + OUT, m + OUT + 8)
+    get(m + OUT + 8) != 0u32
+}
+fn Card.own_font(c: Card, name: str) -> bool needs { Com, std.Unsafe } { c.own != 0 && font_in(c.m, c.own, name) }
+fn Card.has_font(c: Card, name: str) -> bool needs { Com, std.Unsafe } {
+    if c.own_font(name) { return true }
+    if Com.c2(at(c.writer, DW_FONTS), c.writer, c.m + OUT, 0) < 0i32 { return false }
+    let all = get_long(c.m + OUT)
+    let has = font_in(c.m, all, name)
+    let_go(all)
+    has
+}
+fn Card.style(mut c: Card, size: f64, weight: i32, slant: bool, family: str, align: i32, wrap: bool) -> u64 needs { Com, std.Unsafe } {
+    for t in c.styles { if t.size == size && t.weight == weight && t.slant == slant && t.align == align && t.wrap == wrap && t.family == family { return t.format } }
+    let all = if c.own_font(family) { c.own } else { 0 }
+    let (font, none) = (c.m + LIST, c.m + LIST - 8)
+    let _ = put_text(font, 200, family)
+    put(none, 0u32)
+    if Com.c8(at(c.writer, DW_FORMAT), c.writer, font, all, weight.to_u64(), if slant { 2 } else { 0 }, 5, fb(size), none, c.m + OUT) < 0i32 { return 0 }
+    let f = get_long(c.m + OUT)
+    let _ = Com.c1(at(f, TF_WRAP), f, if wrap { 4 } else { 1 })
+    let _ = Com.c1(at(f, TF_DOWN), f, 2)
+    let _ = Com.c1(at(f, TF_ACROSS), f, if align == 1i32 { 2 } else if align == 2i32 { 1 } else { 0 })
+    // A size that is dragged makes many of these.
+    if c.styles.len() > 200 { for t in c.styles { let_go(t.format) }; c.styles.clear() }
+    c.styles.push(Style { size, weight, slant, family: family.clone(), align, wrap, format: f })
+    f
+}
+fn Card.letters(mut c: Card, f: u64, b: Box, colour: u32, text: str) needs { Com, std.Unsafe } {
+    if f == 0 || text.len() == 0 { return }
+    c.colour(colour)
+    let n = put_text(c.m + TEXT, TEXT_ROOM, text)
+    put_box(c.m, b)
+    let _ = Com.c7(at(c.pen, DC_TEXT), c.pen, c.m + TEXT, n, f, c.m, c.ink, 2, 0)
+}
+fn Card.write(mut c: Card, b: Box, size: f64, weight: i32, align: i32, colour: u32, text: str) needs { Com, std.Unsafe } { let f = c.style(size, weight, false, UI_FONT, align, false); c.letters(f, b, colour, text) }
+/// A sign from the font Windows draws its own with, in the middle of a box.
+fn Card.sign(mut c: Card, b: Box, size: f64, colour: u32, code: u32) needs { Com, std.Unsafe } { let f = c.style(size, 400i32, false, ICON_FONT, 1i32, false); c.letters(f, b, colour, std.text.from_scalar(code)) }
+fn Card.measure(mut c: Card, f: u64, text: str) -> f64 needs { Com, std.Unsafe } {
+    let n = put_text(c.m + TEXT, TEXT_ROOM, text)
+    if f == 0 || Com.c6(at(c.writer, DW_LAYOUT), c.writer, c.m + TEXT, n, f, fb(100000.0), fb(100.0), c.m + OUT) < 0i32 { return 0.0 }
+    let l = get_long(c.m + OUT)
+    let _ = Com.c1(at(l, TL_METRICS), l, c.m)
+    let_go(l)
+    // With the spaces at the end.
+    get_f(c.m + 12)
+}
+fn Card.width(mut c: Card, size: f64, weight: i32, text: str) -> f64 needs { Com, std.Unsafe } { let f = c.style(size, weight, false, UI_FONT, 0i32, false); c.measure(f, text) }
+/// `text`, cut short with dots when it is wider than `room`.
+fn Card.fit(mut c: Card, size: f64, weight: i32, room: f64, text: str) -> str needs { Com, std.Unsafe } {
+    if c.width(size, weight, text) <= room { return text.clone() }
+    let (out, i) = ("", 0u64)
+    while i < text.len() {
+        let d = std.text.decode_char(text, i)
+        i = i + d.len
+        let more = out.clone()
+        more.push_scalar(d.c)
+        if c.width(size, weight, "$more\u{2026}") > room { break }
+        out = more
+    }
+    "$out\u{2026}"
+}
+
+/// A picture made of colours, one number each: alpha, red, green, blue from the top down.
+fn Card.bitmap(mut c: Card, w: u64, h: u64, data: Vec<u32>) -> u64 needs { Os, Com, std.Unsafe } {
+    if data.len() < w * h { return 0 }
+    let p = Os.memory(w * h * 4)
+    let _ = Os.copy_words(p, data.view_of(), w * h * 4)
+    let b = c.bitmap_at(w, h, p)
+    Os.memory_free(p)
+    b
+}
+fn Card.bitmap_at(mut c: Card, w: u64, h: u64, pixels: u64) -> u64 needs { Com, std.Unsafe } {
+    put_format(c.m, 1u32, 0u32)
+    if c.ok(Com.c5(at(c.pen, DC_BITMAP), c.pen, w | (h << 32), pixels, w * 4, c.m, c.m + OUT)) { get_long(c.m + OUT) } else { 0 }
+}
+
+/// A picture that was read from a file: its bitmap and size.
+@derive(Copy) struct Photo { bitmap: u64 = 0, w: f64 = 0.0, h: f64 = 0.0 }
+/// Reads a picture from a file. A side longer than `most` is made shorter.
+fn Card.photo(mut c: Card, name: str, most: u64) -> Photo needs { Os, Com, std.Unsafe } {
+    let _ = put_text(c.m + TEXT, TEXT_ROOM, name)
+    if Com.c5(at(c.wic, WIC_FROM_FILE), c.wic, c.m + TEXT, 0, 0x80000000, 0, c.m + OUT) < 0i32 { return Photo {} }
+    let d = get_long(c.m + OUT)
+    let p = c.photo_of(d, most)
+    let_go(d)
+    p
+}
+/// The same from memory, as it is in a `data:` address.
+fn Card.photo_from(mut c: Card, data: Vec<u8>, most: u64) -> Photo needs { Os, Com, std.Unsafe } {
+    let n = data.len()
+    let g = Os.global(2u32, n + 1)
+    let p = Os.global_lock(g)
+    if p == 0 { return Photo {} }
+    let _ = Os.copy_in(p, data.view_of(), n)
+    let _ = Os.global_unlock(g)
+    if Os.stream(g, 1i32, c.m + OUT) < 0i32 { return Photo {} }
+    let s = get_long(c.m + OUT)
+    defer let_go(s)
+    if Com.c4(at(c.wic, WIC_FROM_STREAM), c.wic, s, 0, 0, c.m + OUT) < 0i32 { return Photo {} }
+    let d = get_long(c.m + OUT)
+    let out = c.photo_of(d, most)
+    let_go(d)
+    out
+}
+fn Card.photo_of(mut c: Card, decoder: u64, most: u64) -> Photo needs { Os, Com, std.Unsafe } {
+    let (m, out) = (c.m, c.m + OUT)
+    if Com.c2(at(decoder, WICD_FRAME), decoder, 0, out) < 0i32 { return Photo {} }
+    let source = get_long(out)
+    let _ = Com.c2(at(source, WICS_SIZE), source, out, out + 4)
+    let (w, h) = (get(out).to_u64(), get(out + 4).to_u64())
+    if w == 0 || h == 0 { let_go(source); return Photo {} }
+    let long = std.num.max(w, h)
+    if long > most {
+        let (sw, sh) = (std.num.max(w * most / long, 1), std.num.max(h * most / long, 1))
+        if Com.c1(at(c.wic, WIC_SCALER), c.wic, out) >= 0i32 {
+            let s = get_long(out)
+            if Com.c4(at(s, WICSC_START), s, source, sw, sh, 3) >= 0i32 { let_go(source); source = s; w = sw; h = sh } else { let_go(s) }
+        }
+    }
+    if Com.c1(at(c.wic, WIC_CONVERTER), c.wic, out) < 0i32 { let_go(source); return Photo {} }
+    let f = get_long(out)
+    let good = Com.c6(at(f, WICC_START), f, source, put_id(m, PF_PBGRA), 0, 0, 0, 0) >= 0i32
+    let result = Photo {}
+    if good {
+        let pixels = Os.memory(w * h * 4)
+        if Com.c4(at(f, WICS_PIXELS), f, 0, w * 4, w * h * 4, pixels) >= 0i32 { result = Photo { bitmap: c.bitmap_at(w, h, pixels), w: w.to_f64(), h: h.to_f64() } }
+        Os.memory_free(pixels)
+    }
+    let_go(f)
+    let_go(source)
+    result
+}
+
+/// What is on a sheet, one number for each point.
+fn Card.read(mut c: Card, s: Sheet) -> Vec<u32> needs { Os, Com, std.Unsafe } {
+    let (w, h) = (s.w.to_u64(), s.h.to_u64())
+    let out = Vec.filled<u32>(w * h, 0u32)
+    put_format(c.m, 1u32, 6u32)
+    if !c.ok(Com.c5(at(c.pen, DC_BITMAP), c.pen, w | (h << 32), 0, 0, c.m, c.m + OUT)) { return out }
+    let b = get_long(c.m + OUT)
+    defer let_go(b)
+    if !c.ok(Com.c3(at(b, BMP_COPY_FROM), b, 0, s.bitmap, 0)) { return out }
+    if !c.ok(Com.c2(at(b, BMP_MAP), b, 1, c.m + OUT)) { return out }
+    let (row, bits) = (get(c.m + OUT).to_u64(), get_long(c.m + OUT + 8))
+    for y in 0..h { let _ = Os.copy_words_out(mut out.slice_mut(y * w, y * w + w), bits + y * row, w * 4) }
+    let _ = Com.c0(at(b, BMP_UNMAP), b)
+    out
+}
+/// Pictures as a PNG file, in memory.
+fn Card.png(mut c: Card, w: u64, h: u64, data: Vec<u32>) -> Vec<u8> needs { Os, Com, std.Unsafe } {
+    let (m, out) = (c.m, c.m + OUT)
+    let bytes: Vec<u8> = []
+    if Os.stream(0, 1i32, out) < 0i32 { return bytes }
+    let s = get_long(out)
+    defer let_go(s)
+    if Com.c3(at(c.wic, WIC_ENCODER), c.wic, put_id(m, BOX_PNG), 0, out) < 0i32 { return bytes }
+    let e = get_long(out)
+    defer let_go(e)
+    if Com.c2(at(e, WICE_START), e, s, 2) < 0i32 || Com.c2(at(e, WICE_FRAME), e, out, 0) < 0i32 { return bytes }
+    let f = get_long(out)
+    defer let_go(f)
+    let good = Com.c1(at(f, WICF_START), f, 0) >= 0i32 && Com.c2(at(f, WICF_SIZE), f, w, h) >= 0i32 && Com.c1(at(f, WICF_FORMAT), f, put_id(m, PF_BGRA)) >= 0i32
+    if !good || Com.rows(at(f, WICF_PIXELS), f, h, w * 4, w * h * 4, data.view_of()) < 0i32 { return bytes }
+    if Com.c0(at(f, WICF_COMMIT), f) < 0i32 || Com.c0(at(e, WICE_COMMIT), e) < 0i32 { return bytes }
+    if Os.stream_memory(s, out) < 0i32 { return bytes }
+    let g = get_long(out)
+    // The memory is larger than the file; PNG says itself where it ends.
+    let n = Os.global_size(g)
+    let p = Os.global_lock(g)
+    if p == 0 { return bytes }
+    let whole = Vec.filled<u8>(n, 0u8)
+    let _ = Os.copy_out(mut whole.slice_mut(0, n), p, n)
+    let _ = Os.global_unlock(g)
+    let i: u64 = 8
+    while i + 12 <= n {
+        let long = (whole[i].to_u64() << 24) | (whole[i + 1].to_u64() << 16) | (whole[i + 2].to_u64() << 8) | whole[i + 3].to_u64()
+        let last = whole[i + 4] == 73u8 && whole[i + 5] == 69u8
+        i = i + 12 + long
+        if last { break }
+    }
+    whole.slice(0, std.num.min(i, n))
+}
+fn Card.save(mut c: Card, s: Sheet, name: str) -> bool needs { Os, Com, std.Unsafe } { let p = c.read(s); let b = c.png(s.w.to_u64(), s.h.to_u64(), p); b.len() > 0 && write_file(c.m, name, b.view_of()) }

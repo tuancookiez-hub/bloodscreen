@@ -1,0 +1,134 @@
+namespace bloodscreen
+
+priv fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(s) }
+pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com } {
+    let _ = Os.aware(-4i64)
+    let a = std.os.args()
+    let window = a.len() == 0 || (a.len() == 1 && a[0] != "list")
+    // Windows' own file dialogs want a thread for themselves.
+    let _ = Os.com_start(0, if window { 2u32 } else { 0u32 })
+    if window { return app(if a.len() == 1 { a[0].clone() } else { "" }) }
+    if a.len() > 0 && a[0] == "still" { return still(a) }
+    if a.len() > 0 && a[0] == "export" { return export(a) }
+    if a.len() > 9 && a[0] == "record" { return recorder(a) }
+    if a.len() > 3 && a[0] == "webcam" { return webcam(a) }
+    if a.len() > 0 && a[0] == "list" { return list() }
+    if a.len() > 1 && a[0] == "measure" { return measure(a) }
+    if a.len() > 3 && a[0] == "captions" { provide { std.tasks.PoolTasks } { return captions(a) } }
+    if a.len() > 3 && a[0] == "speech-test" { provide { std.tasks.PoolTasks } { return speech_test(a) } }
+    if a.len() > 2 && a[0] == "seal" { return if seal(Os.memory(BIG), a[1], a[2]) { 0u8 } else { say("could not make ${a[2]}: ${Os.error()}"); 1u8 } }
+    0u8
+} } }
+
+priv fn recorder(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let c = match Card.open() { .Ok(c) => c, .Err(e) => { say("graphics $e"); return 1u8 } }
+    let .Some(b) = board_open(c.m, a[1]) else { return 1u8 }
+    let how = Wish { board: a[1].clone(), window: a[2] == "window", handle: std.num.parse_u64(a[3]) ?? 0, out: a[4].clone(), sound: a[5] == "1", mic: a[6] == "1", mic_id: if a[7] == "-" { "" } else { a[7].clone() }, cam: a[8] == "1", pointer: a[9] == "1" }
+    let r = record(mut c, how, b)
+    if r is .Err(e) { b.say(e); b.set(STATE, 3); say(e); 1u8 } else { b.set(STATE, 2); 0u8 }
+}
+priv fn webcam(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let c = match Card.open() { .Ok(c) => c, .Err(e) => { say("graphics $e"); return 1u8 } }
+    let .Some(b) = board_open(c.m, a[1]) else { return 1u8 }
+    let r = film_webcam(mut c, if a[2] == "-" { "" } else { a[2].clone() }, a[3], b)
+    if r is .Err(e) { b.set(CAM_STATE, 3); say(e); 1u8 } else { b.set(CAM_STATE, 2); 0u8 }
+}
+priv fn list() -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let m = Os.memory(BIG)
+    let _ = Os.media_start(0x20070u32, 0u32)
+    for s in screens(m) { say("screen ${s.0} ${s.1.x} ${s.1.y} ${s.1.w} ${s.1.h}") }
+    for s in windows_open(m) { say("window ${s.0} ${s.2.w}x${s.2.h} ${s.1}") }
+    for s in microphones(m) { say("microphone ${s.0} | ${s.1}") }
+    for s in cameras(m) { say("webcam ${s.0} | ${s.1}") }
+    0u8
+}
+
+/// export FILE OUT [BOARD]
+priv fn export(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    if a.len() < 3 { say("bloodscreen export FILE OUT.mp4"); return 2u8 }
+    let c = match Card.open() { .Ok(c) => c, .Err(e) => { say("graphics $e"); return 1u8 } }
+    let .Some(b) = board_open(c.m, if a.len() > 3 { a[3].clone() } else { "console" }) else { say("no board"); return 1u8 }
+    let r: Result<(), str> = .Err("")
+    match session_open(mut c, a[1]) {
+        .Ok(s) => { let one = s; if a[2].ends_with(".gif") { one.project.look.format = "gif" }; r = export_film(mut c, mut one, a[2], b); one.close() }
+        .Err(e) => { r = .Err(e) }
+    }
+    if r is .Err(e) { b.say(e); b.set(3, 2); say(e); 1u8 } else { b.set(3, 1); 0u8 }
+}
+
+/// still FILE MILLISECONDS WIDTH OUT.png
+priv fn still(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    if a.len() < 5 { say("bloodscreen still FILE MILLISECONDS WIDTH OUT.png"); return 2u8 }
+    let c = match Card.open() { .Ok(c) => c, .Err(e) => { say("graphics $e"); return 1u8 } }
+    let s = match session_open(mut c, a[1]) { .Ok(s) => s, .Err(e) => { say(e); return 1u8 } }
+    let w = std.num.parse_f64(a[3]) ?? 1920.0
+    let r = aspect_of(s.project.look, s.film.w.to_f64(), s.film.h.to_f64())
+    let to = c.sheet(w.to_i32(), std.f64.round(w / r).to_i32())
+    s.draw(mut c, to, std.num.parse_f64(a[2]) ?? 0.0)
+    let good = c.trouble == 0i32 && c.save(to, a[4])
+    say("$good ${c.trouble} zooms ${s.project.look.zooms.len()} notes ${s.scene.trail.t.len()} length ${s.length}")
+    for z in s.project.look.zooms { say("  ${z.start} ${z.end} ${z.x} ${z.y}") }
+    if good { 0u8 } else { 1u8 }
+}
+
+/// measure FILE: how long the parts of a picture take, for whoever makes this faster.
+priv fn measure(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let c = match Card.open() { .Ok(c) => c, .Err(e) => { say("graphics $e"); return 1u8 } }
+    let s = match session_open(mut c, a[1]) { .Ok(s) => s, .Err(e) => { say(e); return 1u8 } }
+    let to = c.sheet(976i32, 549i32)
+    let m = c.m
+    let (decode, draw) = (0.0f64, 0.0f64)
+    for i in 0..300u64 {
+        let t = i.to_f64() * 1000.0 / 60.0
+        let t0 = now_s(m)
+        let _ = s.film.show(mut c, (t * 10000.0).to_i64() + 2000i64)
+        let t1 = now_s(m)
+        s.draw(mut c, to, t)
+        let t2 = now_s(m)
+        decode = decode + t1 - t0
+        draw = draw + t2 - t1
+    }
+    say("decode ${decode / 0.3} ms, draw ${draw / 0.3} ms for each picture")
+    0u8
+}
+
+/// speech-test MODEL SOUND.f32 OUT: writes what the ears hear, to compare it with the reference.
+priv fn speech_test(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio, std.tasks.Tasks } {
+    let m = Os.memory(BIG)
+    let t0 = now_s(m)
+    let .Some(s) = speech_open(m, a[1]) else { say("no model"); return 1u8 }
+    let .Some(b) = read_file(m, a[2]) else { return 1u8 }
+    let t = Tin { b, i: 0 }
+    let x = t.floats(WINDOW)
+    let t1 = now_s(m)
+    let tones = s.tones(x)
+    let t2 = now_s(m)
+    let h = s.hear(tones)
+    let t3 = now_s(m)
+    let k = s.talk(h)
+    let _ = s.next(mut k, 50258)
+    let _ = s.next(mut k, 50259)
+    let l = s.next(mut k, 50359)
+    let t4 = now_s(m)
+    say("open ${t1 - t0} tones ${t2 - t1} hear ${t3 - t2} talk ${t4 - t3}")
+    for (v, n) in [(tones, "mel"), (h, "hidden"), (l, "logits")] { let _ = write_file(m, "${a[3]}\\my_$n.f32", bytes_of(v).view_of()) }
+    0u8
+}
+priv fn bytes_of(v: Vec<f32>) -> Vec<u8> { let o: Vec<u8> = []; for x in v { let b = std.f32.to_bits(x); for k in [0u32, 8u32, 16u32, 24u32] { o.push(((b >> k) & 255u32).to_u8()) } }; o }
+
+/// captions FILM OUT.txt BOARD: writes what is said, a line for each phrase with its times in milliseconds.
+priv fn captions(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio, std.tasks.Tasks } {
+    let m = Os.memory(BIG)
+    let .Some(b) = board_open(m, a[3]) else { return 1u8 }
+    let _ = Os.media_start(0x20070u32, 0u32)
+    let sound = sound_of(m, a[1])
+    if sound.len() < 9600 { b.say("This film has no sound."); b.set(3, 2); say("no sound"); return 1u8 }
+    let .Some(s) = speech_open(m, "${folder_of(own_path(m))}\\assets\\speech\\whisper-tiny.bin") else { b.say("The speech model is missing."); b.set(3, 2); say("no model"); return 1u8 }
+    let x = for_ears(sound)
+    sound = []
+    let text = ""
+    for p in s.listen(x, b) { text.push("${whole(p.from * 1000.0)}\t${whole(p.to * 1000.0)}\t${p.text}\n") }
+    let good = write_file(m, a[2], std.bytes.of_str(text).view_of())
+    b.set(3, if good { 1 } else { 2 })
+    if good { 0u8 } else { 1u8 }
+}

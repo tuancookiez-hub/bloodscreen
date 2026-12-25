@@ -1,0 +1,134 @@
+Background	Sfondo
+Export	Esporta
+Zoom	Zoom
+Cut	Taglio
+Speed	Velocità
+Note	Annotazione
+Delete	Elimina
+Pictures	Immagine
+Own picture	Carica personalizzato
+Colours that run	Sfumatura
+One colour	Colore
+Blur the background	Sfuma sfondo
+Space around	Spaziatura
+Round corners	Arrotondamento
+Shadow	Ombra
+Motion blur of the camera	Sfocatura movimento
+Crop the recording	Ritaglia video
+Show the sound on the time line	Mostra la forma d'onda sulla traccia di ritaglio
+Show the pointer	Mostra cursore
+Default	Predefinito
+Size	Dimensione
+Smooth its way	Smussatura
+Motion blur	Sfocatura movimento
+Bounce when clicking	Rimbalzo clic
+Keep it inside the picture	Ritaglia al canvas
+Layout	Layout
+In the picture	Immagine nell'immagine
+Below	Pila verticale
+Beside	Doppio frame
+Hidden	Nessuna webcam
+Shape	Forma sfocatura
+Rectangle	Rettangolo
+Oval	Ovale
+Drawn	A mano libera
+Smaller while zoomed in	Riduci con lo zoom
+Mirror	Specchia webcam
+Kind	Formato
+Film (MP4)	Video MP4
+Pictures a second	Frequenza fotogrammi GIF
+Play again and again	GIF in loop
+Source	Originale
+Original	Originale
+How near	Livello zoom
+Exactly	Zoom personalizzato
+Follow the pointer	Automatico
+Turn in space	Rotazione 3D
+Flat	Nessuno
+Iso	Iso
+Left	Sinistra
+Right	Destra
+The camera goes where the pointer goes.	La fotocamera segue la posizione del cursore registrato
+Size of the squares	Dimensione blocco mosaico
+Text	Testo
+Picture	Immagine
+Arrow	Freccia
+Choose a picture	Carica immagine
+Choose another picture	Carica immagine
+Direction	Direzione freccia
+Colour	Colore
+Font	Stile carattere
+Comes in	Animazione testo
+At once	Nessuna
+Fade	Dissolvenza
+Rise	Ascesa
+Pop	Apparizione
+Slide	Scivola a sinistra
+Typed	Macchina da scrivere
+Pulse	Pulsazione
+Colour of the letters	Colore testo
+Behind them	Sfondo
+Nothing	Nessuno
+New recording	Torna al registratore
+Open	Apri
+Save	Salva
+Undo	Annulla
+Redo	Ripeti
+Stop the export	Annulla esportazione
+Export GIF	Esporta GIF
+Export film	Esporta video
+Show in folder	Mostra nella cartella
+Done	Fatto
+Free	Libero
+Zooms by themselves where the pointer rested	Suggerisci zoom dal cursore
+Pause	Pausa
+Go on	Riprendi registrazione
+Throw this recording away	Annulla registrazione
+Restart recording	Riavvia registrazione
+Stop	Interrompi registrazione
+No webcam was found.	Nessuna fotocamera trovata
+Records what the computer plays	Disabilita audio di sistema
+The computer's sound is off	Abilita audio di sistema
+Records the microphone	Disabilita microfono
+The microphone is off	Abilita microfono
+Records the webcam	Disabilita webcam
+The webcam is off	Abilita webcam
+The pointer is part of the picture	Usa cursore modificabile
+The pointer can be changed later	Usa cursore di sistema
+Close Bloodscreen	Chiudi app
+Color Wheel	Ruota dei colori
+Hold to preview zoom effect	Tieni premuto per vedere l'anteprima dell'effetto zoom
+Google Fonts Import URL	URL importazione Google Fonts
+Add Font	Aggiungi font
+Please enter a valid Google Fonts URL	Inserisci un URL Google Fonts valido
+Could not extract font family from URL	Impossibile estrarre la famiglia di font dall'URL
+Please enter a font name	Inserisci un nome per il font
+Failed to add font	Impossibile aggiungere il font
+Language	Lingua
+Keyboard Shortcuts	Scorciatoie tastiera
+Press a key…	Premi un tasto…
+Reset to defaults	Ripristina predefiniti
+Auto captions	Sottotitoli automatici
+Minimum words per caption	Numero minimo di parole per sottotitolo
+Maximum words per caption	Numero massimo di parole per sottotitolo
+Generate	Genera
+Cancel	Annulla
+Transcribing speech…	Trascrizione del parlato…
+No speech was detected.	Nessun parlato rilevato.
+Could not generate captions.	Impossibile generare i sottotitoli.
+This film has no sound.	Questo video non contiene audio utilizzabile per la trascrizione.
+Export stopped.	Esportazione annullata
+The export broke off.	Esportazione fallita
+Open App	Apri applicazione
+Add Zoom	Aggiungi zoom
+Add Trim	Aggiungi taglio
+Add Speed	Aggiungi velocità
+Add Annotation	Aggiungi annotazione
+Add Blur	Aggiungi sfocatura
+Add Keyframe	Aggiungi fotogramma chiave
+Delete Selected	Elimina selezionato
+Play / Pause	Riproduci / Pausa
+Quit	Esci
+Hide beside the clock	Nascondi
+Use vertical tray	Usa barra verticale
+Save Diagnostics	Salva dati diagnostici

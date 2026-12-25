@@ -1,0 +1,363 @@
+/// The camera and the pointer: where they are at each moment. Only arithmetic, taken over from OpenScreen so that films look the same.
+namespace bloodscreen
+
+priv const EASE_OUT: f64 = 1015.05
+priv const EASE_IN: f64 = 1522.575
+priv const OVERLAP: f64 = 500.0
+priv const CHAIN: f64 = 1500.0
+priv const PAN: f64 = 1000.0
+
+priv fn bezier(x1: f64, y1: f64, x2: f64, y2: f64, t: f64) -> f64 {
+    let want = limit(t, 0.0, 1.0)
+    let s = want
+    for _ in 0..8u64 {
+        let (x, d) = (curve(x1, x2, s) - want, 3.0 * x1 * (1.0 - s) * (1.0 - s) + 6.0 * (x2 - x1) * (1.0 - s) * s + 3.0 * (1.0 - x2) * s * s)
+        if std.f64.abs(x) < 0.000001 || std.f64.abs(d) < 0.000001 { break }
+        s = s - x / d
+    }
+    let (lo, hi) = (0.0f64, 1.0f64)
+    s = limit(s, 0.0, 1.0)
+    for _ in 0..10u64 {
+        let x = curve(x1, x2, s)
+        if std.f64.abs(x - want) < 0.000001 { break }
+        if x < want { lo = s } else { hi = s }
+        s = (lo + hi) / 2.0
+    }
+    curve(y1, y2, s)
+}
+priv fn curve(a: f64, b: f64, t: f64) -> f64 { let u = 1.0 - t; 3.0 * a * u * u * t + 3.0 * b * u * t * t + t * t * t }
+priv fn ease_out(t: f64) -> f64 { bezier(0.16, 1.0, 0.3, 1.0, t) }
+priv fn lerp(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+
+/// How far into a zoom the camera is, 0 to 1.
+priv fn strength(z: Zoom, t: f64) -> f64 {
+    let full = z.start + OVERLAP
+    let first = full - EASE_IN
+    if t < first || t > z.end + EASE_OUT { return 0.0 }
+    if t < full { return ease_out((t - first) / EASE_IN) }
+    if t <= z.end { return 1.0 }
+    1.0 - ease_out((t - z.end) / EASE_OUT)
+}
+/// So far from the edge that the zoomed picture never shows what is outside.
+priv fn hold_in(x: f64, scale: f64) -> f64 { let m = std.f64.min(0.5, 1.0 / (2.0 * scale)); limit(limit(x, 0.0, 1.0), m, 1.0 - m) }
+priv fn tilt_of(name: str) -> (f64, f64) { if name == "iso" { (-10.0, -16.0) } else if name == "left" { (0.0, -22.0) } else if name == "right" { (0.0, 22.0) } else { (0.0, 0.0) } }
+
+/// What the camera is asked to look at. `from` and `to` are the two zooms it pans between.
+@derive(Copy) struct Aim { on: bool = false, strength: f64 = 0.0, scale: f64 = 1.0, x: f64 = 0.5, y: f64 = 0.5, follow: bool = false, lean: f64 = 0.0, turn: f64 = 0.0, panning: bool = false, progress: f64 = 0.0, scale0: f64 = 1.0, x0: f64 = 0.5, y0: f64 = 0.5, scale1: f64 = 1.0, x1: f64 = 0.5, y1: f64 = 0.5 }
+
+/// `pointer` is where the recorded pointer is on the finished picture, for zooms that follow it.
+priv fn aim_at(zooms: Vec<Zoom>, t: f64, pointer: Option<(f64, f64)>) -> Aim {
+    let list = zooms.clone()
+    list.sort_by { (a: Zoom, b: Zoom) -> Ordering => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+    let n = list.len()
+    // Zooms close behind each other are joined by a pan.
+    for i in 0..n {
+        if i + 1 >= n || list[i + 1].start - list[i].end > CHAIN { continue }
+        let (a, b, done) = (list[i].clone(), list[i + 1].clone(), list[i].end + PAN)
+        if t < a.end || t > done { continue }
+        let p = bezier(0.1, 0.0, 0.2, 1.0, (t - a.end) / PAN)
+        let ((ax, ay), (bx, by)) = (focus_of(a, pointer), focus_of(b, pointer))
+        let (ta, tb) = (tilt_of(a.tilt), tilt_of(b.tilt))
+        return Aim { on: true, strength: 1.0, scale: lerp(a.scale, b.scale, p), x: lerp(ax, bx, p), y: lerp(ay, by, p), follow: b.follow, lean: lerp(ta.0, tb.0, p), turn: lerp(ta.1, tb.1, p), panning: true, progress: p, scale0: a.scale, x0: ax, y0: ay, scale1: b.scale, x1: bx, y1: by }
+    }
+    for i in 0..n { if i + 1 < n && list[i + 1].start - list[i].end <= CHAIN && t > list[i].end + PAN && t < list[i + 1].start { return aim_of(list[i + 1], 1.0, pointer) } }
+    let (best, most) = (n, 0.0f64)
+    for i in 0..n {
+        let after = i + 1 < n && list[i + 1].start - list[i].end <= CHAIN && t > list[i].end
+        let before = i > 0 && list[i].start - list[i - 1].end <= CHAIN && t < list[i - 1].end + PAN
+        if after || before { continue }
+        let s = strength(list[i], t)
+        // Of two equal ones the later wins.
+        if s > 0.0 && s >= most { best = i; most = s }
+    }
+    if best == n { Aim {} } else { aim_of(list[best], most, pointer) }
+}
+priv fn focus_of(z: Zoom, pointer: Option<(f64, f64)>) -> (f64, f64) {
+    let (x, y) = (z.x, z.y)
+    if z.follow && pointer is .Some(p) { x = p.0; y = p.1 }
+    (hold_in(x, z.scale), hold_in(y, z.scale))
+}
+priv fn aim_of(z: Zoom, s: f64, pointer: Option<(f64, f64)>) -> Aim { let (x, y) = focus_of(z, pointer); let (lean, turn) = tilt_of(z.tilt); Aim { on: true, strength: s, scale: z.scale, x, y, follow: z.follow, lean, turn } }
+
+/// Scale and shift that put this place in the middle.
+priv fn shift_for(w: f64, h: f64, scale: f64, progress: f64, x: f64, y: f64) -> (f64, f64, f64) {
+    let p = limit(progress, 0.0, 1.0)
+    (1.0 + (scale - 1.0) * p, (w / 2.0 - x * w * scale) * p, (h / 2.0 - y * h * scale) * p)
+}
+
+@derive(Copy) struct Swing { x: f64 = 0.0, v: f64 = 0.0 }
+/// One step of a damped spring that chases `to`. It never swings past it.
+fn Swing.chase(mut s: Swing, to: f64, ms: f64) {
+    let (stiff, damp, mass) = (320.0f64, 40.0f64, 0.92f64)
+    let dt = limit(ms, 1.0, 80.0)
+    if std.f64.abs(to - s.x) <= 0.0005 && std.f64.abs(s.v) <= 0.015 { s.x = to; s.v = 0.0; return }
+    let before = s.x
+    let ratio = damp / (2.0 * std.f64.sqrt(stiff * mass))
+    let speed = std.f64.sqrt(stiff / mass) / 1000.0
+    let (way, start) = (to - before, -s.v / 1000.0)
+    let slow = speed * std.f64.sqrt(ratio * ratio - 1.0)
+    let f = std.f64.min(slow * dt, 300.0)
+    let x = to - std.f64.exp(-ratio * speed * dt) * ((start + ratio * speed * way) * std.f64.sinh(f) + slow * way * std.f64.cosh(f)) / slow
+    if std.f64.abs(to - x) <= 0.0005 { s.x = to; s.v = 0.0; return }
+    s.x = x
+    s.v = (x - before) / dt * 1000.0
+    if (before <= to && x > to) || (before >= to && x < to) { s.x = to; s.v = 0.0 }
+}
+
+/// What the camera shows: scale and shift of the picture, tilt, and how it moves for the streaks.
+@derive(Copy) struct View { scale: f64 = 1.0, x: f64 = 0.0, y: f64 = 0.0, lean: f64 = 0.0, turn: f64 = 0.0, streak: f64 = 0.0, way: f64 = 0.0 }
+struct Camera { scale: Swing = Swing { x: 1.0 }, x: Swing = Swing {}, y: Swing = Swing {}, eye: Option<(f64, f64)> = .None, last: f64 = -1.0, was: f64 = 0.0, view: View = View {} }
+
+fn Camera.step(mut c: Camera, l: Look, w: f64, h: f64, t: f64, pointer: Option<(f64, f64)>) -> View {
+    let a = aim_at(l.zooms, t, pointer)
+    let ms = if c.last >= 0.0 { t - c.last } else { 0.0 }
+    let (scale, x, y, progress) = (1.0f64, 0.5f64, 0.5f64, 0.0f64)
+    if a.on {
+        scale = a.scale; x = a.x; y = a.y; progress = a.strength
+        if a.follow && !a.panning {
+            if progress < 0.999 && progress >= c.was { c.eye = .Some((x, y)) }
+            else {
+                // Far away it moves faster, near it slows down.
+                let (px, py) = if c.eye is .Some(e) { e } else { (x, y) }
+                if ms > 0.0 {
+                    let far = std.f64.min(1.0, std.f64.hypot(x - px, y - py) / 0.15)
+                    let f = 1.0 - std.f64.pow(1.0 - (0.1 + 0.15 * far), ms / 25.0)
+                    px = px + (x - px) * f
+                    py = py + (y - py) * f
+                }
+                c.eye = .Some((px, py))
+                x = px
+                y = py
+            }
+        } else if !a.follow { c.eye = .None }
+        c.was = progress
+    }
+    let (ts, tx, ty) = shift_for(w, h, scale, progress, x, y)
+    if a.panning {
+        let ((s0, x0, y0), (s1, x1, y1)) = (shift_for(w, h, a.scale0, 1.0, a.x0, a.y0), shift_for(w, h, a.scale1, 1.0, a.x1, a.y1))
+        ts = lerp(s0, s1, a.progress); tx = lerp(x0, x1, a.progress); ty = lerp(y0, y1, a.progress)
+    }
+    let old = c.view
+    let snap = c.last < 0.0 || ms <= 0.0 || ms > 80.0
+    if snap { c.scale = Swing { x: ts }; c.x = Swing { x: tx }; c.y = Swing { x: ty } }
+    else { c.scale.chase(ts, ms); c.x.chase(tx, ms); c.y.chase(ty, ms) }
+    let v = View { scale: c.scale.x, x: c.x.x, y: c.y.x }
+    v.lean = a.lean * progress
+    v.turn = a.turn * progress
+    if l.streak > 0.0 && !snap {
+        // Speeds are measured as if the picture were 1280 wide, so that a large film has the same streaks as a small one.
+        let k = 1280.0 / std.f64.max(w, 1.0)
+        let s = std.f64.max(ms, 1.0) / 1000.0
+        let (vx, vy) = ((v.x - old.x) * k / s, (v.y - old.y) * k / s)
+        let fast = std.f64.hypot(vx, vy) + std.f64.abs((v.scale - old.scale) / s) * 640.0
+        let n = std.f64.min(1.0, fast / 1400.0)
+        if fast >= 12.0 && std.f64.hypot(vx, vy) > 0.0 { v.streak = n * n * 14.0 * l.streak * (1.0 + 1.2 * l.streak) * 2.4 / k; v.way = std.f64.atan2(vy, vx) }
+    }
+    c.last = t
+    c.view = v
+    v
+}
+
+/// The recorded pointer. `kind` is a number in `KINDS`, `art` one of its pictures or -1; `press` is 1 where the button went down.
+struct Trail { t: Vec<f64> = [], x: Vec<f64> = [], y: Vec<f64> = [], seen: Vec<bool> = [], kind: Vec<i32> = [], art: Vec<i32> = [], press: Vec<u8> = [], arts: Vec<Art> = [] }
+struct Art { id: str, image: str, w: f64, h: f64, hx: f64, hy: f64, kind: i32 }
+priv const KINDS: [str; 16] = ["arrow", "text", "pointer", "crosshair", "open-hand", "closed-hand", "resize-ew", "resize-ns", "resize-nesw", "resize-nwse", "move", "not-allowed", "wait", "app-starting", "help", "up-arrow"]
+priv fn kind_of(name: str) -> i32 { for i in 0..16u64 { if KINDS[i] == name { return i.to_i32() } }; -1i32 }
+
+/// The last note at or before this time, or -1.
+fn Trail.find(r: Trail, t: f64) -> i64 {
+    let (lo, hi) = (0i64, r.t.len().to_i64())
+    while lo < hi { let mid = (lo + hi) / 2; if r.t[mid.to_u64()] <= t { lo = mid + 1 } else { hi = mid } }
+    lo - 1
+}
+/// Where the pointer was, in parts of the recording.
+fn Trail.at(r: Trail, t: f64) -> Option<(f64, f64)> {
+    let n = r.t.len()
+    if n == 0 { return .None }
+    let i = r.find(t)
+    if i < 0 { return .Some((r.x[0], r.y[0])) }
+    let a = i.to_u64()
+    if a + 1 >= n { return .Some((r.x[a], r.y[a])) }
+    let span = r.t[a + 1] - r.t[a]
+    let p = if span > 0.0 { (t - r.t[a]) / span } else { 0.0 }
+    .Some((lerp(r.x[a], r.x[a + 1], p), lerp(r.y[a], r.y[a + 1], p)))
+}
+/// How much larger the pointer is just after a click.
+fn Trail.click(r: Trail, t: f64, bounce: f64) -> f64 {
+    let i = r.find(t)
+    while i >= 0 {
+        let k = i.to_u64()
+        let age = t - r.t[k]
+        if age > 260.0 { return 1.0 }
+        if r.press[k] == 1u8 {
+            let (much, p) = (limit(bounce, 0.0, 5.0) / 5.0, age / 260.0)
+            return if p < 0.38 { 1.0 - std.f64.sin(p / 0.38 * std.f64.PI) * much * 0.24 } else { 1.0 + std.f64.sin((p - 0.38) / 0.62 * std.f64.PI) * much * 0.16 }
+        }
+        i = i - 1
+    }
+    1.0
+}
+
+/// The pointer's way made smooth, 240 places a second. A part ends where the pointer was hidden.
+struct Path { from: Vec<f64> = [], first: Vec<u64> = [], x: Vec<f32> = [], y: Vec<f32> = [], how: f64 = -1.0 }
+priv const GRID: f64 = 4.166666666666667
+priv fn smooth_path(r: Trail, how: f64) -> Path {
+    let p = Path { how }
+    let s = limit(how, 0.0, 1.0)
+    let (stiff, damp, mass) = if s <= 0.5 { let k = s / 0.5; (760.0 - k * 420.0, 34.0 + k * 24.0, 0.55 + k * 0.45) } else { let k = (s - 0.5) / 1.5; (340.0 - k * 180.0, 58.0 + k * 22.0, 1.0 + k * 0.35) }
+    let (i, n, dt) = (0u64, r.t.len(), GRID / 1000.0)
+    while i < n {
+        if !r.seen[i] { i = i + 1; continue }
+        let e = i
+        while e + 1 < n && r.seen[e + 1] { e = e + 1 }
+        p.from.push(r.t[i])
+        p.first.push(p.x.len())
+        let steps = std.f64.round((r.t[e] - r.t[i]) / GRID).to_u64() + 1
+        let (x, y, vx, vy, k) = (r.x[i], r.y[i], 0.0f64, 0.0f64, i)
+        for j in 0..steps {
+            let t = std.f64.min(r.t[i] + j.to_f64() * GRID, r.t[e])
+            while k < e && r.t[k + 1] <= t { k = k + 1 }
+            let (gx, gy) = (r.x[k], r.y[k])
+            if k < e { let q = (t - r.t[k]) / std.f64.max(r.t[k + 1] - r.t[k], 0.001); gx = lerp(gx, r.x[k + 1], q); gy = lerp(gy, r.y[k + 1], q) }
+            if s <= 0.0 { x = gx; y = gy }
+            else if j > 0 {
+                vx = vx + (-stiff * (x - gx) - damp * vx) / mass * dt
+                vy = vy + (-stiff * (y - gy) - damp * vy) / mass * dt
+                x = x + vx * dt
+                y = y + vy * dt
+            }
+            p.x.push(x.to_f32())
+            p.y.push(y.to_f32())
+        }
+        i = e + 1
+    }
+    p.first.push(p.x.len())
+    p
+}
+fn Path.at(p: Path, t: f64) -> Option<(f64, f64)> {
+    let k = p.from.len()
+    while k > 0 && p.from[k - 1] > t { k = k - 1 }
+    if k == 0 { return .None }
+    let (a, b) = (p.first[k - 1], p.first[k])
+    if b <= a { return .None }
+    let q = (t - p.from[k - 1]) / GRID
+    let i = a + q.to_u64()
+    if i + 1 >= b { return if i <= b + 4 { .Some((p.x[b - 1].to_f64(), p.y[b - 1].to_f64())) } else { .None } }
+    let f = std.f64.fract(q)
+    .Some((lerp(p.x[i].to_f64(), p.x[i + 1].to_f64(), f), lerp(p.y[i].to_f64(), p.y[i + 1].to_f64(), f)))
+}
+
+/// Zooms where the pointer rested for a while: longest rests first, none close to another, none over an old zoom.
+priv fn suggest(r: Trail, total: f64, old: Vec<Zoom>) -> Vec<(f64, f64, f64, f64)> {
+    let out: Vec<(f64, f64, f64, f64)> = []
+    let n = r.t.len()
+    if n < 2 || total <= 0.0 { return out }
+    let long = std.f64.min(std.f64.max(1000.0, std.f64.round(total * 0.05)), total)
+    let rests: Vec<(f64, f64, f64, f64)> = []
+    // OpenScreen notes the pointer every 47 ms and this program at each picture. How far it may move from one note to the next
+    // while it rests is meant for the former, so what lies closer together is passed over.
+    let (t, px, py): (Vec<f64>, Vec<f64>, Vec<f64>) = ([], [], [])
+    let gap = if (r.t[n - 1] - r.t[0]) / (n - 1).to_f64() < 25.0 { 40.0 } else { 0.0 }
+    for i in 0..n { if t.len() == 0 || r.t[i] - t[t.len() - 1] >= gap { t.push(limit(r.t[i], 0.0, total)); px.push(limit(r.x[i], 0.0, 1.0)); py.push(limit(r.y[i], 0.0, 1.0)) } }
+    n = t.len()
+    let from: u64 = 0
+    for i in 1..n + 1 {
+        if i < n && std.f64.hypot(px[i] - px[i - 1], py[i] - py[i - 1]) <= 0.02 { continue }
+        let span = t[i - 1] - t[from]
+        if i - from >= 2 && span >= 450.0 && span <= 2600.0 {
+            let (sx, sy, k) = (0.0f64, 0.0f64, (i - from).to_f64())
+            for j in from..i { sx = sx + limit(px[j], 0.0, 1.0); sy = sy + limit(py[j], 0.0, 1.0) }
+            rests.push((span, std.f64.round((t[i - 1] + t[from]) / 2.0), sx / k, sy / k))
+        }
+        from = i
+    }
+    rests.sort_by { (a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } }
+    let taken = [(z.start, z.end) for z in old]
+    let middles: Vec<f64> = []
+    for (_, mid, x, y) in rests {
+        if (middles.any { m => std.f64.abs(m - mid) < 1800.0 }) { continue }
+        let a = std.f64.max(0.0, std.f64.min(std.f64.round(mid - long / 2.0), total - long))
+        if (taken.any { s => a + long > s.0 && a < s.1 }) { continue }
+        taken.push((a, a + long))
+        middles.push(mid)
+        out.push((a, a + long, x, y))
+    }
+    out
+}
+
+/// A part of the recording that is played, and how fast. What is cut out has none.
+@derive(Copy) struct Part { from: f64, to: f64, speed: f64 }
+priv fn parts_of(l: Look, total: f64) -> Vec<Part> {
+    let marks: Vec<f64> = [0.0, total]
+    for c in l.cuts { marks.push(limit(c.start, 0.0, total)); marks.push(limit(c.end, 0.0, total)) }
+    for c in l.paces { marks.push(limit(c.start, 0.0, total)); marks.push(limit(c.end, 0.0, total)) }
+    marks.sort_by { (a: f64, b: f64) -> Ordering => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let out: Vec<Part> = []
+    for i in 1..marks.len() {
+        let (a, b) = (marks[i - 1], marks[i])
+        if b - a < 0.5 { continue }
+        let mid = (a + b) / 2.0
+        if (l.cuts.any { c => mid >= c.start && mid < c.end }) { continue }
+        let speed = 1.0
+        for c in l.paces { if mid >= c.start && mid < c.end { speed = c.speed } }
+        let n = out.len()
+        if n > 0 && out[n - 1].to == a && out[n - 1].speed == speed { out[n - 1].to = b } else { out.push(Part { from: a, to: b, speed }) }
+    }
+    out
+}
+priv fn played_length(p: Vec<Part>) -> f64 { let n = 0.0; for x in p { n = n + (x.to - x.from) / x.speed }; n }
+/// From the time in the finished film to the time in the recording.
+priv fn to_recording(p: Vec<Part>, t: f64) -> f64 {
+    let left = t
+    for x in p { let n = (x.to - x.from) / x.speed; if left < n { return x.from + left * x.speed }; left = left - n }
+    if p.len() > 0 { p[p.len() - 1].to } else { 0.0 }
+}
+/// The other way. A time that is cut out counts as the next one that is played.
+priv fn to_film(p: Vec<Part>, t: f64) -> f64 {
+    let n = 0.0
+    for x in p { if t < x.from { return n }; if t < x.to { return n + (t - x.from) / x.speed }; n = n + (x.to - x.from) / x.speed }
+    n
+}
+
+/// Where the recording and the webcam go on a picture of this size.
+struct Layout { screen: Box, cover: bool = false, radius: Option<f64> = .None, cam: Option<(Box, f64)> = .None }
+priv fn centred(w: f64, h: f64, iw: f64, ih: f64, mw: f64, mh: f64) -> Box {
+    let s = std.f64.min(mw / iw, mh / ih)
+    let (rw, rh) = (std.f64.round(iw * s), std.f64.round(ih * s))
+    if mw >= w && mh >= h && std.f64.abs(w - rw) <= 4.0 && std.f64.abs(h - rh) <= 4.0 { return box(0.0, 0.0, w, h) }
+    box(std.f64.max(0.0, std.f64.floor((w - rw) / 2.0)), std.f64.max(0.0, std.f64.floor((h - rh) / 2.0)), rw, rh)
+}
+priv fn layout_of(l: Look, w: f64, h: f64, vw: f64, vh: f64, cam: Option<(f64, f64)>) -> Layout {
+    let (iw, ih) = (std.f64.max(vw * l.crop_w, 1.0), std.f64.max(vh * l.crop_h, 1.0))
+    let stack = l.cam_layout == "vertical-stack"
+    let k = 1.0 - (if stack { 0.0 } else { l.padding }) / 100.0 * 0.4
+    let (mw, mh) = (w * k, h * k)
+    let plain = Layout { screen: centred(w, h, iw, ih, mw, mh) }
+    if l.cam_layout == "no-webcam" { return plain }
+    let .Some((cw, ch)) = cam else { return if stack { Layout { screen: box(0.0, 0.0, w, h), cover: true } } else { plain } }
+    if stack {
+        let th = std.f64.round(w / (cw / ch))
+        let top = std.f64.max(0.0, h - th)
+        return Layout { screen: box(0.0, 0.0, w, top), cover: true, cam: .Some((box(0.0, top, w, th), 0.0)) }
+    }
+    let unit = std.f64.sqrt(w * h) / 960.0
+    if l.cam_layout == "dual-frame" {
+        let (cx, cy) = (std.f64.floor((w - mw) / 2.0), std.f64.floor((h - mh) / 2.0))
+        let gap = std.f64.max(12.0 * unit, std.f64.round(mw * 0.02))
+        let sw = std.f64.round((mw - gap) * 2.0 / 3.0)
+        let side = mw - gap - sw
+        let r = limit(std.f64.min(side, mh) * 0.06, 12.0 * unit, 24.0 * unit)
+        return Layout { screen: box(cx, cy, sw, mh), cover: true, radius: .Some(r), cam: .Some((box(cx + sw + gap, cy, side, mh), r)) }
+    }
+    let margin = std.f64.round(std.f64.min(w, h) * 0.02)
+    let most = std.f64.sqrt(w * h) * l.cam_size / 100.0
+    let s = std.f64.min(most / cw, most / ch)
+    let (bw, bh) = (std.f64.round(cw * s), std.f64.round(ch * s))
+    if l.cam_shape == "circle" || l.cam_shape == "square" { let n = std.f64.min(bw, bh); bw = n; bh = n }
+    let (x, y) = (std.f64.max(0.0, w - margin - bw), std.f64.max(0.0, h - margin - bh))
+    if l.cam_at is .Some(p) { x = limit(p.0 * w - bw / 2.0, 0.0, w - bw); y = limit(p.1 * h - bh / 2.0, 0.0, h - bh) }
+    let short = std.f64.min(bw, bh)
+    let r = if l.cam_shape == "rounded" { short * 0.3 } else if l.cam_shape == "circle" { short / 2.0 } else { limit(short * 0.12, 12.0 * unit, 24.0 * unit) }
+    plain.cam = .Some((box(x, y, bw, bh), r))
+    plain
+}

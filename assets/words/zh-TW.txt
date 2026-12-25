@@ -1,0 +1,126 @@
+Background	背景
+Export	匯出
+Zoom	縮放
+Cut	剪輯
+Speed	速度
+Note	標註
+Delete	刪除
+Pictures	圖片
+Own picture	上傳自訂
+Colours that run	漸層
+One colour	顏色
+Blur the background	模糊背景
+Space around	內邊距
+Round corners	圓角
+Shadow	陰影
+Motion blur of the camera	動態模糊
+Crop the recording	裁剪影片
+Show the sound on the time line	在剪輯軌道上顯示音訊波形
+Show the pointer	顯示游標
+Default	預設
+Size	大小
+Smooth its way	平滑
+Motion blur	動態模糊
+Bounce when clicking	點擊彈跳
+Keep it inside the picture	裁切至畫布
+Layout	版面配置
+In the picture	子母畫面
+Below	垂直堆疊
+Beside	雙畫框
+Hidden	無網路攝影機
+Shape	模糊形狀
+Rectangle	矩形
+Oval	橢圓
+Drawn	自由手繪
+Smaller while zoomed in	縮放時縮小
+Mirror	鏡像攝影機
+Kind	格式
+Film (MP4)	MP4 影片
+Pictures a second	GIF 影格率
+Play again and again	循環 GIF
+Source	Source
+Original	Source
+How near	縮放級別
+Exactly	自訂縮放
+Follow the pointer	自動
+Turn in space	3D 旋轉
+Flat	無
+Iso	Iso
+Left	左
+Right	右
+The camera goes where the pointer goes.	攝影機跟隨錄製時的游標位置
+Size of the squares	馬賽克區塊大小
+Text	文字
+Picture	圖片
+Arrow	箭頭
+Choose a picture	上傳圖片
+Choose another picture	上傳圖片
+Direction	箭頭方向
+Colour	顏色
+Font	字體樣式
+Colour of the letters	文字顏色
+Behind them	背景
+Nothing	無
+New recording	返回錄影
+Open	開啟
+Save	儲存
+Undo	復原
+Redo	重做
+Stop the export	取消匯出
+Export GIF	匯出 GIF
+Export film	匯出影片
+Show in folder	在資料夾中顯示
+Done	完成
+Free	自由
+Zooms by themselves where the pointer rested	根據游標建議縮放
+Pause	暫停
+Go on	繼續錄製
+Throw this recording away	取消錄製
+Restart recording	重新開始錄製
+Stop	停止錄製
+No webcam was found.	未找到攝影機
+Records what the computer plays	停用系統音訊
+The computer's sound is off	啟用系統音訊
+Records the microphone	停用麥克風
+The microphone is off	啟用麥克風
+Records the webcam	停用攝影機
+The webcam is off	啟用攝影機
+The pointer is part of the picture	使用可編輯游標
+The pointer can be changed later	使用系統游標
+Close Bloodscreen	關閉應用程式
+Color Wheel	色輪
+Hold to preview zoom effect	按住預覽放大效果
+Google Fonts Import URL	Google Fonts 匯入 URL
+Add Font	新增字體
+Please enter a valid Google Fonts URL	請輸入有效的 Google Fonts URL
+Could not extract font family from URL	無法從 URL 中提取字體系列
+Please enter a font name	請輸入字體名稱
+Failed to add font	新增字體失敗
+Language	語言
+Keyboard Shortcuts	鍵盤快捷鍵
+Press a key…	請按下按鍵…
+Reset to defaults	還原預設設定
+Auto captions	自動字幕
+Minimum words per caption	每條字幕的最少字數
+Maximum words per caption	每條字幕的最多字數
+Generate	產生
+Cancel	取消
+Transcribing speech…	正在轉錄語音…
+No speech was detected.	未偵測到語音。
+Could not generate captions.	無法產生字幕。
+This film has no sound.	此影片沒有可用於轉寫的音訊。
+Export stopped.	匯出已取消
+The export broke off.	匯出失敗
+Open App	開啟應用程式
+Add Zoom	新增縮放
+Add Trim	新增剪輯
+Add Speed	新增速度
+Add Annotation	新增標註
+Add Blur	新增模糊
+Add Keyframe	新增關鍵影格
+Delete Selected	刪除所選
+Play / Pause	播放 / 暫停
+Quit	退出
+Hide beside the clock	隱藏控制面板
+Use vertical tray	使用直向托盤
+Save Diagnostics	儲存診斷資料

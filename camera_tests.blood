@@ -1,0 +1,94 @@
+namespace bloodscreen
+
+priv fn near(a: f64, b: f64, by: f64) -> bool { std.f64.abs(a - b) <= by }
+test "a zoom rises, holds and falls" {
+    let z = Zoom { id: "zoom-1", start: 5000.0, end: 8000.0 }
+    assert(strength(z, 3900.0) == 0.0)
+    assert(strength(z, 5500.0) == 1.0)
+    assert(strength(z, 8000.0) == 1.0)
+    let s = strength(z, 8500.0)
+    assert(s > 0.0 && s < 0.2)
+    assert(strength(z, 9100.0) == 0.0)
+}
+test "the camera never shows what is outside" {
+    let c = Camera {}
+    let l = Look { zooms: [Zoom { id: "zoom-1", start: 1000.0, end: 3000.0, scale: 2.0, x: 1.0, y: 0.0 }] }
+    let t: f64 = 0.0
+    while t < 5000.0 {
+        let v = c.step(l, 1920.0, 1080.0, t, .None)
+        assert(v.scale >= 0.999 && v.scale <= 2.001)
+        // The right and the upper edge of the picture stay at or beyond those of the film.
+        assert(v.x + v.scale * 1920.0 >= 1919.0 && v.x <= 1.0)
+        assert(v.y <= 1.0 && v.y + v.scale * 1080.0 >= 1079.0)
+        t = t + 16.6
+    }
+    assert(near(c.view.scale, 1.0, 0.01))
+}
+test "close zooms are joined by a pan" {
+    let zooms: Vec<Zoom> = [Zoom { id: "a", start: 1000.0, end: 2000.0, scale: 2.0, x: 0.3 }, Zoom { id: "b", start: 3000.0, end: 4000.0, scale: 3.0, x: 0.7 }]
+    let a = aim_at(zooms, 2500.0, .None)
+    assert(a.panning && a.scale > 2.0 && a.scale < 3.0)
+    let b = aim_at(zooms, 3000.0, .None)
+    assert(b.scale == 3.0 && b.strength == 1.0)
+}
+test "cuts and speeds give the length of the film" {
+    let l = Look { cuts: [Cut { id: "c", start: 1000.0, end: 2000.0 }], paces: [Pace { id: "p", start: 3000.0, end: 5000.0, speed: 2.0 }] }
+    let p = parts_of(l, 10000.0)
+    assert(near(played_length(p), 8000.0, 0.001))
+    assert(near(to_recording(p, 1000.0), 2000.0, 0.001))
+    assert(near(to_recording(p, 2500.0), 4000.0, 0.001))
+    for t in [0.0f64, 500.0, 2500.0, 4000.0, 9000.0] { assert(near(to_recording(p, to_film(p, t)), t, 0.001)) }
+}
+test "a project comes back as it was" {
+    let p = Project { video: "C:\\a \"b\".mp4", capture: "editable-overlay" }
+    p.look.zooms.push(Zoom { id: "zoom-3", start: 10.0, end: 20.0, scale: 2.25, x: 0.25, tilt: "iso", follow: true, wand: true })
+    p.look.cuts.push(Cut { id: "trim-1", start: 1.0, end: 9.0 })
+    p.look.notes.push(Note { id: "annotation-1", start: 0.0, end: 5.0, content: "Zwei\nZeilen é", kind: "blur", points: [(1.0, 2.5), (3.0, 4.0), (5.0, 6.0)] })
+    p.look.cam_at = .Some((0.5, 0.25))
+    let text = write_project(p)
+    let .Some(q) = read_project(text) else { assert(false); return }
+    assert(write_project(q) == text)
+    assert(q.video == p.video && q.look.zooms[0].scale == 2.25 && q.look.notes[0].points.len() == 3)
+}
+test "colours as web pages write them" {
+    assert(css_colour("#34B27B") == 0xff34b27bu32)
+    assert(css_colour("#fff") == 0xffffffffu32)
+    assert(css_colour("rgba(255, 0, 0, 0.5)") == 0x80ff0000u32)
+    assert(css_colour("transparent") == 0u32)
+    let .Some(f) = css_fade("linear-gradient( 111.6deg,  rgba(114,167,232,1) 9.4%, rgba(253,129,82,1) 43.9%, #fff 86.3% )") else { assert(false); return }
+    assert(f.stops.len() == 3 && near(f.angle, 111.6, 0.001) && near(f.stops[1].0, 0.439, 0.0001) && f.stops[0].1 == 0xff72a7e8u32)
+    let .Some(g) = css_fade("linear-gradient(135deg, #FBC8B4, #2447B1)") else { assert(false); return }
+    assert(g.stops[0].0 == 0.0 && g.stops[1].0 == 1.0)
+}
+test "the smooth pointer arrives where the real one is" {
+    let r = Trail {}
+    for i in 0..121u64 { r.t.push(i.to_f64() * 16.0); r.x.push(if i < 20 { 0.2 } else { 0.8 }); r.y.push(0.5); r.seen.push(true); r.kind.push(0i32); r.art.push(-1i32); r.press.push(0u8) }
+    let p = smooth_path(r, 0.67)
+    let .Some(a) = p.at(1900.0) else { assert(false); return }
+    let .Some(b) = p.at(360.0) else { assert(false); return }
+    assert(near(a.0, 0.8, 0.01) && b.0 > 0.2 && b.0 < 0.8)
+}
+
+test "captions have the wished number of words" {
+    let c = captions_of([Phrase { from: 0.0, to: 9.0, text: "one two three four five six seven eight nine" }, Phrase { from: 10.0, to: 11.0, text: "\u{4f60}\u{597d}\u{4e16}\u{754c}\u{518d}\u{89c1}" }], 2, 4)
+    assert(c.len() == 4)
+    assert(c[0].text == "one two three four" && c[2].text == "eight nine")
+    assert(c[3].text == "\u{4f60}\u{597d}\u{4e16}\u{754c}\u{518d}\u{89c1}")
+    for i in 1..c.len() { assert(c[i].from >= c[i - 1].to - 0.0001) }
+    assert(near(c[2].to, 9.0, 0.0001))
+}
+
+test "rests are found however often the pointer was noted" {
+    for step in [16.7f64, 47.0] {
+        let r = Trail {}
+        let t = 0.0f64
+        while t < 10000.0 {
+            // Rests at each of four places, and takes less than half a second to the next.
+            let k = std.f64.floor(t / 2500.0)
+            let on = limit((t - k * 2500.0 - 2000.0) / 400.0, 0.0, 1.0)
+            r.t.push(t); r.x.push(0.1 + 0.25 * (k + on)); r.y.push(0.2 + 0.2 * (k + on))
+            t = t + step
+        }
+        assert(suggest(r, 10000.0, []).len() == 4)
+    }
+}

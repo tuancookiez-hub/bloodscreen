@@ -1,0 +1,134 @@
+Background	背景
+Export	エクスポート
+Zoom	ズーム
+Cut	トリム
+Speed	再生速度
+Note	注釈
+Delete	削除
+Pictures	画像
+Own picture	カスタム画像を読み込む
+Colours that run	グラデーション
+One colour	色
+Blur the background	背景をぼかす
+Space around	余白
+Round corners	丸み
+Shadow	影
+Motion blur of the camera	モーションブラー
+Crop the recording	動画をクロップ
+Show the sound on the time line	トリムトラックにオーディオ波形を表示
+Show the pointer	カーソルを表示
+Default	デフォルト
+Size	サイズ
+Smooth its way	スムージング
+Motion blur	モーションブラー
+Bounce when clicking	クリックバウンス
+Keep it inside the picture	キャンバスにクリップ
+Layout	レイアウト
+In the picture	ピクチャーインピクチャ
+Below	縦並び
+Beside	デュアルフレーム
+Hidden	Webカメラなし
+Shape	ぼかしの形状
+Rectangle	長方形
+Oval	楕円
+Drawn	自由形状
+Smaller while zoomed in	ズーム時に縮小
+Mirror	Webカメラを反転
+Kind	フォーマット
+Film (MP4)	MP4 動画
+Pictures a second	GIF フレームレート
+Play again and again	GIF をループする
+Source	Source
+Original	Source
+How near	ズーム倍率
+Exactly	カスタムズーム
+Follow the pointer	自動
+Turn in space	3D回転
+Flat	なし
+Iso	Iso
+Left	左
+Right	右
+The camera goes where the pointer goes.	表示範囲が録画中のカーソル位置に追従します
+Size of the squares	モザイクブロックのサイズ
+Text	テキスト
+Picture	画像
+Arrow	矢印
+Choose a picture	画像を読み込む
+Choose another picture	画像を読み込む
+Direction	矢印の方向
+Colour	色
+Font	フォントスタイル
+Comes in	テキストアニメーション
+At once	なし
+Fade	フェード
+Rise	上昇
+Pop	ポップ
+Slide	左へスライド
+Typed	タイプライター
+Pulse	パルス
+Colour of the letters	文字色
+Behind them	背景
+Nothing	なし
+New recording	レコーダーに戻る
+Open	開く
+Save	保存
+Undo	元に戻す
+Redo	やり直す
+Stop the export	エクスポートをキャンセル
+Export GIF	GIF をエクスポート
+Export film	動画をエクスポート
+Show in folder	フォルダに表示
+Done	完了
+Free	自由
+Zooms by themselves where the pointer rested	カーソル位置からズームを提案
+Pause	一時停止
+Go on	録画を再開
+Throw this recording away	録画をキャンセル
+Restart recording	録画を再開
+Stop	録画を停止
+No webcam was found.	カメラが見つかりません
+Records what the computer plays	システム音声を無効にする
+The computer's sound is off	システム音声を有効にする
+Records the microphone	マイクを無効にする
+The microphone is off	マイクを有効にする
+Records the webcam	ウェブカメラを無効にする
+The webcam is off	ウェブカメラを有効にする
+The pointer is part of the picture	編集可能なカーソルを使う
+The pointer can be changed later	システムカーソルを使う
+Close Bloodscreen	アプリを閉じる
+Color Wheel	カラーホイール
+Hold to preview zoom effect	押している間ズーム効果をプレビュー
+Google Fonts Import URL	GoogleフォントのインポートURL
+Add Font	フォントを追加
+Please enter a valid Google Fonts URL	有効なGoogleフォントURLを入力してください
+Could not extract font family from URL	URLからフォントファミリーを抽出できませんでした
+Please enter a font name	フォント名を入力してください
+Failed to add font	フォントの追加に失敗しました
+Language	言語
+Keyboard Shortcuts	キーボードショートカット
+Press a key…	キーを押してください…
+Reset to defaults	デフォルトにリセット
+Auto captions	自動キャプション
+Minimum words per caption	キャプションあたりの最小語数
+Maximum words per caption	キャプションあたりの最大語数
+Generate	生成
+Cancel	キャンセル
+Transcribing speech…	音声を文字起こししています…
+No speech was detected.	音声が検出されませんでした。
+Could not generate captions.	キャプションを生成できませんでした。
+This film has no sound.	この動画には書き起こしに使える音声がありません。
+Export stopped.	エクスポートがキャンセルされました
+The export broke off.	エクスポートに失敗しました
+Open App	アプリを開く
+Add Zoom	ズームを追加
+Add Trim	トリムを追加
+Add Speed	速度を追加
+Add Annotation	注釈を追加
+Add Blur	ぼかしを追加
+Add Keyframe	キーフレームを追加
+Delete Selected	選択を削除
+Play / Pause	再生 / 一時停止
+Quit	終了
+Hide beside the clock	HUDを隠す
+Use vertical tray	縦型トレイを使用
+Save Diagnostics	診断情報を保存

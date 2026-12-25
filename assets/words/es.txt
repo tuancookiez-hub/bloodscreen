@@ -1,0 +1,134 @@
+Background	Fondo
+Export	Exportar
+Zoom	Zoom
+Cut	Recortar
+Speed	Velocidad
+Note	Anotación
+Delete	Eliminar
+Pictures	Imagen
+Own picture	Subir personalizado
+Colours that run	Degradado
+One colour	Color
+Blur the background	Desenfocar fondo
+Space around	Relleno
+Round corners	Redondez
+Shadow	Sombra
+Motion blur of the camera	Desenfoque de movimiento
+Crop the recording	Recortar video
+Show the sound on the time line	Mostrar forma de onda en pista de recorte
+Show the pointer	Mostrar cursor
+Default	Predeterminado
+Size	Tamaño
+Smooth its way	Suavizado
+Motion blur	Desenfoque de movimiento
+Bounce when clicking	Rebote al clic
+Keep it inside the picture	Recortar al lienzo
+Layout	Diseño
+In the picture	Imagen en imagen
+Below	Apilado vertical
+Beside	Marco dual
+Hidden	Sin cámara
+Shape	Forma del desenfoque
+Rectangle	Rectángulo
+Oval	Óvalo
+Drawn	Mano alzada
+Smaller while zoomed in	Reducir al ampliar
+Mirror	Reflejar cámara
+Kind	Formato
+Film (MP4)	Video MP4
+Pictures a second	Velocidad de cuadros del GIF
+Play again and again	Repetir GIF
+Source	Source
+Original	Source
+How near	Nivel de zoom
+Exactly	Zoom personalizado
+Follow the pointer	Auto
+Turn in space	Rotación 3D
+Flat	Ninguno
+Iso	Iso
+Left	Izquierda
+Right	Derecha
+The camera goes where the pointer goes.	La cámara sigue la posición del cursor grabado
+Size of the squares	Tamano del bloque mosaico
+Text	Texto
+Picture	Imagen
+Arrow	Flecha
+Choose a picture	Subir imagen
+Choose another picture	Subir imagen
+Direction	Dirección de la flecha
+Colour	Color
+Font	Estilo de fuente
+Comes in	Animación de texto
+At once	Ninguna
+Fade	Desvanecimiento
+Rise	Ascender
+Pop	Aparecer
+Slide	Deslizar izquierda
+Typed	Máquina de escribir
+Pulse	Pulso
+Colour of the letters	Color de texto
+Behind them	Fondo
+Nothing	Ninguno
+New recording	Volver a la grabadora
+Open	Abrir
+Save	Guardar
+Undo	Deshacer
+Redo	Rehacer
+Stop the export	Cancelar exportación
+Export GIF	Exportar GIF
+Export film	Exportar video
+Show in folder	Mostrar en carpeta
+Done	Listo
+Free	Libre
+Zooms by themselves where the pointer rested	Sugerir zooms desde el cursor
+Pause	Pausar
+Go on	Reanudar grabación
+Throw this recording away	Cancelar grabación
+Restart recording	Reiniciar grabación
+Stop	Detener grabación
+No webcam was found.	No se encontró cámara
+Records what the computer plays	Desactivar audio del sistema
+The computer's sound is off	Activar audio del sistema
+Records the microphone	Desactivar micrófono
+The microphone is off	Activar micrófono
+Records the webcam	Desactivar cámara web
+The webcam is off	Activar cámara web
+The pointer is part of the picture	Usar cursor editable
+The pointer can be changed later	Usar cursor del sistema
+Close Bloodscreen	Cerrar aplicación
+Color Wheel	Rueda de colores
+Hold to preview zoom effect	Mantener para previsualizar el efecto de zoom
+Google Fonts Import URL	URL de importación de Google Fonts
+Add Font	Agregar fuente
+Please enter a valid Google Fonts URL	Por favor ingresa una URL válida de Google Fonts
+Could not extract font family from URL	No se pudo extraer la familia de fuentes de la URL
+Please enter a font name	Por favor ingresa un nombre de fuente
+Failed to add font	Error al agregar la fuente
+Language	Idioma
+Keyboard Shortcuts	Atajos de teclado
+Press a key…	Presiona una tecla…
+Reset to defaults	Restablecer valores predeterminados
+Auto captions	Subtítulos automáticos
+Minimum words per caption	Número mínimo de palabras por subtítulo
+Maximum words per caption	Número máximo de palabras por subtítulo
+Generate	Generar
+Cancel	Cancelar
+Transcribing speech…	Transcribiendo el habla…
+No speech was detected.	No se detectó voz.
+Could not generate captions.	No se pudieron generar los subtítulos.
+This film has no sound.	Este video no tiene audio utilizable para transcribir.
+Export stopped.	Exportación cancelada
+The export broke off.	La exportación falló
+Open App	Abrir aplicación
+Add Zoom	Agregar zoom
+Add Trim	Agregar recorte
+Add Speed	Agregar velocidad
+Add Annotation	Agregar anotación
+Add Blur	Agregar desenfoque
+Add Keyframe	Agregar fotograma clave
+Delete Selected	Eliminar seleccionado
+Play / Pause	Reproducir / Pausar
+Quit	Salir
+Hide beside the clock	Ocultar HUD
+Use vertical tray	Usar bandeja vertical
+Save Diagnostics	Guardar diagnósticos

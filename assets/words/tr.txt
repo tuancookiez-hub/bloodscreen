@@ -1,0 +1,126 @@
+Background	Arka Plan
+Export	Dışa Aktar
+Zoom	Yakınlaştır
+Cut	Kırp
+Speed	Hız
+Note	Açıklama
+Delete	Sil
+Pictures	Görüntü
+Own picture	Özel Yükle
+Colours that run	Gradyan
+One colour	Renk
+Blur the background	Arka Planı Bulanıklaştır
+Space around	Dolgu
+Round corners	Yuvarlaklık
+Shadow	Gölge
+Motion blur of the camera	Hareket Bulanıklığı
+Crop the recording	Videoyu Kırp
+Show the sound on the time line	Kırpma Parçasında Ses Dalgasını Göster
+Show the pointer	İmleci Göster
+Default	Varsayılan
+Size	Boyut
+Smooth its way	Yumuşatma
+Motion blur	Hareket Bulanıklığı
+Bounce when clicking	Tıklama Sıçraması
+Keep it inside the picture	Tuvale Kırp
+Layout	Düzen
+In the picture	Resim İçinde Resim
+Below	Dikey Yığın
+Beside	Çift Kare
+Hidden	Web kamerası yok
+Shape	Bulanık Şekli
+Rectangle	Dikdörtgen
+Oval	Oval
+Drawn	Serbest
+Smaller while zoomed in	Yakınlaştırınca küçült
+Mirror	Web kamerasını aynala
+Kind	Biçim
+Film (MP4)	MP4 Video
+Pictures a second	GIF Kare Hızı
+Play again and again	GIF Döngüsü
+Source	Source
+Original	Source
+How near	Yakınlaştırma Seviyesi
+Exactly	Özel Yakınlaştırma
+Follow the pointer	Otomatik
+Turn in space	3D Döndürme
+Flat	Yok
+Iso	Iso
+Left	Sol
+Right	Sağ
+The camera goes where the pointer goes.	Kamera kaydedilen imleç konumunu takip eder
+Size of the squares	Mozaik Blok Boyutu
+Text	Metin
+Picture	Görüntü
+Arrow	Ok
+Choose a picture	Görüntü Yükle
+Choose another picture	Görüntü Yükle
+Direction	Ok Yönü
+Colour	Renk
+Font	Yazı Tipi Stili
+Colour of the letters	Metin Rengi
+Behind them	Arka Plan
+Nothing	Yok
+New recording	Kaydediciye Dön
+Open	Aç
+Save	Kaydet
+Undo	Geri Al
+Redo	Yinele
+Stop the export	Dışa Aktarımı İptal Et
+Export GIF	GIF Olarak Dışa Aktar
+Export film	Videoyu Dışa Aktar
+Show in folder	Klasörde Göster
+Done	Tamam
+Free	Serbest
+Zooms by themselves where the pointer rested	İmleçten Yakınlaştırma Öner
+Pause	Duraklat
+Go on	Kayda devam et
+Throw this recording away	Kaydı iptal et
+Restart recording	Kaydı yeniden başlat
+Stop	Kaydı Durdur
+No webcam was found.	Kamera bulunamadı
+Records what the computer plays	Sistem sesini devre dışı bırak
+The computer's sound is off	Sistem sesini etkinleştir
+Records the microphone	Mikrofonu devre dışı bırak
+The microphone is off	Mikrofonu etkinleştir
+Records the webcam	Kamerayı devre dışı bırak
+The webcam is off	Kamerayı etkinleştir
+The pointer is part of the picture	Düzenlenebilir imleci kullan
+The pointer can be changed later	Sistem imlecini kullan
+Close Bloodscreen	Uygulamayı kapat
+Color Wheel	Renk çarkı
+Hold to preview zoom effect	Yakınlaştırma efektini önizlemek için basılı tutun
+Google Fonts Import URL	Google Fonts İçe Aktarım URL'si
+Add Font	Yazı Tipi Ekle
+Please enter a valid Google Fonts URL	Lütfen geçerli bir Google Fonts URL'si girin
+Could not extract font family from URL	URL'den yazı tipi ailesi çıkarılamadı
+Please enter a font name	Lütfen bir yazı tipi adı girin
+Failed to add font	Yazı tipi eklenemedi
+Language	Dil
+Keyboard Shortcuts	Klavye Kısayolları
+Press a key…	Bir tuşa basın…
+Reset to defaults	Varsayılanlara sıfırla
+Auto captions	Otomatik altyazılar
+Minimum words per caption	Altyazı başına en az kelime
+Maximum words per caption	Altyazı başına en fazla kelime
+Generate	Oluştur
+Cancel	İptal
+Transcribing speech…	Konuşma yazıya dökülüyor…
+No speech was detected.	Konuşma algılanmadı.
+Could not generate captions.	Altyazılar oluşturulamadı.
+This film has no sound.	Bu videoda yazıya dökülebilecek kullanılabilir bir ses yok.
+Export stopped.	Dışa aktarım iptal edildi
+The export broke off.	Dışa aktarım başarısız oldu
+Open App	Uygulamayı Aç
+Add Zoom	Yakınlaştırma Ekle
+Add Trim	Kırpma Ekle
+Add Speed	Hız Ekle
+Add Annotation	Açıklama Ekle
+Add Blur	Bulanik Ekle
+Add Keyframe	Anahtar Kare Ekle
+Delete Selected	Seçileni Sil
+Play / Pause	Oynat / Duraklat
+Quit	Çıkış
+Hide beside the clock	Kontrol panelini gizle
+Use vertical tray	Dikey araç çubuğunu kullan
+Save Diagnostics	Teşhis Verilerini Kaydet

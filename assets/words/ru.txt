@@ -1,0 +1,134 @@
+Background	Фон
+Export	Экспорт
+Zoom	Масштабирование
+Cut	Обрезка
+Speed	Скорость воспроизведения
+Note	Аннотация
+Delete	Удалить
+Pictures	Изображение
+Own picture	Загрузить свой
+Colours that run	Градиент
+One colour	Цвет
+Blur the background	Размытие фона
+Space around	Отступ
+Round corners	Скругление
+Shadow	Тень
+Motion blur of the camera	Размытие движения
+Crop the recording	Обрезать видео
+Show the sound on the time line	Показывать форму волны на треке обрезки
+Show the pointer	Показывать курсор
+Default	По умолчанию
+Size	Размер
+Smooth its way	Сглаживание
+Motion blur	Размытие движения
+Bounce when clicking	Отскок при клике
+Keep it inside the picture	Обрезать по холсту
+Layout	Макет
+In the picture	Картинка в картинке
+Below	Вертикальный стек
+Beside	Двойной кадр
+Hidden	Без веб-камеры
+Shape	Форма размытия
+Rectangle	Прямоугольник
+Oval	Овал
+Drawn	От руки
+Smaller while zoomed in	Уменьшать при зуме
+Mirror	Зеркалить веб-камеру
+Kind	Формат
+Film (MP4)	MP4 видео
+Pictures a second	Частота кадров GIF
+Play again and again	Зациклить GIF
+Source	Source
+Original	Source
+How near	Уровень масштабирования
+Exactly	Пользовательский масштаб
+Follow the pointer	Авто
+Turn in space	3D вращение
+Flat	Нет
+Iso	Изометрия
+Left	Слева
+Right	Справа
+The camera goes where the pointer goes.	Камера следует за записанной позицией курсора
+Size of the squares	Размер блока мозаики
+Text	Текст
+Picture	Изображение
+Arrow	Стрелка
+Choose a picture	Загрузить изображение
+Choose another picture	Загрузить изображение
+Direction	Направление стрелки
+Colour	Цвет
+Font	Стиль шрифта
+Comes in	Анимация текста
+At once	Нет
+Fade	Затухание
+Rise	Подъем
+Pop	Всплытие
+Slide	Скольжение влево
+Typed	Пишущая машинка
+Pulse	Импульс
+Colour of the letters	Цвет текста
+Behind them	Фон
+Nothing	Нет
+New recording	Вернуться к записи
+Open	Открыть
+Save	Сохранить
+Undo	Отменить
+Redo	Повторить
+Stop the export	Отменить экспорт
+Export GIF	Экспорт GIF
+Export film	Экспорт видео
+Show in folder	Показать в папке
+Done	Готово
+Free	Свободно
+Zooms by themselves where the pointer rested	Предложить масштабирование на основе курсора
+Pause	Пауза
+Go on	Возобновить запись
+Throw this recording away	Отменить запись
+Restart recording	Перезапустить запись
+Stop	Остановить запись
+No webcam was found.	Камера не найдена
+Records what the computer plays	Отключить системное аудио
+The computer's sound is off	Включить системное аудио
+Records the microphone	Отключить микрофон
+The microphone is off	Включить микрофон
+Records the webcam	Отключить веб-камеру
+The webcam is off	Включить веб-камеру
+The pointer is part of the picture	Использовать редактируемый курсор
+The pointer can be changed later	Использовать системный курсор
+Close Bloodscreen	Закрыть приложение
+Color Wheel	Цветовой круг
+Hold to preview zoom effect	Удерживайте для предпросмотра эффекта зума
+Google Fonts Import URL	URL импорта Google Fonts
+Add Font	Добавить шрифт
+Please enter a valid Google Fonts URL	Пожалуйста, введите корректный URL Google Fonts
+Could not extract font family from URL	Не удалось извлечь семейство шрифтов из URL
+Please enter a font name	Пожалуйста, введите имя шрифта
+Failed to add font	Не удалось добавить шрифт
+Language	Язык
+Keyboard Shortcuts	Горячие клавиши
+Press a key…	Нажмите клавишу…
+Reset to defaults	Сбросить по умолчанию
+Auto captions	Автосубтитры
+Minimum words per caption	Минимум слов в субтитре
+Maximum words per caption	Максимум слов в субтитре
+Generate	Создать
+Cancel	Отмена
+Transcribing speech…	Распознавание речи…
+No speech was detected.	Речь не обнаружена.
+Could not generate captions.	Не удалось создать субтитры.
+This film has no sound.	В этом видео нет звука, пригодного для расшифровки.
+Export stopped.	Экспорт отменён
+The export broke off.	Экспорт не удался
+Open App	Открыть приложение
+Add Zoom	Добавить масштабирование
+Add Trim	Добавить обрезку
+Add Speed	Изменить скорость
+Add Annotation	Добавить аннотацию
+Add Blur	Добавить размытие
+Add Keyframe	Добавить ключевой кадр
+Delete Selected	Удалить выбранное
+Play / Pause	Воспроизведение / Пауза
+Quit	Выход
+Hide beside the clock	Скрыть HUD
+Use vertical tray	Использовать вертикальную панель
+Save Diagnostics	Сохранить диагностику

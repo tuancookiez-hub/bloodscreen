@@ -1,0 +1,326 @@
+/// Writes the finished film: MP4 with sound, or an animated GIF.
+namespace bloodscreen
+
+priv fn even(v: f64) -> i32 { std.num.max(std.f64.floor(v / 2.0).to_i32() * 2i32, 2i32) }
+/// Width, height and bits a second.
+priv fn film_size(l: Look, vw: f64, vh: f64) -> (i32, i32, u32) {
+    let r = aspect_of(l, vw, vh)
+    let (sw, sh) = (vw * l.crop_w, vh * l.crop_h)
+    let (w, h) = (2i32, 2i32)
+    if l.quality == "source" {
+        let long = std.f64.max(sw, sh)
+        if r >= 1.0 { let base = if r == 1.0 { std.f64.min(sw, sh) } else { long }; w = even(base); h = even(w.to_f64() / r + 0.5) } else { h = even(long); w = even(h.to_f64() * r + 0.5) }
+        let n = w.to_f64() * h.to_f64()
+        return (w, h, if n > 3686400.0 { 80000000u32 } else if n > 2073600.0 { 50000000u32 } else { 30000000u32 })
+    }
+    let short = if l.quality == "medium" { 720.0 } else { 1080.0 }
+    if r >= 1.0 { h = even(short); w = even(short * r) } else { w = even(short); h = even(short / r) }
+    let n = w.to_f64() * h.to_f64()
+    (w, h, if n <= 921600.0 { 10000000u32 } else if n <= 2073600.0 { 20000000u32 } else { 30000000u32 })
+}
+priv fn gif_size(l: Look, vw: f64, vh: f64) -> (i32, i32) {
+    let r = aspect_of(l, vw, vh)
+    let most = if l.gif_size == "medium" { 720.0 } else if l.gif_size == "large" { 1080.0 } else { 100000.0 }
+    let (sw, sh) = (vw * l.crop_w, vh * l.crop_h)
+    let h = std.f64.min(most, if r >= sw / sh { sw / r } else { sh })
+    (even(h * r), even(h))
+}
+
+/// The recording's sound, cut and sped up like the picture. Voices keep their pitch.
+priv fn film_sound(all: Vec<i16>, parts: Vec<Part>) -> Vec<i16> {
+    let out: Vec<i16> = []
+    let frames = all.len() / 2
+    let ends = 0.0
+    for p in parts {
+        ends = ends + (p.to - p.from) / p.speed
+        let want = std.f64.round(ends * 48.0).to_u64()
+        let have = out.len() / 2
+        let n = if want > have { want - have } else { 0 }
+        let first = std.f64.round(p.from * 48.0).to_u64()
+        if p.speed == 1.0 { for i in 0..n { let k = first + i; if k < frames { out.push(all[k * 2]); out.push(all[k * 2 + 1]) } else { out.push(0i16); out.push(0i16) } } }
+        else { quicker(all, frames, first, n, p.speed, mut out) }
+        // No click where two parts meet.
+        let m = std.num.min(n / 2, 96)
+        for i in 0..m {
+            let k = i.to_f64() / m.to_f64()
+            for side in [0u64, 1u64] {
+                let (a, b) = ((have + i) * 2 + side, (have + n - 1 - i) * 2 + side)
+                if have > 0 { out[a] = (out[a].to_f64() * k).to_i16() }
+                out[b] = (out[b].to_f64() * k).to_i16()
+            }
+        }
+    }
+    out
+}
+/// Lays short pieces of the sound over each other, each moved to where it fits the one before.
+priv fn quicker(all: Vec<i16>, frames: u64, first: u64, n: u64, speed: f64, mut out: Vec<i16>) {
+    let (hop, reach) = (720u64, 480i64)
+    let past = first.to_i64()
+    let done: u64 = 0
+    while done < n {
+        let aim = first.to_i64() + (done.to_f64() * speed).to_i64()
+        let best = aim
+        if done > 0 {
+            let most = -1.0f64
+            let d = -reach
+            while d <= reach {
+                let (same, power, i) = (0.0f64, 1.0f64, 0i64)
+                while i < 720 {
+                    let (a, b) = (tone(all, frames, past + i), tone(all, frames, aim + d + i))
+                    same = same + a * b
+                    power = power + b * b
+                    i = i + 12
+                }
+                let score = same / std.f64.sqrt(power)
+                if d == -reach || score > most { most = score; best = aim + d }
+                d = d + 12
+            }
+        }
+        for i in 0..std.num.min(hop, n - done) {
+            let k = i.to_f64() / hop.to_f64()
+            for side in [0u64, 1u64] {
+                let new = at_side(all, frames, best + i.to_i64(), side)
+                let old = if done > 0 { at_side(all, frames, past + i.to_i64(), side) } else { new }
+                out.push((old + (new - old) * k).to_i16())
+            }
+        }
+        past = best + hop.to_i64()
+        done = done + hop
+    }
+}
+priv fn at_side(all: Vec<i16>, frames: u64, i: i64, side: u64) -> f64 { if i < 0 || i >= frames.to_i64() { 0.0 } else { all[i.to_u64() * 2 + side].to_f64() } }
+priv fn tone(all: Vec<i16>, frames: u64, i: i64) -> f64 { at_side(all, frames, i, 0) + at_side(all, frames, i, 1) }
+
+/// Numbers on the board: 0 done and 1 whole in pictures, 2 is 1 when it shall stop, 3 is 1 when finished well and 2 when not.
+priv fn export_film(mut c: Card, mut s: Session, name: str, b: Board) -> Result<(), str> needs { Os, Com, std.Unsafe } {
+    let l = s.project.look.clone()
+    let parts = parts_of(l, s.length)
+    let long = played_length(parts)
+    if long < 1.0 { return .Err("Everything is cut out, so there is nothing to export.") }
+    if l.format == "gif" { return export_gif(mut c, mut s, name, b, parts, long) }
+    let (w, h, bits) = film_size(l, s.film.w.to_f64(), s.film.h.to_f64())
+    let raw = sound_of(c.m, s.project.video)
+    let sound = film_sound(raw, parts)
+    // An hour of sound is large, and only the finished one is still needed.
+    raw = []
+    let to = c.sheet(w, h)
+    let part = "${stem_of(name)}.part.mp4"
+    let tape = tape_open(mut c, part, w, h, 60u32, bits, sound.len() > 0, false)
+    let total = std.num.max(std.f64.round(long * 60.0 / 1000.0).to_u64(), 1)
+    b.set(1, total.to_i64())
+    let (n, heard, stopped, last) = (0u64, 0u64, false, -1.0f64)
+    while n < total && tape.trouble == 0i32 && !c.lost {
+        let t = to_recording(parts, n.to_f64() * 1000.0 / 60.0)
+        // Over a cut the picture jumps, and nothing glides across it.
+        if last >= 0.0 && (t < last || t > last + 1000.0 / 60.0 * 16.0 + 80.0) { s.scene.jump() }
+        last = t
+        s.draw(mut c, to, t)
+        if !tape.picture(c, to.texture, (n * 10000000 / 60).to_i64(), 166667i64, 20000) { break }
+        n = n + 1
+        let upto = std.num.min(n * RATE / 60, sound.len() / 2)
+        if upto > heard { let _ = tape.noise(c.m, sound.view_of()[heard * 2..upto * 2], heard); heard = upto }
+        b.set(0, n.to_i64())
+        if b.get(2) == 1 { stopped = true; break }
+    }
+    let good = tape.finish()
+    drop_sheet(mut to)
+    if stopped || !good || n < total {
+        delete_file(c.m, part)
+        return .Err(if stopped { "stopped" } else { "The film could not be written (step ${tape.step}, code ${tape.trouble}, graphics ${c.trouble})." })
+    }
+    if swap_file(c.m, part, name) { .Ok(()) } else { delete_file(c.m, part); .Err("The file could not be put in its place: $name") }
+}
+priv fn swap_file(m: u64, from: str, to: str) -> bool needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, from); let _ = put_text(m + TEXT2, TEXT_ROOM, to); Os.file_move(m + TEXT, m + TEXT2, 3u32) != 0i32 }
+
+/// 255 colours that suit these points, and the nearest one for each of 32768 colours. Number 255 stays free for "as before".
+struct Palette { colours: Vec<u32>, near: Vec<u16> }
+priv const NOT_YET: u16 = 999u16
+priv fn palette_of(counts: Vec<u32>) -> Palette {
+    // Boxes of colours are halved, the one with the most to gain first.
+    let list: Vec<u32> = []
+    for i in 0..32768u64 { if counts[i] > 0u32 { list.push(i.to_u32()) } }
+    let boxes: Vec<Vec<u32>> = [list]
+    while boxes.len() < 255 {
+        let (best, most, axis) = (0u64, 0.0f64, 0u32)
+        for i in 0..boxes.len() {
+            if boxes[i].len() < 2 { continue }
+            let weight = 0.0f64
+            for v in boxes[i] { weight = weight + counts[v.to_u64()].to_f64() }
+            for shift in [0u32, 5u32, 10u32] {
+                let (lo, hi) = (31u32, 0u32)
+                for v in boxes[i] { let x = (v >> shift) & 31u32; lo = std.num.min(lo, x); hi = std.num.max(hi, x) }
+                let gain = (hi - lo).to_f64() * (if shift == 5u32 { 1.3 } else { 1.0 }) * std.f64.sqrt(std.f64.sqrt(weight))
+                if hi > lo && gain > most { most = gain; best = i; axis = shift }
+            }
+        }
+        if most <= 0.0 { break }
+        let whole = 0.0f64
+        let sums = Vec.filled<f64>(32, 0.0)
+        for v in boxes[best] { let n = counts[v.to_u64()].to_f64(); let x = ((v >> axis) & 31u32).to_u64(); sums[x] = sums[x] + n; whole = whole + n }
+        let (lo, hi) = (31u64, 0u64)
+        for x in 0..32u64 { if sums[x] > 0.0 { lo = std.num.min(lo, x); hi = std.num.max(hi, x) } }
+        let (run, cut) = (0.0f64, lo)
+        for x in lo..hi { run = run + sums[x]; cut = x; if run >= whole / 2.0 { break } }
+        let (a, b): (Vec<u32>, Vec<u32>) = ([], [])
+        for v in boxes[best] { if ((v >> axis) & 31u32).to_u64() <= cut { a.push(v) } else { b.push(v) } }
+        boxes[best] = a
+        boxes.push(b)
+    }
+    let colours: Vec<u32> = []
+    for x in boxes {
+        let (r, g, b, n) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+        for v in x { let k = counts[v.to_u64()].to_f64(); n = n + k; r = r + ((v >> 10u32) & 31u32).to_f64() * k; g = g + ((v >> 5u32) & 31u32).to_f64() * k; b = b + (v & 31u32).to_f64() * k }
+        if n > 0.0 { let f = 255.0 / 31.0 / n; colours.push(((r * f + 0.5).to_u32() << 16u32) | ((g * f + 0.5).to_u32() << 8u32) | (b * f + 0.5).to_u32()) }
+    }
+    if colours.len() == 0 { colours.push(0u32) }
+    Palette { colours, near: Vec.filled<u16>(32768, NOT_YET) }
+}
+fn Palette.nearest(mut p: Palette, key: u64) -> u8 {
+    if p.near[key] != NOT_YET { return p.near[key].to_u8() }
+    let (r, g, b) = ((key.to_i64() >> 10) * 255 / 31, ((key.to_i64() >> 5) & 31) * 255 / 31, (key.to_i64() & 31) * 255 / 31)
+    let (best, least) = (0u64, 1000000000i64)
+    for i in 0..p.colours.len() {
+        let c = p.colours[i].to_i64()
+        let (x, y, z) = ((c >> 16) - r, ((c >> 8) & 255) - g, (c & 255) - b)
+        let d = x * x * 3 + y * y * 4 + z * z * 2
+        if d < least { least = d; best = i }
+    }
+    p.near[key] = best.to_u16()
+    best.to_u8()
+}
+priv const WEAVE: [i64; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+priv fn push_short(mut o: Vec<u8>, v: u64) { o.push((v & 255).to_u8()); o.push(((v >> 8) & 255).to_u8()) }
+/// The packing GIF uses: runs that were seen before get a number.
+priv fn pack(mut o: Vec<u8>, data: Vec<u8>) {
+    o.push(8u8)
+    let (keys, codes) = (Vec.filled<u32>(16384, 0u32), Vec.filled<u16>(16384, 0u16))
+    let block: Vec<u8> = []
+    let (hold, held, size, next) = (256u64, 9u64, 9u64, 258u64)
+    let now = data[0].to_u64()
+    for i in 1..data.len() + 1 {
+        let end = i == data.len()
+        let slot: u64 = 0
+        let found = false
+        let key: u32 = 0
+        if !end {
+            key = ((now << 8) | data[i].to_u64()).to_u32() + 1u32
+            slot = (key.to_u64() * 40503 >> 4) & 16383
+            while keys[slot] != 0u32 { if keys[slot] == key { found = true; break }; slot = (slot + 1) & 16383 }
+        }
+        if found { now = codes[slot].to_u64(); continue }
+        hold = hold | (now << held)
+        held = held + size
+        if !end {
+            if next < 4096 {
+                keys[slot] = key
+                codes[slot] = next.to_u16()
+                if next == (1u64 << size) { size = size + 1 }
+                next = next + 1
+            } else {
+                hold = hold | (256u64 << held)
+                held = held + size
+                for k in 0..16384u64 { keys[k] = 0u32 }
+                size = 9
+                next = 258
+            }
+            now = data[i].to_u64()
+        } else { hold = hold | (257u64 << held); held = held + size; held = (held + 7) / 8 * 8 }
+        while held >= 8 {
+            block.push((hold & 255).to_u8())
+            hold = hold >> 8
+            held = held - 8
+            if block.len() == 255 { o.push(255u8); o.append_copy(block); block.clear() }
+        }
+    }
+    if block.len() > 0 { o.push(block.len().to_u8()); o.append_copy(block) }
+    o.push(0u8)
+}
+
+struct Gif { w: u64, h: u64, bytes: Vec<u8>, palette: Palette, shown: Vec<u8> }
+priv fn gif_begin(w: u64, h: u64, p: Palette, again: bool) -> Gif {
+    let o: Vec<u8> = [71u8, 73u8, 70u8, 56u8, 57u8, 97u8]
+    push_short(mut o, w)
+    push_short(mut o, h)
+    o.push(0xF7u8); o.push(0u8); o.push(0u8)
+    for i in 0..256u64 { let c = if i < p.colours.len() { p.colours[i] } else { 0u32 }; o.push((c >> 16u32).to_u8()); o.push(((c >> 8u32) & 255u32).to_u8()); o.push((c & 255u32).to_u8()) }
+    if again {
+        for b in [0x21u8, 0xFFu8, 11u8] { o.push(b) }
+        for b in std.bytes.of_str("NETSCAPE2.0").view_of() { o.push(b) }
+        for b in [3u8, 1u8, 0u8, 0u8, 0u8] { o.push(b) }
+    }
+    Gif { w, h, bytes: o, palette: p.clone(), shown: Vec.filled<u8>(w * h, 255u8) }
+}
+/// Adds what changed since the picture before. `wait` is in hundredths of a second. False when nothing did.
+fn Gif.add(mut g: Gif, data: Vec<u32>, wait: u64) -> bool {
+    let (x0, y0, x1, y1) = (g.w, g.h, 0u64, 0u64)
+    let now = Vec.filled<u8>(g.w * g.h, 0u8)
+    for y in 0..g.h {
+        let row = y * g.w
+        for x in 0..g.w {
+            let c = data[row + x]
+            // A fine weave hides the steps between few colours, and stands still from picture to picture.
+            let d = (WEAVE[(y & 3) * 4 + (x & 3)] - 8) / 2
+            let (r, gr, b) = (((c >> 16u32) & 255u32).to_i64() + d, ((c >> 8u32) & 255u32).to_i64() + d, (c & 255u32).to_i64() + d)
+            let key = (std.num.clamp(r, 0, 255) >> 3 << 10) | (std.num.clamp(gr, 0, 255) >> 3 << 5) | (std.num.clamp(b, 0, 255) >> 3)
+            let i = g.palette.nearest(key.to_u64())
+            now[row + x] = i
+            if i != g.shown[row + x] { if x < x0 { x0 = x }; if x > x1 { x1 = x }; if y < y0 { y0 = y }; if y > y1 { y1 = y } }
+        }
+    }
+    if x0 == g.w { return false }
+    let (w, h) = (x1 - x0 + 1, y1 - y0 + 1)
+    let part: Vec<u8> = []
+    for y in y0..y1 + 1 { for x in x0..x1 + 1 { let k = y * g.w + x; part.push(if now[k] == g.shown[k] { 255u8 } else { now[k] }) } }
+    for b in [0x21u8, 0xF9u8, 4u8, 5u8] { g.bytes.push(b) }
+    push_short(mut g.bytes, wait)
+    g.bytes.push(255u8); g.bytes.push(0u8); g.bytes.push(0x2Cu8)
+    push_short(mut g.bytes, x0); push_short(mut g.bytes, y0); push_short(mut g.bytes, w); push_short(mut g.bytes, h)
+    g.bytes.push(0u8)
+    pack(mut g.bytes, part)
+    g.shown = now
+    true
+}
+
+priv fn export_gif(mut c: Card, mut s: Session, name: str, b: Board, parts: Vec<Part>, long: f64) -> Result<(), str> needs { Os, Com, std.Unsafe } {
+    let l = s.project.look.clone()
+    let (w, h) = gif_size(l, s.film.w.to_f64(), s.film.h.to_f64())
+    let to = c.sheet(w, h)
+    let total = std.num.max(std.f64.round(long * l.gif_rate / 1000.0).to_u64(), 1)
+    b.set(1, total.to_i64())
+    // Colours are chosen from a few pictures out of the whole film.
+    let counts = Vec.filled<u32>(32768, 0u32)
+    for i in 0..12u64 {
+        s.scene.jump()
+        s.draw(mut c, to, to_recording(parts, long * (i.to_f64() + 0.5) / 12.0))
+        let d = c.read(to)
+        let k: u64 = 0
+        while k < d.len() { let v = d[k]; let key = (((v >> 19u32) & 31u32) << 10u32 | ((v >> 11u32) & 31u32) << 5u32 | ((v >> 3u32) & 31u32)).to_u64(); counts[key] = counts[key] + 1u32; k = k + 7 }
+        if b.get(2) == 1 { return .Err("stopped") }
+    }
+    s.scene.jump()
+    let g = gif_begin(w.to_u64(), h.to_u64(), palette_of(counts), l.gif_loop)
+    // Pictures that are the same are shown longer instead: the place of the last waiting time is kept.
+    let (place, since, last) = (0u64, 0u64, -1.0f64)
+    for n in 0..total {
+        let t = to_recording(parts, n.to_f64() * 1000.0 / l.gif_rate)
+        // The camera needs small steps to move as it does in a film.
+        if last >= 0.0 && t > last && t - last < 400.0 { let k = last + 16.0; while k < t { s.scene.glide(l, w.to_f64(), h.to_f64(), k); k = k + 16.0 } } else { s.scene.jump() }
+        last = t
+        s.draw(mut c, to, t)
+        let d = c.read(to)
+        let now = std.f64.round(n.to_f64() * 100.0 / l.gif_rate).to_u64()
+        let before = g.bytes.len()
+        if g.add(d, 0) { if place > 0 { gif_wait(mut g, place, now - since) }; place = before + 4; since = now }
+        b.set(0, (n + 1).to_i64())
+        if b.get(2) == 1 { return .Err("stopped") }
+        if c.lost { return .Err("The graphics card stopped (code ${c.trouble}).") }
+    }
+    if place > 0 { gif_wait(mut g, place, std.f64.round(total.to_f64() * 100.0 / l.gif_rate).to_u64() - since) }
+    g.bytes.push(0x3Bu8)
+    drop_sheet(mut to)
+    if write_file(c.m, name, g.bytes.view_of()) { .Ok(()) } else { .Err("The file could not be written: $name") }
+}
+priv fn gif_wait(mut g: Gif, place: u64, wait: u64) { let n = std.num.clamp(wait, 2, 65535); g.bytes[place] = (n & 255).to_u8(); g.bytes[place + 1] = (n >> 8).to_u8() }
+/// Moves the camera without drawing.
+fn Scene.glide(mut s: Scene, l: Look, w: f64, h: f64, t: f64) { let _ = s.camera.step(l, w, h, t, s.trail.at(t)) }

@@ -1,0 +1,441 @@
+/// Turns speech into text on this computer: OpenAI's Whisper (tiny), worked out in Blood. Only arithmetic; nothing is sent anywhere.
+/// The weights are in assets/speech/whisper-tiny.bin, made by tools/make_speech.py.
+namespace bloodscreen
+
+priv const WIDE: u64 = 384
+priv const HEADS: u64 = 6
+priv const HEAD_W: u64 = 64
+priv const HEARD: u64 = 1500
+priv const WORDS: u64 = 51865
+priv const MEMORY: u64 = 448
+priv const FRAMES: u64 = 3000
+priv const WINDOW: u64 = 480000
+priv const END_TOKEN: u64 = 50257
+priv const START_TOKEN: u64 = 50258
+priv const NO_SPEECH: u64 = 50362
+priv const TIMES: u64 = 50364
+
+/// `w` has a row for each number that goes in and a column for each that comes out.
+struct Mat { w: Vec<f32>, b: Vec<f32>, into: u64, out: u64 }
+struct Even { w: Vec<f32>, b: Vec<f32> }
+struct Attend { q: Mat, k: Mat, v: Mat, o: Mat }
+struct Block { even1: Even, own: Attend, even2: Option<Even>, other: Option<Attend>, even3: Even, f1: Mat, f2: Mat }
+struct Speech { mel: Vec<f32>, c1: Mat, c2: Mat, places: Vec<f32>, ears: Vec<Block>, ears_even: Even, names: Vec<f32>, order: Vec<f32>, mouth: Vec<Block>, mouth_even: Even, never: Vec<u64>, words: Vec<Vec<u8>> }
+/// What was looked at before: for each head the keys lying on their side, and the values.
+struct Past { kt: Vec<f32>, v: Vec<f32>, room: u64, used: u64 = 0 }
+struct Phrase { from: f64, to: f64, text: str }
+
+struct Tin { b: Vec<u8>, i: u64 }
+fn Tin.floats(mut t: Tin, n: u64) -> Vec<f32> {
+    let o = Vec.filled<f32>(n, 0.0f32)
+    for i in 0..n { let k = t.i + i * 4; o[i] = std.f32.from_bits(t.b[k].to_u32() | (t.b[k + 1].to_u32() << 8u32) | (t.b[k + 2].to_u32() << 16u32) | (t.b[k + 3].to_u32() << 24u32)) }
+    t.i = t.i + n * 4
+    o
+}
+fn Tin.small(mut t: Tin, n: u64) -> Vec<f32> {
+    let h = t.floats(2)
+    let (s, z) = (h[0], h[1])
+    let o = Vec.filled<f32>(n, 0.0f32)
+    for i in 0..n { o[i] = (t.b[t.i + i].to_f32() - z) * s }
+    t.i = t.i + n
+    o
+}
+fn Tin.mat(mut t: Tin, into: u64, out: u64, more: bool) -> Mat { let w = t.small(into * out); let b = t.floats(if more { out } else { 0 }); Mat { w, b, into, out } }
+fn Tin.even(mut t: Tin) -> Even { let w = t.floats(WIDE); let b = t.floats(WIDE); Even { w, b } }
+fn Tin.attend(mut t: Tin) -> Attend { let q = t.mat(WIDE, WIDE, true); let k = t.mat(WIDE, WIDE, false); let v = t.mat(WIDE, WIDE, true); let o = t.mat(WIDE, WIDE, true); Attend { q, k, v, o } }
+fn Tin.block(mut t: Tin, mouth: bool) -> Block {
+    let even1 = t.even()
+    let own = t.attend()
+    let (even2, other): (Option<Even>, Option<Attend>) = (.None, .None)
+    if mouth { even2 = .Some(t.even()); other = .Some(t.attend()) }
+    let even3 = t.even()
+    let f1 = t.mat(WIDE, WIDE * 4, true)
+    let f2 = t.mat(WIDE * 4, WIDE, true)
+    Block { even1, own, even2, other, even3, f1, f2 }
+}
+/// A filter over time as a table: three times the channels go in, the first of them for the earliest moment.
+fn Tin.filter(mut t: Tin, channels: u64) -> Mat {
+    let raw = t.small(WIDE * channels * 3)
+    let b = t.floats(WIDE)
+    let w = Vec.filled<f32>(WIDE * channels * 3, 0.0f32)
+    for o in 0..WIDE { for c in 0..channels { for k in 0..3u64 { w[(k * channels + c) * WIDE + o] = raw[(o * channels + c) * 3 + k] } } }
+    Mat { w, b, into: channels * 3, out: WIDE }
+}
+priv fn speech_open(m: u64, name: str) -> Option<Speech> needs { Os, std.Unsafe } {
+    let .Some(b) = read_file(m, name) else { return .None }
+    if b.len() < 40000000 || b[2] != 83u8 || b[7] != 72u8 { return .None }
+    let t = Tin { b, i: 8 }
+    let mel = t.floats(80 * 201)
+    let c1 = t.filter(80)
+    let c2 = t.filter(WIDE)
+    let places = t.floats(HEARD * WIDE)
+    let (ears, mouth): (Vec<Block>, Vec<Block>) = ([], [])
+    for _ in 0..4u64 { ears.push(t.block(false)) }
+    let ears_even = t.even()
+    let raw = t.small(WORDS * WIDE)
+    // On its side, so that the likeness to all words can be worked out in one go.
+    let names = Vec.filled<f32>(WORDS * WIDE, 0.0f32)
+    for i in 0..WORDS { for j in 0..WIDE { names[j * WORDS + i] = raw[i * WIDE + j] } }
+    let order = t.floats(MEMORY * WIDE)
+    for _ in 0..4u64 { mouth.push(t.block(true)) }
+    let mouth_even = t.even()
+    let never: Vec<u64> = []
+    let n = long_at(t.b, t.i)
+    for i in 0..n { never.push(long_at(t.b, t.i + 4 + i * 4)) }
+    t.i = t.i + 4 + n * 4
+    let words: Vec<Vec<u8>> = []
+    for _ in 0..END_TOKEN { let k = t.b[t.i].to_u64(); words.push(t.b.slice(t.i + 1, t.i + 1 + k)); t.i = t.i + 1 + k }
+    .Some(Speech { mel, c1, c2, places, ears, ears_even, names, order, mouth, mouth_even, never, words })
+}
+
+/// o = o + a x + b y + c z + d w, the step all of this is made of.
+priv fn add_four(mut o: [f32], x: [f32], y: [f32], z: [f32], w: [f32], a: f32, b: f32, c: f32, d: f32) {
+    let n = o.len()
+    if x.len() != n || y.len() != n || z.len() != n || w.len() != n { return }
+    for i in 0..n { o[i] = o[i] + a * x[i] + b * y[i] + c * z[i] + d * w[i] }
+}
+priv fn add_one(mut o: [f32], x: [f32], a: f32) { let n = o.len(); if x.len() != n { return }; for i in 0..n { o[i] = o[i] + a * x[i] } }
+/// o = o + r times the table t, whose rows are `step` apart and as long as o.
+priv fn row_times(mut o: [f32], r: [f32], t: [f32], step: u64) {
+    let (n, k, i) = (o.len(), r.len(), 0u64)
+    while i + 4 <= k {
+        let p = i * step
+        add_four(mut o, t[p..p + n], t[p + step..p + step + n], t[p + step * 2..p + step * 2 + n], t[p + step * 3..p + step * 3 + n], r[i], r[i + 1], r[i + 2], r[i + 3])
+        i = i + 4
+    }
+    while i < k { let p = i * step; add_one(mut o, t[p..p + n], r[i]); i = i + 1 }
+}
+fn Mat.run(a: Mat, x: Vec<f32>) -> Vec<f32> needs { std.tasks.Tasks } {
+    let n = x.len() / a.into
+    let o = Vec.filled<f32>(n * a.out, 0.0f32)
+    let (from, table, more) = (x.view_of(), a.w.view_of(), a.b.view_of())
+    let (into, out) = (a.into, a.out)
+    let some = if n < 8 { n } else { 8 }
+    std.tasks.par_for_chunks_mut(mut o.slice_mut(0, n * out), some * out, { c: u64, mut part: [f32] =>
+        for i in 0..part.len() / out {
+            let r = c * some + i
+            if more.len() == out { for j in 0..out { part[i * out + j] = more[j] } }
+            row_times(mut part[i * out..i * out + out], from[r * into..r * into + into], table, out)
+        }
+    })
+    o
+}
+fn Even.run(e: Even, x: Vec<f32>) -> Vec<f32> {
+    let o = Vec.filled<f32>(x.len(), 0.0f32)
+    for r in 0..x.len() / WIDE {
+        let (p, s, q) = (r * WIDE, 0.0f32, 0.0f32)
+        for i in 0..WIDE { s = s + x[p + i] }
+        let mid = s / 384.0f32
+        for i in 0..WIDE { let d = x[p + i] - mid; q = q + d * d }
+        let k = 1.0f32 / std.f32.sqrt(q / 384.0f32 + 0.00001f32)
+        for i in 0..WIDE { o[p + i] = (x[p + i] - mid) * k * e.w[i] + e.b[i] }
+    }
+    o
+}
+priv fn bend_all(mut x: Vec<f32>) needs { std.tasks.Tasks } {
+    let n = x.len()
+    std.tasks.par_for_chunks_mut(mut x.slice_mut(0, n), 12288, { _c: u64, mut part: [f32] => for i in 0..part.len() { let v = part[i]; part[i] = 0.5f32 * v * (1.0f32 + std.f32.erf(v * 0.70710678f32)) } })
+}
+priv fn add_to(mut x: Vec<f32>, y: Vec<f32>) { for i in 0..x.len() { x[i] = x[i] + y[i] } }
+
+priv fn past_new(room: u64) -> Past { Past { kt: Vec.filled<f32>(WIDE * room, 0.0f32), v: Vec.filled<f32>(WIDE * room, 0.0f32), room } }
+fn Past.keep(mut p: Past, k: Vec<f32>, v: Vec<f32>) {
+    for r in 0..k.len() / WIDE {
+        let at = p.used
+        for h in 0..HEADS { for i in 0..HEAD_W { p.kt[(h * HEAD_W + i) * p.room + at] = k[r * WIDE + h * HEAD_W + i]; p.v[(h * p.room + at) * HEAD_W + i] = v[r * WIDE + h * HEAD_W + i] } }
+        p.used = p.used + 1
+    }
+}
+/// Each row of q gathers from the past what it asks for.
+fn Past.gather(p: Past, q: Vec<f32>) -> Vec<f32> needs { std.tasks.Tasks } {
+    let o = Vec.filled<f32>(q.len(), 0.0f32)
+    let (ask, kt, v, room, used) = (q.view_of(), p.kt.view_of(), p.v.view_of(), p.room, p.used)
+    let n = q.len()
+    std.tasks.par_for_chunks_mut(mut o.slice_mut(0, n), WIDE * 8, { c: u64, mut part: [f32] =>
+        let score = Vec.filled<f32>(used, 0.0f32)
+        for i in 0..part.len() / WIDE {
+            for h in 0..HEADS {
+                let a = (c * 8 + i) * WIDE + h * HEAD_W
+                for j in 0..used { score[j] = 0.0f32 }
+                row_times(mut score.slice_mut(0, used), ask[a..a + HEAD_W], kt[h * HEAD_W * room..(h + 1) * HEAD_W * room], room)
+                let top = -1000000000.0f32
+                for j in 0..used { score[j] = score[j] * 0.125f32; if score[j] > top { top = score[j] } }
+                let sum = 0.0f32
+                for j in 0..used { let e = std.f32.exp(score[j] - top); score[j] = e; sum = sum + e }
+                for j in 0..used { score[j] = score[j] / sum }
+                let to = i * WIDE + h * HEAD_W
+                row_times(mut part[to..to + HEAD_W], score.view_of(), v[h * room * HEAD_W..(h + 1) * room * HEAD_W], HEAD_W)
+            }
+        }
+    })
+    o
+}
+
+/// How loud each of 80 tones is, a hundred times a second. `x` is 30 seconds of sound, 16000 numbers each.
+fn Speech.tones(s: Speech, x: Vec<f32>) -> Vec<f32> needs { std.tasks.Tasks } {
+    let rows = Vec.filled<f32>(FRAMES * 400, 0.0f32)
+    let window = Vec.filled<f32>(400, 0.0f32)
+    let (co, si) = (Vec.filled<f32>(400 * 201, 0.0f32), Vec.filled<f32>(400 * 201, 0.0f32))
+    let turn = Vec.filled<f64>(400, 0.0)
+    for i in 0..400u64 { turn[i] = i.to_f64() * 2.0 * std.f64.PI / 400.0; window[i] = (0.5 - 0.5 * std.f64.cos(turn[i])).to_f32() }
+    for i in 0..400u64 { for k in 0..201u64 { let a = turn[i * k % 400]; co[i * 201 + k] = std.f64.cos(a).to_f32(); si[i * 201 + k] = std.f64.sin(a).to_f32() } }
+    let n = x.len().to_i64()
+    for f in 0..FRAMES { for i in 0..400u64 {
+        // At both ends the sound is mirrored.
+        let p = (f * 160 + i).to_i64() - 200
+        if p < 0 { p = -p }
+        if p >= n { p = 2 * n - 2 - p }
+        rows[f * 400 + i] = x[p.to_u64()] * window[i]
+    } }
+    let re = Mat { w: co, b: [], into: 400, out: 201 }.run(rows)
+    let im = Mat { w: si, b: [], into: 400, out: 201 }.run(rows)
+    let top = -100.0f32
+    let o = Vec.filled<f32>(FRAMES * 80, 0.0f32)
+    for f in 0..FRAMES { for t in 0..80u64 {
+        let sum = 0.0f32
+        for k in 0..201u64 { let w = s.mel[t * 201 + k]; if w > 0.0f32 { let (a, b) = (re[f * 201 + k], im[f * 201 + k]); sum = sum + w * (a * a + b * b) } }
+        let l = std.f32.log10(std.f32.max(sum, 0.0000000001f32))
+        if l > top { top = l }
+        o[f * 80 + t] = l
+    } }
+    for i in 0..o.len() { o[i] = (std.f32.max(o[i], top - 8.0f32) + 4.0f32) / 4.0f32 }
+    o
+}
+/// Slides a filter three moments wide over rows, `step` at a time.
+priv fn slide(f: Mat, x: Vec<f32>, step: u64) -> Vec<f32> needs { std.tasks.Tasks } {
+    let c = f.into / 3
+    let n = x.len() / c
+    let m = (n + step - 1) / step
+    let rows = Vec.filled<f32>(m * f.into, 0.0f32)
+    for r in 0..m { for k in 0..3u64 { let p = r * step + k; if p >= 1 && p <= n { for i in 0..c { rows[r * f.into + k * c + i] = x[(p - 1) * c + i] } } } }
+    f.run(rows)
+}
+/// What the ears make of 30 seconds: 1500 rows.
+fn Speech.hear(s: Speech, tones: Vec<f32>) -> Vec<f32> needs { std.tasks.Tasks } {
+    let a = slide(s.c1, tones, 1)
+    bend_all(mut a)
+    let x = slide(s.c2, a, 2)
+    bend_all(mut x)
+    add_to(mut x, s.places)
+    for l in s.ears {
+        let e = l.even1.run(x)
+        let p = past_new(HEARD)
+        p.keep(l.own.k.run(e), l.own.v.run(e))
+        add_to(mut x, l.own.o.run(p.gather(l.own.q.run(e))))
+        let g = l.f1.run(l.even3.run(x))
+        bend_all(mut g)
+        add_to(mut x, l.f2.run(g))
+    }
+    s.ears_even.run(x)
+}
+struct Talk { own: Vec<Past>, other: Vec<Past>, said: u64 = 0 }
+fn Speech.talk(s: Speech, heard: Vec<f32>) -> Talk needs { std.tasks.Tasks } {
+    let t = Talk { own: [], other: [] }
+    for l in s.mouth {
+        t.own.push(past_new(MEMORY))
+        let p = past_new(HEARD)
+        if l.other is .Some(a) { p.keep(a.k.run(heard), a.v.run(heard)) }
+        t.other.push(p)
+    }
+    t
+}
+/// Says one more token and gives how likely each one is to come next.
+fn Speech.next(s: Speech, mut t: Talk, token: u64) -> Vec<f32> needs { std.tasks.Tasks } {
+    let x = Vec.filled<f32>(WIDE, 0.0f32)
+    for i in 0..WIDE { x[i] = s.names[i * WORDS + token] + s.order[t.said * WIDE + i] }
+    for i in 0..4u64 {
+        let l = s.mouth[i]
+        let e = l.even1.run(x)
+        t.own[i].keep(l.own.k.run(e), l.own.v.run(e))
+        add_to(mut x, l.own.o.run(t.own[i].gather(l.own.q.run(e))))
+        if l.even2 is .Some(n) && l.other is .Some(a) { let e2 = n.run(x); add_to(mut x, a.o.run(t.other[i].gather(a.q.run(e2)))) }
+        let g = l.f1.run(l.even3.run(x))
+        bend_all(mut g)
+        add_to(mut x, l.f2.run(g))
+    }
+    t.said = t.said + 1
+    let y = s.mouth_even.run(x)
+    let o = Vec.filled<f32>(WORDS, 0.0f32)
+    let (row, table) = (y.view_of(), s.names.view_of())
+    std.tasks.par_for_chunks_mut(mut o.slice_mut(0, WORDS), 8192, { c: u64, mut part: [f32] =>
+        let (n, i) = (part.len(), 0u64)
+        while i < WIDE {
+            let p = i * WORDS + c * 8192
+            add_four(mut part, table[p..p + n], table[p + WORDS..p + WORDS + n], table[p + WORDS * 2..p + WORDS * 2 + n], table[p + WORDS * 3..p + WORDS * 3 + n], row[i], row[i + 1], row[i + 2], row[i + 3])
+            i = i + 4
+        }
+    })
+    o
+}
+
+/// Which language is spoken, as its token.
+fn Speech.language(s: Speech, heard: Vec<f32>) -> u64 needs { std.tasks.Tasks } {
+    let t = s.talk(heard)
+    let l = s.next(mut t, START_TOKEN)
+    let best = 50259u64
+    for i in 50259..50358u64 { if l[i] > l[best] { best = i } }
+    best
+}
+/// Writes down 30 seconds. Gives the tokens, how sure it is of them on average, and how likely nobody speaks.
+fn Speech.write(s: Speech, heard: Vec<f32>, language: u64) -> (Vec<u64>, f64, f64) needs { std.tasks.Tasks } {
+    let t = s.talk(heard)
+    let first = s.next(mut t, START_TOKEN)
+    let silence = std.f64.exp(first[NO_SPEECH].to_f64() - sum_log(first, 0, WORDS))
+    let _ = s.next(mut t, language)
+    let l = s.next(mut t, 50359)
+    let out: Vec<u64> = []
+    let sure = 0.0f64
+    while out.len() < 224 {
+        let low = -1000000000.0f32
+        for i in s.never { l[i] = low }
+        for i in 50258..TIMES { l[i] = low }
+        let n = out.len()
+        let was = n > 0 && out[n - 1] >= TIMES
+        let before = n < 2 || out[n - 2] >= TIMES
+        // Times come in pairs, except for the one before the end, and never go back.
+        if was { if before { for i in TIMES..WORDS { l[i] = low } } else { for i in 0..END_TOKEN { l[i] = low } } }
+        let last = 0u64
+        for k in out { if k >= TIMES { last = k } }
+        if last > 0 { for i in TIMES..(if was && !before { last } else { last + 1 }) { l[i] = low } }
+        if n == 0 { for i in 0..TIMES { l[i] = low }; for i in TIMES + 51..WORDS { l[i] = low } }
+        let all = sum_log(l, 0, WORDS)
+        let word = low
+        for i in 0..TIMES { if l[i] > word { word = l[i] } }
+        if sum_log(l, TIMES, WORDS) > word.to_f64() { for i in 0..TIMES { l[i] = low } }
+        let best = 0u64
+        for i in 0..WORDS { if l[i] > l[best] { best = i } }
+        sure = sure + l[best].to_f64() - all
+        if best == END_TOKEN { break }
+        out.push(best)
+        if circles(out) { break }
+        l = s.next(mut t, best)
+    }
+    (out, sure / (out.len() + 1).to_f64(), silence)
+}
+priv fn sum_log(l: Vec<f32>, a: u64, b: u64) -> f64 {
+    let top = -1000000000.0f32
+    for i in a..b { if l[i] > top { top = l[i] } }
+    let sum = 0.0f64
+    for i in a..b { let d = l[i] - top; if d > -30.0f32 { sum = sum + std.f64.exp(d.to_f64()) } }
+    top.to_f64() + std.f64.ln(sum)
+}
+/// The model sometimes says the same thing over and over. True when the end is one piece four times.
+priv fn circles(o: Vec<u64>) -> bool {
+    for long in 3..25u64 {
+        if o.len() < long * 4 { break }
+        let same = true
+        for i in o.len() - long * 3..o.len() { if o[i] != o[i - long] { same = false; break } }
+        if same { return true }
+    }
+    false
+}
+fn Speech.text(s: Speech, tokens: [u64]) -> str {
+    let b: Vec<u8> = []
+    for t in tokens { if t < END_TOKEN { for c in s.words[t] { b.push(c) } } }
+    let r: Option<str> = try std.text.from_utf8(b)
+    (r ?? "").trim().clone()
+}
+/// Sound with 48000 pairs a second made into one of 16000 numbers a second.
+priv fn for_ears(all: Vec<i16>) -> Vec<f32> {
+    let taps = Vec.filled<f32>(49, 0.0f32)
+    let sum = 0.0f64
+    for i in 0..49u64 { let x = i.to_f64() - 24.0; let a = 2.0 * std.f64.PI * 7400.0 / 48000.0; let v = (if x == 0.0 { a } else { std.f64.sin(a * x) / x }) * (0.5 + 0.5 * std.f64.cos(std.f64.PI * x / 25.0)); taps[i] = v.to_f32(); sum = sum + v }
+    let frames = all.len() / 2
+    let o = Vec.filled<f32>(frames / 3, 0.0f32)
+    let k = (1.0 / sum / 65536.0).to_f32()
+    for i in 0..o.len() {
+        let v = 0.0f32
+        for j in 0..49u64 { let p = i * 3 + j; if p >= 24 && p - 24 < frames { let q = (p - 24) * 2; v = v + (all[q].to_f32() + all[q + 1].to_f32()) * taps[j] } }
+        o[i] = v * k
+    }
+    o
+}
+/// All that is said, with its times in seconds. `b`: 0 seconds done, 1 seconds in all, 2 is 1 when it shall stop.
+fn Speech.listen(s: Speech, x: Vec<f32>, b: Board) -> Vec<Phrase> needs { std.Unsafe, std.tasks.Tasks } {
+    let out: Vec<Phrase> = []
+    b.set(1, (x.len() / 16000).to_i64())
+    let (at, language) = (0u64, 0u64)
+    while at < x.len() && b.get(2) == 0 {
+        b.set(0, (at / 16000).to_i64())
+        // Passes over silence.
+        let quiet = true
+        while at < x.len() && quiet { for i in at..std.num.min(at + 1600, x.len()) { if x[i] > 0.012f32 || x[i] < -0.012f32 { quiet = false; break } }; if quiet { at = at + 1600 } }
+        if at >= x.len() { break }
+        if at >= 1600 { at = at - 1600 }
+        let piece = Vec.filled<f32>(WINDOW, 0.0f32)
+        let have = std.num.min(WINDOW, x.len() - at)
+        for i in 0..have { piece[i] = x[at + i] }
+        let (start, long) = (at.to_f64() / 16000.0, have.to_f64() / 16000.0)
+        let heard = s.hear(s.tones(piece))
+        if language == 0 { language = s.language(heard) }
+        let (t, sure, silence) = s.write(heard, language)
+        if silence > 0.6 && sure < -1.0 { at = at + WINDOW; continue }
+        // Phrases lie between two times each.
+        let (from, first, last, open) = (0.0f64, 0u64, 0.0f64, false)
+        let made: Vec<Phrase> = []
+        for i in 0..t.len() {
+            if t[i] < TIMES { open = true; continue }
+            let time = (t[i] - TIMES).to_f64() * 0.02
+            if open {
+                let words = s.text(t.view_of()[first..i])
+                if words != "" && from < long { made.push(Phrase { from: start + from, to: start + std.f64.min(std.f64.max(time, from + 0.1), long), text: words }) }
+                open = false
+                last = time
+            }
+            from = time
+            first = i + 1
+        }
+        let n = t.len()
+        // Two times at the end: more is said in this window, which is heard again from there. Otherwise it is done.
+        let pair = n >= 2 && t[n - 1] >= TIMES && t[n - 2] >= TIMES
+        let step = WINDOW
+        if open {
+            if made.len() > 0 && have == WINDOW { step = (last * 16000.0).to_u64() }
+            else { let words = s.text(t.view_of()[first..n]); if words != "" { made.push(Phrase { from: start + from, to: start + long, text: words }) } }
+        } else if pair && have == WINDOW { step = (last * 16000.0).to_u64() }
+        for p in made {
+            let k = out.len()
+            if k >= 2 && out[k - 1].text == p.text && out[k - 2].text == p.text { out[k - 1].to = p.to } else { out.push(p.clone()) }
+        }
+        at = at + std.num.max(step, 16000)
+    }
+    b.set(0, (x.len() / 16000).to_i64())
+    out
+}
+
+/// Phrases made into captions of `least` to `most` words. Longer words get more of the time.
+priv fn captions_of(list: Vec<Phrase>, least: u64, most: u64) -> Vec<Phrase> {
+    let out: Vec<Phrase> = []
+    for p in list {
+        let words: Vec<str> = []
+        for w in p.text.split(" ") {
+            if w == "" { continue }
+            // Scripts without spaces are cut every four signs.
+            let (now, n) = ("", 0u64)
+            for c in w.chars() { now.push_scalar(c); if breaks_anywhere(c) { n = n + 1; if n == 4 { words.push(now); now = ""; n = 0 } } }
+            if now != "" { words.push(now) }
+        }
+        let n = words.len()
+        if n == 0 { continue }
+        let total = 0.0f64
+        for w in words { total = total + w.len().to_f64() }
+        let (i, done, long) = (0u64, 0.0f64, p.to - p.from)
+        while i < n {
+            let left = n - i
+            let take = std.num.min(left, most)
+            // The last one shall not be too short.
+            if left > most && left - take < least { take = std.num.max(left - std.num.min(least, left), 1) }
+            let (line, size) = ("", 0.0f64)
+            for k in i..i + take {
+                if line != "" && !(breaks_anywhere(std.text.decode_char(words[k], 0).c)) { line.push(" ") }
+                line.push(words[k])
+                size = size + words[k].len().to_f64()
+            }
+            out.push(Phrase { from: p.from + long * done / total, to: p.from + long * (done + size) / total, text: line })
+            done = done + size
+            i = i + take
+        }
+    }
+    for i in 1..out.len() { if out[i - 1].to > out[i].from { out[i - 1].to = std.f64.max(out[i].from, out[i - 1].from + 0.02) } }
+    out
+}

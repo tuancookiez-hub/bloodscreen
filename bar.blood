@@ -1,0 +1,415 @@
+/// The small bar one records with, and the program around bar and editor.
+namespace bloodscreen
+
+struct Choice { window: bool = false, handle: u64 = 0, name: str = "", place: Box = Box {} }
+struct Bar {
+    sound: bool = true, mic: bool = false, cam: bool = false, mic_id: str = "", cam_id: str = "", pointer: bool = false
+    pick: Choice = Choice {}, open: u64 = 0, list: Vec<Choice> = [], looks: Vec<u64> = [], thumbs: Vec<u64> = [], mics: Vec<(str, str)> = [], cams: Vec<(str, str)> = []
+    board: Vec<Board> = [], job: u64 = 0, cam_job: u64 = 0, video: str = "", cam_video: str = "", said: str = "", stopping: bool = false, anew: bool = false, count_to: f64 = 0.0, scroll: f64 = 0.0
+}
+priv const BAR_W: f64 = 912.0
+priv const BAR_H: f64 = 64.0
+priv const TALL_H: f64 = 530.0
+priv const PICK_H: f64 = 420.0
+
+/// What was set the last time, one line each.
+priv fn bar_read(m: u64) -> Bar needs { Os, std.Unsafe } {
+    let b = Bar {}
+    if read_words(m, "${data_folder(m)}\\settings.txt") is .Some(s) {
+        for line in s.split("\n") {
+            let i = line.find("=") catch { _ => { continue } }
+            let (k, v) = (line[0..i].clone(), line[i + 1..line.len()].trim().clone())
+            if k == "sound" { b.sound = v == "true" }
+            if k == "mic" { b.mic = v == "true" }
+            if k == "cam" { b.cam = v == "true" }
+            if k == "pointer" { b.pointer = v == "true" }
+            if k == "mic_id" { b.mic_id = v.clone() }
+            if k == "cam_id" { b.cam_id = v }
+        }
+    }
+    b
+}
+fn Bar.keep(b: Bar, m: u64) needs { Os, std.Unsafe } { let s = "sound=${b.sound}\nmic=${b.mic}\ncam=${b.cam}\npointer=${b.pointer}\nmic_id=${b.mic_id}\ncam_id=${b.cam_id}\n"; let _ = write_file(m, "${data_folder(m)}\\settings.txt", std.bytes.of_str(s).view_of()) }
+
+/// The folder for recordings: Videos\Bloodscreen.
+priv fn film_folder(m: u64) -> str needs { Os, std.Unsafe } { let f = known_folder(m, (0x455B99B518989B1Du64, 0xFCDDE4747CAB1C84u64)); if f == "" { return data_folder(m) }; f = "$f\\Bloodscreen"; make_folder(m, f); f }
+
+fn Bar.screens(mut b: Bar, m: u64) needs { Os, std.Unsafe } {
+    b.list.clear()
+    let n = 0u64
+    for s in screens(m) { n = n + 1; b.list.push(Choice { handle: s.0, name: "Screen $n", place: s.1 }) }
+}
+/// Makes the bar high enough for the list above it, and small again.
+fn Bar.unfold(mut b: Bar, mut u: Ui, what: u64) needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    for t in b.thumbs { let _ = Os.thumb_end(t) }
+    for t in b.looks { let_go(t) }
+    b.thumbs.clear()
+    b.looks.clear()
+    b.scroll = 0.0
+    let _ = Os.outer(u.h, m + LIST)
+    let (l, r, low) = (get_i(m + LIST), get_i(m + LIST + 8), get_i(m + LIST + 12))
+    let h = (std.f64.round((if what == 0 { BAR_H } else if what == 1 { PICK_H } else { 250.0 }) * u.k)).to_i32()
+    // A tall bar lies down while a list is open. The lower right corner stays, unless it would leave the screen.
+    let w = (std.f64.round((if u.conf.tall && what == 0 { 64.0 } else { BAR_W }) * u.k)).to_i32()
+    if u.conf.tall && what == 0 { h = (std.f64.round(TALL_H * u.k)).to_i32() }
+    let area = bounds_of(m, Os.monitor_of(u.h, 2u32), false)
+    let left = limit((r - w).to_f64(), area.x, area.x + area.w - w.to_f64()).to_i32()
+    let top = limit((low - h).to_f64(), area.y, area.y + area.h - h.to_f64()).to_i32()
+    let _ = Os.place(u.h, -1i64, left, top, w, h, 0x10u32)
+    b.open = what
+    if what == 1 {
+        b.screens(m)
+        for w in windows_open(m) { b.list.push(Choice { window: true, handle: w.0, name: w.1, place: w.2 }) }
+        for c in b.list {
+            if c.window { b.looks.push(0); if Os.thumb(u.h, c.handle, m + OUT) >= 0i32 { b.thumbs.push(get_long(m + OUT)) } else { b.thumbs.push(0) } }
+            else { b.looks.push(screen_look(mut u.c, c.place)); b.thumbs.push(0) }
+        }
+    }
+    if what == 2 { b.mics = microphones(m) }
+    if what == 3 { b.cams = cameras(m) }
+    u.stale = true
+}
+/// A small picture of a screen as it is now.
+priv fn screen_look(mut c: Card, p: Box) -> u64 needs { Os, Com, std.Unsafe } {
+    let m = c.m
+    let (w, h) = (420i32, std.f64.max(420.0 * p.h / p.w, 1.0).to_i32())
+    let screen = Os.dc(0)
+    let dc = Os.dc_like(screen)
+    wipe(m, 48)
+    put(m, 40u32); put_i(m + 4, w); put_i(m + 8, 0i32 - h); put_short(m + 12, 1u16); put_short(m + 14, 32u16)
+    let b = Os.dib(dc, m, 0u32, m + OUT, 0, 0u32)
+    let bits = get_long(m + OUT)
+    let old = Os.choose(dc, b)
+    let _ = Os.stretch_how(dc, 4i32)
+    let _ = Os.stretch(dc, 0i32, 0i32, w, h, screen, p.x.to_i32(), p.y.to_i32(), p.w.to_i32(), p.h.to_i32(), 0x00CC0020u32)
+    let _ = Os.dc_free(0, screen)
+    let n = w.to_u64() * h.to_u64()
+    if bits != 0 { for i in 0..n { put(bits + i * 4, get(bits + i * 4) | 0xff000000u32) } }
+    let out = if bits != 0 { c.bitmap_at(w.to_u64(), h.to_u64(), bits) } else { 0 }
+    let _ = Os.choose(dc, old)
+    let _ = Os.delete(b)
+    let _ = Os.dc_delete(dc)
+    out
+}
+
+fn Bar.start(mut b: Bar, mut u: Ui) needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    b.said = ""
+    if b.pick.window && Os.alive(b.pick.handle) == 0i32 { b.said = "That window is closed. Choose another."; return }
+    let id = "${date_ms(m)}"
+    let .Some(board) = board_open(m, id) else { b.said = "The recording could not be prepared."; return }
+    let folder = film_folder(m)
+    b.video = "$folder\\recording-$id.mp4"
+    b.cam_video = "$folder\\webcam-$id.mp4"
+    b.job = start_copy(m, "record $id ${if b.pick.window { "window" } else { "screen" }} ${b.pick.handle} \"${b.video}\" ${if b.sound { 1u64 } else { 0u64 }} ${if b.mic { 1u64 } else { 0u64 }} \"${if b.mic_id == "" { "-" } else { b.mic_id.clone() }}\" ${if b.cam { 1u64 } else { 0u64 }} ${if b.pointer { 1u64 } else { 0u64 }}")
+    if b.job == 0 { b.said = "The recording could not be started."; return }
+    b.cam_job = 0
+    if b.cam { b.cam_job = start_copy(m, "webcam $id \"${if b.cam_id == "" { "-" } else { b.cam_id.clone() }}\" \"${b.cam_video}\"") }
+    b.board.push(board)
+    b.stopping = false
+    // Ctrl+Shift+F9 ends the recording from anywhere.
+    let _ = Os.hotkey(u.h, 1i32, 0x4006u32, 120u32)
+    b.keep(m)
+}
+/// Gives the film once it is ready.
+fn Bar.watch(mut b: Bar, mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
+    if b.board.len() == 0 { return "" }
+    let m = u.c.m
+    let state = b.board[0].get(STATE)
+    if state < 2 && !has_ended(b.job) { return "" }
+    if b.cam_job != 0 && !has_ended(b.cam_job) && b.board[0].get(ORDER) == 0 { b.board[0].set(ORDER, 1) }
+    if b.cam_job != 0 && !has_ended(b.cam_job) { return "" }
+    let _ = Os.hotkey_free(u.h, 1i32)
+    let words = b.board[0].words()
+    let cam = b.cam_job != 0 && b.board[0].get(CAM_STATE) == 2
+    let _ = Os.close_handle(b.job)
+    if b.cam_job != 0 { let _ = Os.close_handle(b.cam_job) }
+    b.board.clear()
+    if state != 2 {
+        if cam { delete_file(m, b.cam_video) }
+        if b.anew { b.anew = false; b.start(mut u); return "" }
+        b.said = if words == "stopped" { "" } else if words != "" { words } else if file_exists(m, b.video) { "It broke off. Open what there is." } else { "The recording broke off." }
+        return ""
+    }
+    let _ = write_file(m, "${stem_of(b.video)}.session.json", std.bytes.of_str(session_text(b.video, if cam { b.cam_video.clone() } else { "" }, b.pointer, date_ms(m))).view_of())
+    b.video.clone()
+}
+
+/// Record was pressed: counts three seconds, or gives that up again.
+fn Bar.press(mut b: Bar, mut u: Ui) needs { Os, Com, std.Unsafe } { if b.count_to > 0.0 { b.count_to = 0.0 } else if u.conf.count { b.count_to = now_s(u.c.m) + 3.0 } else { b.start(mut u) } }
+fn Bar.record_word(b: Bar, m: u64) -> str needs { Os, std.Unsafe } { if b.count_to > 0.0 { "${std.f64.ceil(limit(b.count_to - now_s(m), 0.01, 3.0)).to_u64()}" } else { "Record" } }
+/// The bar standing up: signs only.
+fn Bar.show_tall(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
+    let (wish, m) = (0u64, u.c.m)
+    u.begin()
+    let on = b.board.len() > 0
+    u.pool(box(5.0, 6.0, 54.0, if on { 272.0 } else { u.tall - 12.0 }), 27.0)
+    let at = 15.0
+    let next = 0u64
+    if on {
+        let paused = b.board[0].get(PAUSED) == 1
+        u.c.dot(32.0, 30.0, 7.0, if paused { u.t.dim } else { u.t.bright })
+        let t = clock_text(b.board[0].get(LASTED).to_f64())
+        u.c.write(box(5.0, 42.0, 54.0, 20.0), 12.0, 600i32, 1i32, u.t.ink, t)
+        if !b.stopping {
+            if u.tool("pause", box(14.0, 74.0, 36.0, 36.0), if paused { 0xE768u32 } else { 0xE769u32 }, "Pause", 1) { b.board[0].set(PAUSED, if paused { 0 } else { 1 }) }
+            if u.tool("again", box(14.0, 116.0, 36.0, 36.0), 0xE72Cu32, "Restart recording", 1) { b.board[0].set(ORDER, 2); b.stopping = true; b.anew = true }
+            if u.tool("drop", box(14.0, 158.0, 36.0, 36.0), 0xE74Du32, "Throw this recording away", 1) { b.board[0].set(ORDER, 2); b.stopping = true }
+            if u.tool("stop", box(14.0, 233.0, 36.0, 36.0), 0xE71Au32, "Stop", 2) || u.hotkey { b.board[0].set(ORDER, 1); b.stopping = true }
+        }
+    } else {
+        let count = b.count_to > 0.0
+        let parts: Vec<(str, u32, u64)> = [("t0", if b.pick.window { 0xE737u32 } else { 0xE7F4u32 }, 1), ("t1", if b.sound { 0xE767u32 } else { 0xE74Fu32 }, if b.sound { 3 } else { 1 }), ("t2", if b.mic { 0xE720u32 } else { 0xF781u32 }, if b.mic { 3 } else { 1 }), ("t3", 0xE8B8u32, if b.cam { 3 } else { 1 }), ("t4", 0xE8B0u32, if b.pointer { 1 } else { 3 }), ("t5", if count { 0u32 } else { 0xE7C8u32 }, 2), ("t6", 0xE838u32, 0), ("t7", 0xE8B7u32, 0), ("t8", 0xE790u32, 0), ("t9", 0xE7ADu32, 0), ("t10", 0xE921u32, 0), ("t11", 0xE8BBu32, 0)]
+        for i in 0..12u64 {
+            let (id, icon, kind) = parts[i].clone()
+            if u.button(id, box(14.0, at, 36.0, 36.0), icon, if i == 5 && count { b.record_word(m) } else { "" }, kind) { next = i + 1 }
+            at = at + 42.0
+        }
+    }
+    if u.hit && u.active == "" { let _ = u.c.end(); let _ = Os.capture_end(); u.down = false; let _ = Os.send(u.h, 0xA1u32, 2, 0i64); u.again = true; return 0 }
+    u.tip = ""
+    u.end()
+    if next == 1 { b.unfold(mut u, 1) }
+    if next == 2 { b.sound = !b.sound }
+    if next == 3 { b.mic = !b.mic }
+    if next == 4 { b.cam = !b.cam }
+    if next == 5 { b.pointer = !b.pointer }
+    if next == 6 { b.press(mut u) }
+    if next == 7 { wish = 2 }
+    if next == 8 { let _ = put_text(m + TEXT, TEXT_ROOM, film_folder(m)); let _ = Os.run_file(0, 0, m + TEXT, 0, 0, 1i32) }
+    if next == 9 { u.conf.glass = !u.conf.glass; u.conf.keep(m); u.dress() }
+    if next == 10 { u.conf.tall = false; u.conf.keep(m); b.unfold(mut u, 0) }
+    if next == 11 { let _ = Os.show(u.h, 0i32) }
+    if next == 12 { wish = 3 }
+    if next > 0 { u.again = true }
+    wish
+}
+/// One picture of the bar. Gives 2 to open a file and 3 to leave.
+fn Bar.show(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
+    let wish = 0u64
+    let m = u.c.m
+    if u.conf.tall && b.open == 0 { return b.show_tall(mut u) }
+    u.begin()
+    let y = u.tall - BAR_H
+    let r = box(0.0, y, u.w, BAR_H)
+    if b.board.len() > 0 {
+        u.pool(box(6.0, y + 5.0, 350.0, 54.0), 27.0)
+        if b.sound || b.mic { u.pool(box(362.0, y + 5.0, if b.sound && b.mic { 168.0 } else { 88.0 }, 54.0), 27.0) }
+        u.pool(box(u.w - 256.0, y + 5.0, 250.0, 54.0), 27.0)
+        let (state, paused) = (b.board[0].get(STATE), b.board[0].get(PAUSED) == 1)
+        u.c.dot(28.0, y + 32.0, 7.0, if paused { u.t.dim } else { u.t.bright })
+        u.c.write(box(46.0, y, 120.0, BAR_H), 20.0, 600i32, 0i32, u.t.ink, clock_text(b.board[0].get(LASTED).to_f64()))
+        let what = if b.stopping { "Finishing..." } else if state == 0 { "Starting..." } else if paused { "Paused" } else { b.pick.name.clone() }
+        let cut = u.c.fit(13.0, 400i32, 190.0, what)
+        u.c.write(box(166.0, y, 190.0, BAR_H), 13.0, 400i32, 0i32, u.t.dim, cut)
+        let x = 374.0
+        for (icon, on, level) in [(0xE767u32, b.sound, PC_LEVEL), (0xE720u32, b.mic, MIC_LEVEL)] {
+            if !on { continue }
+            u.c.sign(box(x, y, 18.0, BAR_H), 14.0, u.t.dim, icon)
+            u.c.round(box(x + 22.0, y + 30.0, 42.0, 4.0), 2.0, u.t.edge)
+            u.c.round(box(x + 22.0, y + 30.0, 42.0 * std.f64.sqrt(limit(b.board[0].get(level).to_f64() / 1000.0, 0.0, 1.0)), 4.0), 2.0, u.t.bright)
+            x = x + 80.0
+        }
+        if !b.stopping {
+            if u.tool("pause", box(u.w - 247.0, y + 14.0, 40.0, 36.0), if paused { 0xE768u32 } else { 0xE769u32 }, if paused { "Go on" } else { "Pause" }, 1) { b.board[0].set(PAUSED, if paused { 0 } else { 1 }) }
+            if u.tool("again", box(u.w - 202.0, y + 14.0, 40.0, 36.0), 0xE72Cu32, "Restart recording", 1) { b.board[0].set(ORDER, 2); b.stopping = true; b.anew = true }
+            if u.tool("drop", box(u.w - 158.0, y + 14.0, 40.0, 36.0), 0xE74Du32, "Throw this recording away", 1) { b.board[0].set(ORDER, 2); b.stopping = true }
+            if u.button("stop", box(u.w - 115.0, y + 14.0, 100.0, 36.0), 0xE71Au32, "Stop", 2) || u.hotkey { b.board[0].set(ORDER, 1); b.stopping = true }
+        }
+        u.end()
+        return 0
+    }
+    for (x, w) in [(6.0f64, 226.0f64), (238.0, 220.0), (606.0, 300.0)] { u.pool(box(x, y + 5.0, w, 54.0), 27.0) }
+    if b.open > 0 { u.pool(box(6.0, 4.0, u.w - 12.0, y - 6.0), 28.0) }
+    if b.open == 1 { b.sources(mut u, box(14.0, 12.0, u.w - 28.0, y - 22.0)) }
+    if b.open == 2 || b.open == 3 {
+        let list = if b.open == 2 { b.mics.clone() } else { b.cams.clone() }
+        let now = if b.open == 2 { b.mic_id.clone() } else { b.cam_id.clone() }
+        if list.len() == 0 { u.label(box(28.0, 16.0, 500.0, 28.0), if b.open == 2 { "No microphone was found." } else { "No webcam was found." }) }
+        for i in 0..std.num.min(list.len(), 5) {
+            let (name, id) = list[i].clone()
+            let on = id == now || (now == "" && i == 0)
+            if u.button("device$i", box(20.0, 12.0 + i.to_f64() * 34.0, u.w - 40.0, 30.0), 0u32, name, if on { 3 } else { 1 }) { if b.open == 2 { b.mic_id = id; b.mic = true } else { b.cam_id = id; b.cam = true }; b.unfold(mut u, 0); u.again = true; let _ = u.c.end(); return 0 }
+        }
+    }
+    // The bar itself can be moved by its free places.
+    let name = u.c.fit(13.0, 500i32, 144.0, if b.said != "" { u.tr(b.said) } else { b.pick.name })
+    let source = box(15.0, y + 14.0, 208.0, 36.0)
+    if u.button("source", source, 0u32, "", if b.open == 1 { 3 } else { 1 }) { let to = if b.open == 1 { 0u64 } else { 1u64 }; u.end(); b.unfold(mut u, to); return 0 }
+    u.c.sign(box(source.x + 8.0, source.y, 20.0, 36.0), 15.0, u.t.ink, if b.pick.window { 0xE737u32 } else { 0xE7F4u32 })
+    u.c.write(box(source.x + 36.0, source.y, 156.0, 36.0), 13.0, 500i32, 0i32, u.t.ink, name)
+    u.c.sign(box(source.x + 184.0, source.y, 16.0, 36.0), 10.0, u.t.dim, 0xE70Du32)
+    if b.said != "" && u.over(source) { u.tip = b.said.clone() }
+    if u.tool("sound", box(247.0, y + 14.0, 40.0, 36.0), if b.sound { 0xE767u32 } else { 0xE74Fu32 }, if b.sound { "Records what the computer plays" } else { "The computer's sound is off" }, if b.sound { 3 } else { 1 }) { b.sound = !b.sound }
+    if u.tool("mic", box(290.0, y + 14.0, 40.0, 36.0), if b.mic { 0xE720u32 } else { 0xF781u32 }, if b.mic { "Records the microphone" } else { "The microphone is off" }, if b.mic { 3 } else { 1 }) { b.mic = !b.mic }
+    if u.tool("mics", box(330.0, y + 14.0, 18.0, 36.0), 0xE70Du32, "Choose the microphone", 0) { let to = if b.open == 2 { 0u64 } else { 2u64 }; u.end(); b.unfold(mut u, to); return 0 }
+    if u.tool("cam", box(352.0, y + 14.0, 40.0, 36.0), 0xE8B8u32, if b.cam { "Records the webcam" } else { "The webcam is off" }, if b.cam { 3 } else { 1 }) { b.cam = !b.cam }
+    if u.tool("cams", box(392.0, y + 14.0, 18.0, 36.0), 0xE70Du32, "Choose the webcam", 0) { let to = if b.open == 3 { 0u64 } else { 3u64 }; u.end(); b.unfold(mut u, to); return 0 }
+    if u.tool("arrow", box(411.0, y + 14.0, 38.0, 36.0), 0xE8B0u32, if b.pointer { "The pointer is part of the picture" } else { "The pointer can be changed later" }, if b.pointer { 1 } else { 3 }) { b.pointer = !b.pointer }
+    if u.tool("look", box(738.0, y + 14.0, 36.0, 36.0), 0xE790u32, if u.conf.glass { "Theme: glass. Press for blood" } else { "Theme: blood. Press for glass" }, 0) { u.conf.glass = !u.conf.glass; u.conf.keep(m); u.dress() }
+    if u.tool("shape", box(776.0, y + 14.0, 36.0, 36.0), 0xE7ADu32, "Use vertical tray", 0) { u.conf.tall = true; u.conf.keep(m); u.end(); b.unfold(mut u, 0); return 0 }
+    if u.tool("hide", box(814.0, y + 14.0, 36.0, 36.0), 0xE921u32, "Hide beside the clock", 0) { let _ = Os.show(u.h, 0i32) }
+    if u.button("record", box(466.0, y + 9.0, 132.0, 46.0), if b.count_to > 0.0 { 0u32 } else { 0xE7C8u32 }, b.record_word(m), 2) { let big = b.open > 0; b.press(mut u); if big { u.end(); b.unfold(mut u, 0); return 0 } }
+    if u.button("file", box(615.0, y + 14.0, 82.0, 36.0), 0xE838u32, "Open", 0) { wish = 2 }
+    if u.tool("folder", box(700.0, y + 14.0, 36.0, 36.0), 0xE8B7u32, "The folder with recordings", 0) { let _ = put_text(m + TEXT, TEXT_ROOM, film_folder(m)); let _ = Os.run_file(0, 0, m + TEXT, 0, 0, 1i32) }
+    if u.tool("leave", box(u.w - 51.0, y + 14.0, 36.0, 36.0), 0xE8BBu32, "Close Bloodscreen", 0) { wish = 3 }
+    if u.key(27u32) && b.open > 0 { u.end(); b.unfold(mut u, 0); return 0 }
+    // Drag the empty ends of the bar to move it.
+    if u.hit && u.active == "" && r.has(u.x, u.y) { let _ = u.c.end(); let _ = Os.capture_end(); u.down = false; let _ = Os.send(u.h, 0xA1u32, 2, 0i64); u.again = true; return 0 }
+    u.end()
+    wish
+}
+fn Bar.sources(mut b: Bar, mut u: Ui, area: Box) needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    if u.over(area) { b.scroll = b.scroll - u.wheel * 80.0 }
+    let (w, h) = ((area.w - 20.0) / 3.0, 156.0f64)
+    let rows = ((b.list.len() + 2) / 3).to_f64()
+    b.scroll = limit(b.scroll, 0.0, std.f64.max(rows * (h + 10.0) - 10.0 - area.h, 0.0))
+    u.inside(area)
+    let taken = 99999u64
+    for i in 0..b.list.len() {
+        let c = b.list[i].clone()
+        let r = box(area.x + (i % 3).to_f64() * (w + 10.0), area.y + (i / 3).to_f64() * (h + 10.0) - b.scroll, w, h)
+        let out = r.y + r.h < area.y || r.y > area.y + area.h
+        if !out {
+            if u.press("source$i", r) { taken = i }
+            let on = c.handle == b.pick.handle
+            u.c.round(r, 20.0, if u.over(r) { mix(u.t.raised, 0xffffffffu32, 0.08) } else { u.t.raised })
+            if on { u.ring(r, 20.0, 2.0, u.t.bright) }
+            let name = u.c.fit(12.0, 500i32, w - 24.0, c.name)
+            u.c.write(box(r.x + 12.0, r.y + h - 28.0, w - 24.0, 22.0), 12.0, 500i32, 0i32, u.t.ink, name)
+        }
+        let (rw, rh) = (w - 16.0, h - 40.0)
+        let k = std.f64.min(rw / c.place.w, rh / c.place.h)
+        let p = box(r.x + 8.0 + (rw - c.place.w * k) / 2.0, r.y + 8.0 + (rh - c.place.h * k) / 2.0, c.place.w * k, c.place.h * k)
+        if b.looks[i] != 0 && !out { let mask = u.c.round_shape(p, 12.0); u.c.mask(mask, 1.0); u.c.picture(b.looks[i], p, .None, 1.0, FINE); u.c.mask_end(); let_go(mask) }
+        if b.thumbs[i] != 0 {
+            // Windows draws these itself, without knowing the list, so what lies outside is cut by hand.
+            let (y0, y1) = (std.f64.max(p.y, area.y), std.f64.min(p.y + p.h, area.y + area.h))
+            let seen = y1 > y0 + 1.0
+            // They lie below the picture of the bar, which is opened for them.
+            if seen { u.c.round_hole(p, 12.0) }
+            wipe(m, 48)
+            for (n, v) in [(1u64, p.x), (2u64, y0), (3u64, p.x + p.w), (4u64, y1)] { put_i(m + n * 4, (v * u.k).to_i32()) }
+            let _ = Os.thumb_size(b.thumbs[i], m + OUT)
+            let (tw, th) = (get_i(m + OUT).to_f64(), get_i(m + OUT + 4).to_f64())
+            put_i(m + 20, 0i32); put_i(m + 24, ((y0 - p.y) / p.h * th).to_i32()); put_i(m + 28, tw.to_i32()); put_i(m + 32, ((y1 - p.y) / p.h * th).to_i32())
+            // DWM_THUMBNAIL_PROPERTIES is packed: one byte of opacity, then two flags.
+            std.ffi.MutPtr.from_raw<u8>(m + 36).write(255u8)
+            std.ffi.MutPtr.from_raw<u8>(m + 37).write(if seen { 1u8 } else { 0u8 })
+            put(m, 0x1Fu32)
+            let _ = Os.thumb_set(b.thumbs[i], m)
+        }
+    }
+    u.free()
+    if taken < b.list.len() { b.pick = b.list[taken].clone(); b.said = ""; let _ = u.c.end(); b.unfold(mut u, 0); u.begin() }
+}
+
+/// The whole program. `file` is what it was opened with, or empty.
+priv fn app(file: str) -> u8 needs { Os, Com, std.Unsafe } {
+    let next = if file == "--shown" { "" } else { file.clone() }
+    let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
+    let u = Ui { c, shown: file == "--shown" }
+    u.conf = conf_read(u.c.m)
+    u.t = theme_of(u.conf.glass)
+    let m = u.c.m
+    let _ = Os.finer_time(1u32)
+    loop {
+        if next == "" { next = run_bar(mut u); if next == "" { return 0u8 } }
+        match session_open(mut u.c, next) {
+            .Ok(s) => { next = run_editor(mut u, editor_new(move s)) }
+            .Err(e) => { let _ = put_text(m + TEXT, 2000, e); let _ = put_text(m + TEXT2, 100, "Bloodscreen"); let _ = Os.say(0, m + TEXT, m + TEXT2, 0x30u32); next = "" }
+        }
+        if next == "quit" { return 0u8 }
+        if next == "bar" { next = "" }
+    }
+}
+priv const FILES: str = "Recordings and projects|*.mp4;*.mov;*.mkv;*.webm;*.avi;*.openscreen|"
+/// Gives the file to edit, or nothing when the program shall end.
+priv fn run_bar(mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    let b = bar_read(m)
+    u.dress()
+    if !window_open(mut u, "Bloodscreen", if u.conf.tall { 64.0 } else { BAR_W }, if u.conf.tall { TALL_H } else { BAR_H }, true) { return "" }
+    // It is not in the recording.
+    if !u.shown { let _ = Os.hide_from_capture(u.h, 0x11u32) }
+    b.screens(m)
+    if b.list.len() > 0 { b.pick = b.list[0].clone(); let own = Os.monitor_of(u.h, 2u32); for c in b.list { if c.handle == own { b.pick = c.clone() } } }
+    let _ = Os.show(u.h, 5i32)
+    let _ = Os.to_front(u.h)
+    u.open_key_on()
+    let out = ""
+    u.close = false
+    loop {
+        if u.stale || u.again || b.board.len() > 0 || b.count_to > 0.0 {
+            let wish = b.show(mut u)
+            if wish == 3 { u.close = true }
+            if wish == 2 { if ask_file(m, u.h, false, FILES, "", film_folder(m), "") is .Some(f) { out = f; break } }
+        }
+        if b.count_to > 0.0 && now_s(m) >= b.count_to { b.count_to = 0.0; b.start(mut u); u.again = true }
+        if u.taping != (b.board.len() > 0) { u.taping = b.board.len() > 0; u.sign_put(1u32) }
+        if u.tray_hit == 2 {
+            u.tray_hit = 0
+            if b.board.len() > 0 {
+                let n = u.menu(["Stop", if b.board[0].get(PAUSED) == 1 { "Go on" } else { "Pause" }, "Open"])
+                if n == 1 { b.board[0].set(ORDER, 1); b.stopping = true }
+                if n == 2 { let p = b.board[0].get(PAUSED); b.board[0].set(PAUSED, 1 - p) }
+                if n == 3 { let _ = Os.show(u.h, 9i32) }
+            } else {
+                let n = u.menu(["Open", "Record", "Quit"])
+                if n == 1 { let _ = Os.show(u.h, 9i32) }
+                if n == 2 { let _ = Os.show(u.h, 9i32); b.press(mut u) }
+                if n == 3 { u.close = true }
+            }
+        }
+        let film = b.watch(mut u)
+        if film != "" { out = film; break }
+        if u.close {
+            // Closing during a recording ends and keeps it.
+            if b.board.len() > 0 { b.board[0].set(ORDER, 1); b.stopping = true; u.close = false } else { break }
+        }
+        u.news(if b.board.len() > 0 || b.count_to > 0.0 { 50u32 } else { 1000u32 })
+        if u.files.len() > 0 { out = u.files[0].clone(); break }
+    }
+    b.keep(m)
+    u.taping = false
+    for t in b.thumbs { let _ = Os.thumb_end(t) }
+    for t in b.looks { let_go(t) }
+    u.shut()
+    out
+}
+/// Gives the next file, "bar" for a new recording, or "quit".
+priv fn run_editor(mut u: Ui, move e: Editor) -> str needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    let e = e
+    if !window_open(mut u, "Bloodscreen", 1440.0, 900.0, false) { return "quit" }
+    let _ = Os.show(u.h, 5i32)
+    let _ = Os.to_front(u.h)
+    u.open_key_on()
+    u.close = false
+    u.again = false
+    u.focus = ""
+    let out = ""
+    let first = true
+    loop {
+        if u.tray_hit == 2 { u.tray_hit = 0; let n = u.menu(["Open", "Quit"]); if n == 1 { let _ = Os.show(u.h, 9i32); let _ = Os.to_front(u.h) }; if n == 2 { u.close = true } }
+        let playing = e.go(m)
+        let watched = e.watch(m)
+        let busy = e.hearing(m, u.conf) || watched
+        if u.stale || u.again || playing || busy || !e.drawn || e.said != "" {
+            let wish = e.show(mut u)
+            if wish == 1 && e.leave(mut u) { out = "bar"; break }
+            if wish == 2 { if ask_file(m, u.h, false, FILES, "", folder_of(e.s.project.video), "") is .Some(f) { if e.leave(mut u) { out = f; break } } }
+        }
+        if u.c.lost { let _ = put_text(m + TEXT, 200, "The graphics card was reset. The project is saved as far as it was; please open it again."); let _ = put_text(m + TEXT2, 100, "Bloodscreen"); let _ = write_file(m, "${data_folder(m)}\\rescued.openscreen", std.bytes.of_str(write_project(e.s.project)).view_of()); let _ = Os.say(0, m + TEXT, m + TEXT2, 0x30u32); out = "quit"; break }
+        if first { first = false; e.listen(m); u.stale = true; continue }
+        if u.close { u.close = false; if e.leave(mut u) { out = "quit"; break } }
+        if e.player.on { u.again = false }
+        u.news(if e.player.on { 3u32 } else if e.said != "" || e.board.len() > 0 || e.ears.len() > 0 { 60u32 } else { 1000u32 })
+        if u.files.len() > 0 { let f = u.files[0].clone(); if e.leave(mut u) { out = f; break } }
+    }
+    e.close(m)
+    u.shut()
+    out
+}

@@ -1,0 +1,14 @@
+.blood/
+tools/tmp/
+tools/com.json
+*.exe
+*.pdb
+*.lib
+*.exp
+out/
+dist/
+__pycache__/
+# Pictures that belong to others: tools/make_assets.py fetches them from an OpenScreen checkout.
+assets/wallpapers/
+assets/thumbs/
+assets/cursors/

@@ -1,0 +1,120 @@
+Background	Fundo
+Export	Exportar
+Zoom	Zoom
+Cut	Recorte
+Speed	Velocidade
+Note	Anotação
+Delete	Deletar
+Pictures	Imagem
+Own picture	Enviar Personalizada
+Colours that run	Gradiente
+One colour	Cor
+Blur the background	Desfocar Fundo
+Space around	Espaçamento
+Round corners	Arredondamento
+Shadow	Sombra
+Motion blur of the camera	Desfoque de Movimento
+Crop the recording	Cortar Vídeo
+Show the pointer	Mostrar cursor
+Default	Padrão
+Size	Tamanho
+Smooth its way	Suavização
+Motion blur	Desfoque de movimento
+Bounce when clicking	Rebote ao clicar
+Keep it inside the picture	Recortar à tela
+Layout	Layout
+In the picture	Picture in Picture
+Below	Empilhamento Vertical
+Beside	Quadro Duplo
+Hidden	Sem Webcam
+Shape	Formato do Desfoque
+Rectangle	Retângulo
+Oval	Oval
+Drawn	Mão Livre
+Smaller while zoomed in	Encolher ao ampliar
+Kind	Formato
+Film (MP4)	Vídeo MP4
+Pictures a second	Taxa de Quadros do GIF
+Play again and again	Loop no GIF
+Source	Alta
+Original	Alta
+How near	Nível de Zoom
+Exactly	Zoom Personalizado
+Follow the pointer	Automático
+Turn in space	Rotação 3D
+Flat	Nenhum
+Iso	Iso
+Left	Esquerda
+Right	Direita
+The camera goes where the pointer goes.	A câmera segue a posição do cursor gravado
+Size of the squares	Tamanho do Bloco do Mosaico
+Text	Texto
+Picture	Imagem
+Arrow	Seta
+Choose a picture	Enviar Imagem
+Choose another picture	Enviar Imagem
+Direction	Direção da Seta
+Colour	Cor
+Font	Estilo da Fonte
+Colour of the letters	Cor do Texto
+Behind them	Fundo
+Nothing	Nenhum
+New recording	Voltar ao Gravador
+Open	Abrir
+Save	Salvar
+Undo	Desfazer
+Redo	Refazer
+Stop the export	Cancelar Exportação
+Export GIF	Exportar GIF
+Export film	Exportar Vídeo
+Show in folder	Mostrar na Pasta
+Done	Concluir
+Free	Livre
+Zooms by themselves where the pointer rested	Sugerir Zooms a partir do Cursor
+Pause	Pause
+Go on	Retomar gravação
+Throw this recording away	Cancelar gravação
+Restart recording	Reiniciar gravação
+Stop	Parar Gravação
+No webcam was found.	Nenhuma câmera encontrada
+Records what the computer plays	Desativar áudio do sistema
+The computer's sound is off	Ativar áudio do sistema
+Records the microphone	Desativar microfone
+The microphone is off	Ativar microfone
+Records the webcam	Desativar webcam
+The webcam is off	Ativar webcam
+The pointer is part of the picture	Usar cursor editável
+The pointer can be changed later	Usar cursor do sistema
+Close Bloodscreen	Fechar App
+Color Wheel	Roda de Cores
+Google Fonts Import URL	URL de Importação do Google Fonts
+Add Font	Adicionar Fonte
+Please enter a valid Google Fonts URL	Por favor, insira uma URL válida do Google Fonts
+Could not extract font family from URL	Não foi possível extrair a família da fonte da URL
+Please enter a font name	Por favor, insira um nome para a fonte
+Failed to add font	Falha ao adicionar fonte
+Language	Idioma
+Keyboard Shortcuts	Atalhos de Teclado
+Press a key…	Pressione uma tecla…
+Reset to defaults	Redefinir para os padrões
+Auto captions	Legendas automáticas
+Minimum words per caption	Mínimo de palavras por legenda
+Maximum words per caption	Máximo de palavras por legenda
+Generate	Gerar
+Cancel	Cancelar
+Transcribing speech…	Transcrevendo a fala…
+No speech was detected.	Nenhuma fala foi detectada.
+Could not generate captions.	Não foi possível gerar as legendas.
+This film has no sound.	Este vídeo não tem áudio utilizável para transcrição.
+Export stopped.	Exportação cancelada
+The export broke off.	Falha na exportação
+Add Zoom	Adicionar Zoom
+Add Trim	Adicionar Recorte
+Add Speed	Adicionar Velocidade
+Add Annotation	Adicionar Anotação
+Add Blur	Adicionar Desfoque
+Add Keyframe	Adicionar Quadro-chave
+Delete Selected	Excluir Selecionado
+Play / Pause	Reproduzir / Pausar
+Quit	Sair
+Hide beside the clock	Ocultar HUD

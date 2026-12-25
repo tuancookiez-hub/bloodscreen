@@ -1,0 +1,468 @@
+/// Windows itself, called straight from Blood: windows, files, clocks, sound and the objects of its libraries.
+namespace bloodscreen
+
+/// Functions by their name in Windows. Handles and addresses are plain numbers; 0 is none.
+pub shareable extern service Os {
+    priv fn memory(n: u64) -> u64 = "CoTaskMemAlloc";
+    priv fn memory_free(p: u64) = "CoTaskMemFree";
+    priv fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memmove";
+    priv fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memmove";
+    priv fn copy_shorts(to: u64, @ptr from: [i16], n: u64) -> u64 = "memmove";
+    priv fn copy_shorts_out(@ptr mut to: [i16], from: u64, n: u64) -> u64 = "memmove";
+    priv fn copy_words(to: u64, @ptr from: [u32], n: u64) -> u64 = "memmove";
+    priv fn copy_words_out(@ptr mut to: [u32], from: u64, n: u64) -> u64 = "memmove";
+    priv fn copy_raw(to: u64, from: u64, n: u64) -> u64 = "memmove";
+    priv fn error() -> u32 = "GetLastError";
+    priv fn aware(how: i64) -> i32 = "SetProcessDpiAwarenessContext";
+    priv fn com_start(none: u64, how: u32) -> i32 = "CoInitializeEx";
+    priv fn com_make(class: u64, outer: u64, how: u32, id: u64, out: u64) -> i32 = "CoCreateInstance";
+    priv fn module(name: u64) -> u64 = "GetModuleHandleW";
+    priv fn module_file(m: u64, out: u64, n: u32) -> u32 = "GetModuleFileNameW";
+    priv fn ticks(t: u64) -> i32 = "QueryPerformanceCounter";
+    priv fn tick_rate(t: u64) -> i32 = "QueryPerformanceFrequency";
+    priv fn file_time(t: u64) = "GetSystemTimeAsFileTime";
+    priv fn local_time(t: u64) = "GetLocalTime";
+    priv fn finer_time(ms: u32) -> u32 = "timeBeginPeriod";
+    priv fn sleep(ms: u32) = "Sleep";
+    priv fn say(h: u64, text: u64, title: u64, how: u32) -> i32 = "MessageBoxW";
+
+    priv fn class(c: u64) -> u16 = "RegisterClassExW";
+    priv fn window(ex: u32, class: u64, title: u64, style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, module: u64, extra: u64) -> u64 = "CreateWindowExW";
+    priv fn destroy(h: u64) -> i32 = "DestroyWindow";
+    priv fn find_window(class: u64, title: u64) -> u64 = "FindWindowW";
+    priv fn show(h: u64, how: i32) -> i32 = "ShowWindow";
+    priv fn title(h: u64, text: u64) -> i32 = "SetWindowTextW";
+    priv fn place(h: u64, after: i64, x: i32, y: i32, w: i32, t: i32, how: u32) -> i32 = "SetWindowPos";
+    priv fn placement(h: u64, out: u64) -> i32 = "GetWindowPlacement";
+    priv fn to_front(h: u64) -> i32 = "SetForegroundWindow";
+    priv fn front() -> u64 = "GetForegroundWindow";
+    priv fn frame(h: u64, what: u32, value: u64, n: u32) -> i32 = "DwmSetWindowAttribute";
+    priv fn frame_get(h: u64, what: u32, value: u64, n: u32) -> i32 = "DwmGetWindowAttribute";
+    priv fn hide_from_capture(h: u64, how: u32) -> i32 = "SetWindowDisplayAffinity";
+    priv fn client(h: u64, out: u64) -> i32 = "GetClientRect";
+    priv fn outer(h: u64, out: u64) -> i32 = "GetWindowRect";
+    priv fn minimised(h: u64) -> i32 = "IsIconic";
+    priv fn seen(h: u64) -> i32 = "IsWindowVisible";
+    priv fn alive(h: u64) -> i32 = "IsWindow";
+    priv fn next_window(h: u64, how: u32) -> u64 = "GetWindow";
+    priv fn top_window(h: u64) -> u64 = "GetTopWindow";
+    priv fn window_text(h: u64, out: u64, n: i32) -> i32 = "InternalGetWindowText";
+    priv fn window_class(h: u64, out: u64, n: i32) -> i32 = "GetClassNameW";
+    priv fn window_style(h: u64, n: i32) -> i64 = "GetWindowLongPtrW";
+    priv fn window_style_set(h: u64, n: i32, v: i64) -> i64 = "SetWindowLongPtrW";
+    priv fn colour_ask(how: u64) -> i32 = "ChooseColorW";
+    priv fn fetch(caller: u64, address: u64, file: u64, zero: u32, back: u64) -> i32 = "URLDownloadToFileW";
+    priv fn fetch_as(what: u32, name: u64, n: u32, zero: u32) -> i32 = "UrlMkSetSessionOption";
+    priv fn tray(what: u32, how: u64) -> i32 = "Shell_NotifyIconW";
+    priv fn menu() -> u64 = "CreatePopupMenu";
+    priv fn menu_add(menu: u64, how: u32, id: u64, text: u64) -> i32 = "AppendMenuW";
+    priv fn menu_ask(menu: u64, how: u32, x: i32, y: i32, zero: i32, h: u64, area: u64) -> i32 = "TrackPopupMenu";
+    priv fn menu_end(menu: u64) -> i32 = "DestroyMenu";
+    priv fn window_process(h: u64, out: u64) -> u32 = "GetWindowThreadProcessId";
+    priv fn own_process() -> u32 = "GetCurrentProcessId";
+    priv fn peek(m: u64, h: u64, a: u32, b: u32, how: u32) -> i32 = "PeekMessageW";
+    priv fn post(h: u64, m: u32, w: u64, l: i64) -> i32 = "PostMessageW";
+    priv fn send(h: u64, m: u32, w: u64, l: i64) -> i64 = "SendMessageW";
+    priv fn translate(m: u64) -> i32 = "TranslateMessage";
+    priv fn dispatch(m: u64) -> i64 = "DispatchMessageW";
+    priv fn wait(n: u32, handles: u64, ms: u32, what: u32, how: u32) -> u32 = "MsgWaitForMultipleObjectsEx";
+    priv fn wait_for(handle: u64, ms: u32) -> u32 = "WaitForSingleObject";
+    priv fn close_handle(h: u64) -> i32 = "CloseHandle";
+    priv fn capture(h: u64) -> u64 = "SetCapture";
+    priv fn capture_end() -> i32 = "ReleaseCapture";
+    priv fn track(t: u64) -> i32 = "TrackMouseEvent";
+    priv fn pointer_load(module: u64, name: u64) -> u64 = "LoadCursorW";
+    priv fn pointer_set(c: u64) -> u64 = "SetCursor";
+    priv fn pointer(out: u64) -> i32 = "GetCursorPos";
+    priv fn pointer_info(out: u64) -> i32 = "GetCursorInfo";
+    priv fn key_now(k: i32) -> i16 = "GetAsyncKeyState";
+    priv fn key(k: i32) -> i16 = "GetKeyState";
+    priv fn hotkey(h: u64, id: i32, with: u32, key: u32) -> i32 = "RegisterHotKey";
+    priv fn hotkey_free(h: u64, id: i32) -> i32 = "UnregisterHotKey";
+    priv fn icon(module: u64, name: u64, kind: u32, w: i32, h: i32, how: u32) -> u64 = "LoadImageW";
+    priv fn accept_files(h: u64, on: i32) = "DragAcceptFiles";
+    priv fn dropped(d: u64, n: u32, out: u64, room: u32) -> u32 = "DragQueryFileW";
+    priv fn dropped_end(d: u64) = "DragFinish";
+
+    priv fn monitors(dc: u64, clip: u64, call: std.ffi.CFn<fn(u64, u64, u64, i64) -> i32>, to: i64) -> i32 = "EnumDisplayMonitors";
+    priv fn monitor_at(point: u64, how: u32) -> u64 = "MonitorFromPoint";
+    priv fn monitor_of(h: u64, how: u32) -> u64 = "MonitorFromWindow";
+    priv fn monitor_info(m: u64, out: u64) -> i32 = "GetMonitorInfoW";
+    priv fn monitor_dpi(m: u64, kind: i32, x: u64, y: u64) -> i32 = "GetDpiForMonitor";
+    priv fn thumb(to: u64, from: u64, out: u64) -> i32 = "DwmRegisterThumbnail";
+    priv fn thumb_size(t: u64, out: u64) -> i32 = "DwmQueryThumbnailSourceSize";
+    priv fn thumb_set(t: u64, how: u64) -> i32 = "DwmUpdateThumbnailProperties";
+    priv fn thumb_end(t: u64) -> i32 = "DwmUnregisterThumbnail";
+
+    priv fn dc(h: u64) -> u64 = "GetDC";
+    priv fn dc_free(h: u64, dc: u64) -> i32 = "ReleaseDC";
+    priv fn dc_like(dc: u64) -> u64 = "CreateCompatibleDC";
+    priv fn dc_delete(dc: u64) -> i32 = "DeleteDC";
+    priv fn dib(dc: u64, info: u64, how: u32, out: u64, file: u64, at: u32) -> u64 = "CreateDIBSection";
+    priv fn choose(dc: u64, o: u64) -> u64 = "SelectObject";
+    priv fn delete(o: u64) -> i32 = "DeleteObject";
+    priv fn stretch_how(dc: u64, how: i32) -> i32 = "SetStretchBltMode";
+    priv fn stretch(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, sx: i32, sy: i32, sw: i32, sh: i32, how: u32) -> i32 = "StretchBlt";
+    priv fn icon_parts(c: u64, out: u64) -> i32 = "GetIconInfo";
+    priv fn icon_draw(dc: u64, x: i32, y: i32, c: u64, w: i32, h: i32, step: u32, brush: u64, how: u32) -> i32 = "DrawIconEx";
+    priv fn object(o: u64, n: i32, out: u64) -> i32 = "GetObjectW";
+
+    priv fn file(name: u64, rights: u32, share: u32, safety: u64, how: u32, flags: u32, like: u64) -> i64 = "CreateFileW";
+    priv fn file_size(f: i64, out: u64) -> i32 = "GetFileSizeEx";
+    priv fn file_read(f: i64, to: u64, n: u32, read: u64, overlap: u64) -> i32 = "ReadFile";
+    priv fn file_write(f: i64, @ptr from: [u8], n: u32, wrote: u64, overlap: u64) -> i32 = "WriteFile";
+    priv fn file_close(f: i64) -> i32 = "CloseHandle";
+    priv fn file_delete(name: u64) -> i32 = "DeleteFileW";
+    priv fn file_move(from: u64, to: u64, how: u32) -> i32 = "MoveFileExW";
+    priv fn file_about(name: u64) -> u32 = "GetFileAttributesW";
+    priv fn folder(name: u64, safety: u64) -> i32 = "CreateDirectoryW";
+    priv fn list_first(name: u64, out: u64) -> i64 = "FindFirstFileW";
+    priv fn list_next(l: i64, out: u64) -> i32 = "FindNextFileW";
+    priv fn list_end(l: i64) -> i32 = "FindClose";
+    priv fn ask_open(how: u64) -> i32 = "GetOpenFileNameW";
+    priv fn ask_save(how: u64) -> i32 = "GetSaveFileNameW";
+    priv fn run_file(h: u64, verb: u64, file: u64, args: u64, folder: u64, how: i32) -> u64 = "ShellExecuteW";
+    priv fn known_folder(id: u64, flags: u32, who: u64, out: u64) -> i32 = "SHGetKnownFolderPath";
+
+    priv fn process(app: u64, line: u64, a: u64, b: u64, inherit: i32, flags: u32, env: u64, folder: u64, start: u64, out: u64) -> i32 = "CreateProcessW";
+    priv fn process_end(p: u64, code: u32) -> i32 = "TerminateProcess";
+    priv fn shared(file: i64, safety: u64, how: u32, high: u32, low: u32, name: u64) -> u64 = "CreateFileMappingW";
+    priv fn shared_view(h: u64, how: u32, high: u32, low: u32, n: u64) -> u64 = "MapViewOfFile";
+
+    priv fn clip_open(h: u64) -> i32 = "OpenClipboard";
+    priv fn clip_close() -> i32 = "CloseClipboard";
+    priv fn clip_get(kind: u32) -> u64 = "GetClipboardData";
+    priv fn clip_empty() -> i32 = "EmptyClipboard";
+    priv fn clip_set(kind: u32, h: u64) -> u64 = "SetClipboardData";
+    priv fn global(how: u32, n: u64) -> u64 = "GlobalAlloc";
+    priv fn global_lock(h: u64) -> u64 = "GlobalLock";
+    priv fn global_unlock(h: u64) -> i32 = "GlobalUnlock";
+    priv fn global_size(h: u64) -> u64 = "GlobalSize";
+    priv fn stream(h: u64, free: i32, out: u64) -> i32 = "CreateStreamOnHGlobal";
+    priv fn stream_memory(s: u64, out: u64) -> i32 = "GetHGlobalFromStream";
+
+    priv fn graphics(card: u64, kind: u32, soft: u64, flags: u32, levels: u64, n: u32, sdk: u32, device: u64, level: u64, context: u64) -> i32 = "D3D11CreateDevice";
+    priv fn painter(kind: u32, id: u64, options: u64, out: u64) -> i32 = "D2D1CreateFactory";
+    priv fn composer(device: u64, id: u64, out: u64) -> i32 = "DCompositionCreateDevice";
+    priv fn writer(kind: u32, id: u64, out: u64) -> i32 = "DWriteCreateFactory";
+    priv fn graphics_for_capture(dxgi: u64, out: u64) -> i32 = "CreateDirect3D11DeviceFromDXGIDevice";
+    priv fn letters_new(from: u64, n: u32, out: u64) -> i32 = "WindowsCreateString";
+    priv fn letters_free(h: u64) -> i32 = "WindowsDeleteString";
+    priv fn factory(name: u64, id: u64, out: u64) -> i32 = "RoGetActivationFactory";
+
+    priv fn media_start(version: u32, how: u32) -> i32 = "MFStartup";
+    priv fn media_manager(token: u64, out: u64) -> i32 = "MFCreateDXGIDeviceManager";
+    priv fn media_attributes(out: u64, n: u32) -> i32 = "MFCreateAttributes";
+    priv fn media_type(out: u64) -> i32 = "MFCreateMediaType";
+    priv fn media_sample(out: u64) -> i32 = "MFCreateSample";
+    priv fn media_buffer(n: u32, out: u64) -> i32 = "MFCreateMemoryBuffer";
+    priv fn media_reader(name: u64, how: u64, out: u64) -> i32 = "MFCreateSourceReaderFromURL";
+    priv fn media_reader_of(source: u64, how: u64, out: u64) -> i32 = "MFCreateSourceReaderFromMediaSource";
+    priv fn media_devices(how: u64, out: u64, n: u64) -> i32 = "MFEnumDeviceSources";
+    priv fn media_writer(name: u64, stream: u64, how: u64, out: u64) -> i32 = "MFCreateSinkWriterFromURL";
+    priv fn media_allocator(id: u64, out: u64) -> i32 = "MFCreateVideoSampleAllocatorEx";
+
+    priv fn parts_begin(file: u64, clean: i32) -> u64 = "BeginUpdateResourceW";
+    priv fn part_put(h: u64, kind: u64, name: u64, language: u16, @ptr data: [u8], n: u32) -> i32 = "UpdateResourceW";
+    priv fn parts_end(h: u64, forget: i32) -> i32 = "EndUpdateResourceW";
+    @c_symbol("bs_window") priv fn procedure() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>;
+    @c_symbol("bs_monitor") priv fn monitor_call() -> std.ffi.CFn<fn(u64, u64, u64, i64) -> i32>;
+}
+
+/// Calls into objects of Windows. `f` comes from `at`; the rest is what that method takes.
+/// Numbers with a fraction behind the fourth place travel as their bits (`fb`), because they lie on the stack there.
+pub shareable extern service Com {
+    @indirect priv fn c0(f: u64, me: u64) -> i32;
+    @indirect priv fn c1(f: u64, me: u64, a: u64) -> i32;
+    @indirect priv fn c2(f: u64, me: u64, a: u64, b: u64) -> i32;
+    @indirect priv fn c3(f: u64, me: u64, a: u64, b: u64, c: u64) -> i32;
+    @indirect priv fn c4(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64) -> i32;
+    @indirect priv fn c5(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> i32;
+    @indirect priv fn c6(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64) -> i32;
+    @indirect priv fn c7(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64) -> i32;
+    @indirect priv fn c8(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64, i: u64) -> i32;
+    @indirect priv fn handle(f: u64, me: u64) -> u64;
+    @indirect priv fn two(f: u64, me: u64, x: f32, y: f32) -> i32;
+    @indirect priv fn hit(f: u64, me: u64, x: f32, y: f32, a: u64, b: u64, c: u64) -> i32;
+    @indirect priv fn edge(f: u64, me: u64, what: u64, ink: u64, width: f32, style: u64) -> i32;
+    @indirect priv fn picture(f: u64, me: u64, what: u64, to: u64, alpha: f32, how: u64, from: u64, turn: u64) -> i32;
+    @indirect priv fn pixels(f: u64, me: u64, to: u64, @ptr data: [u32], row: u64) -> i32;
+    @indirect priv fn rows(f: u64, me: u64, n: u64, row: u64, size: u64, @ptr data: [u32]) -> i32;
+}
+
+/// What the window procedure may use: it runs inside Windows, where nothing else is at hand.
+pub shareable extern service Inside {
+    priv fn plain(h: u64, m: u32, w: u64, l: i64) -> i64 = "DefWindowProcW";
+    priv fn thread() -> u32 = "GetCurrentThreadId";
+    priv fn tell(thread: u32, m: u32, w: u64, l: i64) -> i32 = "PostThreadMessageW";
+}
+priv const TOLD: u32 = 0x8001u32
+priv const TRAY: u32 = 0x8002u32
+/// Some messages come straight to the window and not through the queue. They are passed on to it, so that `Window.next` sees all.
+@c_fn("bs_window")
+pub fn window_procedure(h: u64, m: u32, w: u64, l: i64) -> i64 {
+    provide { Inside } {
+        // WM_CLOSE, WM_SIZE, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_ACTIVATE, WM_QUERYENDSESSION
+        if m == 0x10u32 { let _ = Inside.tell(Inside.thread(), TOLD, 0x10, l); return 0i64 }
+        // The sign beside the clock, and Explorer telling every window that it began anew.
+        if m == TRAY { let _ = Inside.tell(Inside.thread(), TRAY, w, l); return 0i64 }
+        if m >= 0xC000u32 { let _ = Inside.tell(Inside.thread(), TRAY, 0, 0i64) }
+        // WM_ERASEBKGND: everything is drawn by the program itself.
+        if m == 0x14u32 { return 1i64 }
+        if m == 0x05u32 || m == 0x2E0u32 || m == 0x232u32 || m == 0x06u32 { let _ = Inside.tell(Inside.thread(), TOLD, m.to_u64() | ((w & 0xFFFF) << 16), l) }
+        // WM_SETCURSOR inside the window: the program chooses the pointer.
+        if m == 0x20u32 && (l & 0xFFFFi64) == 1i64 { return 1i64 }
+        // The bar has no title, and a click must not take the keyboard from the program that is recorded.
+        if m == 0x21u32 && l == 0x7FFFFFFFi64 { return 3i64 }
+        Inside.plain(h, m, w, l)
+    }
+}
+/// Notes the handle of each screen: the first number at `to` is how many there are.
+@c_fn("bs_monitor")
+pub fn monitor_procedure(m: u64, _dc: u64, _box: u64, to: i64) -> i32 {
+    provide { std.Unsafe } {
+        let at = to.to_u64()
+        let n = get_long(at)
+        if n < 16 { put_long(at + 8 + n * 8, m); put_long(at, n + 1) }
+        1i32
+    }
+}
+
+priv fn put(at: u64, v: u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at).write(v) }
+priv fn put_i(at: u64, v: i32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<i32>(at).write(v) }
+priv fn put_short(at: u64, v: u16) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u16>(at).write(v) }
+priv fn put_f(at: u64, v: f64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f32>(at).write(v.to_f32()) }
+priv fn put_long(at: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).write(v) }
+priv fn get(at: u64) -> u32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(at).read() }
+priv fn get_i(at: u64) -> i32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<i32>(at).read() }
+priv fn get_short(at: u64) -> u16 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u16>(at).read() }
+priv fn get_f(at: u64) -> f64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<f32>(at).read().to_f64() }
+priv fn get_long(at: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(at).read() }
+priv fn wipe(at: u64, n: u64) needs { std.Unsafe } { for i in 0..n / 8 { put_long(at + i * 8, 0) } }
+priv fn put_id(at: u64, id: (u64, u64)) -> u64 needs { std.Unsafe } { put_long(at, id.0); put_long(at + 8, id.1); at }
+/// The bits of a short number with a fraction, for places on the stack.
+priv fn fb(v: f64) -> u64 { std.f32.to_bits(v.to_f32()).to_u64() }
+
+/// Text the way Windows wants it, with a 0 behind it. Returns how many units it has.
+priv fn put_text(at: u64, room: u64, s: str) -> u64 needs { std.Unsafe } {
+    let (i, n) = (0u64, 0u64)
+    while i < s.len() && n + 3 < room {
+        let d = std.text.decode_char(s, i)
+        i = i + d.len
+        let c: u32 = d.c
+        if c < 0x10000u32 { put_short(at + n * 2, c.to_u16()); n = n + 1 }
+        else {
+            put_short(at + n * 2, (0xD800u32 + ((c - 0x10000u32) >> 10u32)).to_u16())
+            put_short(at + n * 2 + 2, (0xDC00u32 + ((c - 0x10000u32) & 0x3FFu32)).to_u16())
+            n = n + 2
+        }
+    }
+    put_short(at + n * 2, 0u16)
+    n
+}
+/// Text from Windows, up to its 0.
+priv fn get_text(at: u64, room: u64) -> str needs { std.Unsafe } {
+    let s = ""
+    let i: u64 = 0
+    while at != 0 && i < room {
+        let c = get_short(at + i * 2).to_u32()
+        i = i + 1
+        if c == 0u32 { break }
+        if c >= 0xD800u32 && c < 0xDC00u32 && i < room {
+            let low = get_short(at + i * 2).to_u32()
+            if low >= 0xDC00u32 && low < 0xE000u32 { i = i + 1; c = 0x10000u32 + ((c - 0xD800u32) << 10u32) + (low - 0xDC00u32) } else { c = 0xFFFDu32 }
+        } else if c >= 0xD800u32 && c < 0xE000u32 { c = 0xFFFDu32 }
+        s.push_scalar(c)
+    }
+    s
+}
+
+/// Where method number `n` of an object is.
+priv fn at(me: u64, n: u64) -> u64 needs { std.Unsafe } { get_long(get_long(me) + n * 8) }
+priv fn let_go(me: u64) needs { Com, std.Unsafe } { if me != 0 { let _ = Com.c0(at(me, 2), me) } }
+/// The same object under another of its names, or 0.
+priv fn as_kind(m: u64, me: u64, id: (u64, u64)) -> u64 needs { Com, std.Unsafe } {
+    if me == 0 { return 0 }
+    put_long(m + 24, 0)
+    if Com.c2(at(me, 0), me, put_id(m, id), m + 24) < 0i32 { 0 } else { get_long(m + 24) }
+}
+
+/// Memory shared with Windows: 0 for structures, 512 for answers, 1024 for small lists, 4096 for text, 32768 for more text.
+priv const BIG: u64 = 131072
+priv const OUT: u64 = 512
+priv const LIST: u64 = 1024
+priv const TEXT: u64 = 4096
+priv const TEXT2: u64 = 32768
+priv const TEXT_ROOM: u64 = 8000
+
+/// Time since the start of Windows in units of a ten millionth of a second, as its cameras and sound cards count it.
+priv fn now_hns(m: u64) -> i64 needs { Os, std.Unsafe } {
+    let _ = Os.ticks(m + OUT)
+    let t = get_long(m + OUT)
+    let _ = Os.tick_rate(m + OUT)
+    let rate = get_long(m + OUT)
+    ((t / rate) * 10000000 + (t % rate) * 10000000 / rate).to_i64()
+}
+priv fn now_s(m: u64) -> f64 needs { Os, std.Unsafe } { now_hns(m).to_f64() / 10000000.0 }
+/// Milliseconds since 1970.
+priv fn date_ms(m: u64) -> u64 needs { Os, std.Unsafe } { Os.file_time(m + OUT); get_long(m + OUT) / 10000 - 11644473600000 }
+
+priv fn read_file(m: u64, name: str) -> Option<Vec<u8>> needs { Os, std.Unsafe } {
+    let _ = put_text(m + TEXT, TEXT_ROOM, name)
+    let f = Os.file(m + TEXT, 0x80000000u32, 7u32, 0, 3u32, 0u32, 0)
+    if f == -1i64 { return .None }
+    defer { let _ = Os.file_close(f) }
+    if Os.file_size(f, m + OUT) == 0i32 { return .None }
+    let n = get_long(m + OUT)
+    if n > 1000000000 { return .None }
+    let room = Os.memory(n + 1)
+    defer { Os.memory_free(room) }
+    if Os.file_read(f, room, n.to_u32(), m + OUT, 0) == 0i32 || get(m + OUT).to_u64() != n { return .None }
+    let out = Vec.filled<u8>(n, 0u8)
+    if n > 0 { let _ = Os.copy_out(mut out.slice_mut(0, n), room, n) }
+    .Some(out)
+}
+priv fn read_words(m: u64, name: str) -> Option<str> needs { Os, std.Unsafe } {
+    let .Some(b) = read_file(m, name) else { return .None }
+    let s: Option<str> = try std.text.from_utf8(b)
+    s
+}
+/// Writes beside the old file first and swaps them then, so that a crash never leaves half a file.
+priv fn write_file(m: u64, name: str, data: [u8]) -> bool needs { Os, std.Unsafe } {
+    let _ = put_text(m + TEXT, TEXT_ROOM, "$name.part")
+    let f = Os.file(m + TEXT, 0x40000000u32, 0u32, 0, 2u32, 0x80u32, 0)
+    if f == -1i64 { return false }
+    let good = data.len() == 0 || (Os.file_write(f, data, data.len().to_u32(), m + OUT, 0) != 0i32 && get(m + OUT).to_u64() == data.len())
+    let _ = Os.file_close(f)
+    let _ = put_text(m + TEXT2, TEXT_ROOM, name)
+    good && Os.file_move(m + TEXT, m + TEXT2, 9u32) != 0i32
+}
+priv fn file_exists(m: u64, name: str) -> bool needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, name); let a = Os.file_about(m + TEXT); a != 0xFFFFFFFFu32 && (a & 16u32) == 0u32 }
+priv fn make_folder(m: u64, name: str) needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, name); let _ = Os.folder(m + TEXT, 0) }
+priv fn delete_file(m: u64, name: str) needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, name); let _ = Os.file_delete(m + TEXT) }
+/// Names in a folder that end in `tail`.
+priv fn list_files(m: u64, folder: str, tail: str) -> Vec<str> needs { Os, std.Unsafe } {
+    let out: Vec<str> = []
+    let _ = put_text(m + TEXT, TEXT_ROOM, "$folder\\*$tail")
+    let l = Os.list_first(m + TEXT, m + LIST)
+    if l == -1i64 { return out }
+    loop {
+        if (get(m + LIST) & 16u32) == 0u32 { let s = get_text(m + LIST + 44, 260); if s.ends_with(tail) { out.push(s) } }
+        if Os.list_next(l, m + LIST) == 0i32 { break }
+    }
+    let _ = Os.list_end(l)
+    out
+}
+priv fn own_path(m: u64) -> str needs { Os, std.Unsafe } { let _ = Os.module_file(0, m + TEXT, 4000u32); get_text(m + TEXT, 4000) }
+priv fn folder_of(name: str) -> str {
+    let i = name.len()
+    while i > 0 { if name.byte(i - 1) == 92u8 || name.byte(i - 1) == 47u8 { return name[0..i - 1].clone() }; i = i - 1 }
+    ""
+}
+priv fn name_of(name: str) -> str {
+    let i = name.len()
+    while i > 0 { if name.byte(i - 1) == 92u8 || name.byte(i - 1) == 47u8 { return name[i..name.len()].clone() }; i = i - 1 }
+    name.clone()
+}
+/// Without the last dot and what follows it.
+priv fn stem_of(name: str) -> str {
+    let i = name.len()
+    while i > 0 { if name.byte(i - 1) == 46u8 { return name[0..i - 1].clone() }; if name.byte(i - 1) == 92u8 { break }; i = i - 1 }
+    name.clone()
+}
+
+/// Starts another copy of this program with these words. Returns its handle, or 0.
+priv fn start_copy(m: u64, words: str) -> u64 needs { Os, std.Unsafe } {
+    let me = own_path(m)
+    let _ = put_text(m + TEXT, TEXT_ROOM, "\"$me\" $words")
+    wipe(m, 104)
+    put(m, 104u32)
+    if Os.process(0, m + TEXT, 0, 0, 0i32, 0x08000000u32, 0, 0, m, m + OUT) == 0i32 { return 0 }
+    let _ = Os.close_handle(get_long(m + OUT + 8))
+    get_long(m + OUT)
+}
+priv fn has_ended(p: u64) -> bool needs { Os } { p == 0 || Os.wait_for(p, 0u32) == 0u32 }
+
+/// A few numbers that two copies of the program share, by name. `Board` 0..64 are long numbers, text is from 1024 on.
+struct Board { place: u64 }
+priv const BOARD: u32 = 65536u32
+priv fn board_open(m: u64, name: str) -> Option<Board> needs { Os, std.Unsafe } {
+    let _ = put_text(m + TEXT, 200, "Local\\bloodscreen-$name")
+    let h = Os.shared(-1i64, 0, 4u32, 0u32, BOARD, m + TEXT)
+    if h == 0 { return .None }
+    let place = Os.shared_view(h, 0xF001Fu32, 0u32, 0u32, 0)
+    if place == 0 { .None } else { .Some(Board { place }) }
+}
+fn Board.get(b: Board, n: u64) -> i64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<i64>(b.place + n * 8).read() }
+fn Board.set(b: Board, n: u64, v: i64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<i64>(b.place + n * 8).write(v) }
+fn Board.words(b: Board) -> str needs { std.Unsafe } { get_text(b.place + 1024, 4000) }
+fn Board.say(b: Board, s: str) needs { std.Unsafe } { let _ = put_text(b.place + 1024, 4000, s) }
+
+priv fn clip_text(m: u64, h: u64) -> str needs { Os, std.Unsafe } {
+    if Os.clip_open(h) == 0i32 { return "" }
+    let s = ""
+    let g = Os.clip_get(13u32)
+    if g != 0 { let p = Os.global_lock(g); if p != 0 { s = get_text(p, 20000); let _ = Os.global_unlock(g) } }
+    let _ = Os.clip_close()
+    s
+}
+priv fn clip_put(m: u64, h: u64, s: str) needs { Os, std.Unsafe } {
+    if Os.clip_open(h) == 0i32 { return }
+    let _ = Os.clip_empty()
+    let g = Os.global(2u32, s.len() * 2 + 8)
+    let p = Os.global_lock(g)
+    if p != 0 { let _ = put_text(p, s.len() + 4, s); let _ = Os.global_unlock(g); let _ = Os.clip_set(13u32, g) }
+    let _ = Os.clip_close()
+}
+
+/// Asks where a file is or shall go. `kinds` is a list like "Videos|*.mp4;*.mov".
+priv fn ask_file(m: u64, h: u64, save: bool, kinds: str, name: str, folder: str, tail: str) -> Option<str> needs { Os, std.Unsafe } {
+    let list = m + 65536
+    let n = put_text(list, 1000, kinds)
+    for i in 0..n { if get_short(list + i * 2) == 124u16 { put_short(list + i * 2, 0u16) } }
+    put_long(list + n * 2, 0)
+    let file = m + TEXT2
+    let _ = put_text(file, 4000, name)
+    let start = m + TEXT
+    let _ = put_text(start, 2000, folder)
+    let end = m + LIST
+    let _ = put_text(end, 100, tail)
+    wipe(m, 152)
+    put(m, 152u32)
+    put_long(m + 8, h)
+    put_long(m + 24, list)
+    put(m + 44, 1u32)
+    put_long(m + 48, file)
+    put(m + 56, 4000u32)
+    if folder != "" { put_long(m + 80, start) }
+    // Explorer look, no change of folder; ask before overwriting, or the file must exist.
+    put(m + 96, 0x80000u32 | 8u32 | (if save { 2u32 } else { 0x1000u32 }))
+    put_long(m + 104, end)
+    let good = if save { Os.ask_save(m) } else { Os.ask_open(m) }
+    if good == 0i32 { .None } else { .Some(get_text(file, 4000)) }
+}
+
+/// Asks for any colour, starting from this one.
+priv fn ask_colour(m: u64, h: u64, now: u32) -> Option<u32> needs { Os, std.Unsafe } {
+    wipe(m, 80)
+    wipe(m + LIST, 64)
+    put(m, 72u32)
+    put_long(m + 8, h)
+    // Windows counts blue, green, red.
+    put(m + 24, ((now & 255u32) << 16u32) | (now & 0xFF00u32) | ((now >> 16u32) & 255u32))
+    put_long(m + 32, m + LIST)
+    put(m + 40, 0x103u32)
+    if Os.colour_ask(m) == 0i32 { return .None }
+    let c = get(m + 24)
+    .Some(0xff000000u32 | ((c & 255u32) << 16u32) | (c & 0xFF00u32) | ((c >> 16u32) & 255u32))
+}
+/// Fetches a file from the internet. Only used when the user adds a font.
+priv fn fetch_file(m: u64, address: str, file: str) -> bool needs { Os, std.Unsafe } {
+    // A plain name, as Google sends browsers other kinds of fonts than Windows can read.
+    let name = std.bytes.of_str("bloodscreen")
+    let _ = Os.copy_in(m + LIST, name.view_of(), 11)
+    let _ = Os.fetch_as(0x10000001u32, m + LIST, 11u32, 0u32)
+    let _ = put_text(m + TEXT, TEXT_ROOM, address)
+    let _ = put_text(m + TEXT2, TEXT_ROOM, file)
+    Os.fetch(0, m + TEXT, m + TEXT2, 0u32, 0) >= 0i32
+}

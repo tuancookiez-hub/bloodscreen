@@ -1,0 +1,272 @@
+/// What the user makes: a recording and how it shall look. Kept in the same files as OpenScreen's projects.
+/// Times are in milliseconds of the recording, places in parts of the whole (0 to 1), as there.
+namespace bloodscreen
+
+struct Zoom { id: str, start: f64, end: f64, depth: u64 = 3, scale: f64 = 1.8, x: f64 = 0.5, y: f64 = 0.5, follow: bool = false, tilt: str = "", wand: bool = false }
+struct Cut { id: str, start: f64, end: f64 }
+struct Pace { id: str, start: f64, end: f64, speed: f64 = 1.5 }
+/// Something laid over the film: text, a picture, an arrow or a blurred part.
+struct Note {
+    id: str, start: f64, end: f64, kind: str = "text", content: str = "", text: str = "", image: str = ""
+    x: f64 = 50.0, y: f64 = 50.0, w: f64 = 30.0, h: f64 = 20.0, z: f64 = 1.0, caption: bool = false
+    colour: str = "#ffffff", back: str = "transparent", size: f64 = 32.0, family: str = "Inter", bold: bool = true, slant: bool = false, line: bool = false, align: str = "center", moves: str = "none"
+    arrow: str = "right", ink: str = "#C1121F", stroke: f64 = 4.0
+    shape: str = "rectangle", dark: bool = false, strength: f64 = 12.0, block: f64 = 12.0, points: Vec<(f64, f64)> = []
+}
+struct Look {
+    wallpaper: str = "/wallpapers/wallpaper1.jpg", shadow: f64 = 0.0, soft_back: bool = false, waveform: bool = true, streak: f64 = 0.0, radius: f64 = 0.0, padding: f64 = 50.0
+    crop_x: f64 = 0.0, crop_y: f64 = 0.0, crop_w: f64 = 1.0, crop_h: f64 = 1.0
+    zooms: Vec<Zoom> = [], wand: bool = true, follow_all: bool = false, cuts: Vec<Cut> = [], paces: Vec<Pace> = [], notes: Vec<Note> = []
+    aspect: str = "16:9", cam_layout: str = "picture-in-picture", cam_shape: str = "rectangle", cam_mirror: bool = false, cam_shrink: bool = true, cam_size: f64 = 25.0, cam_at: Option<(f64, f64)> = .None
+    quality: str = "good", format: str = "mp4", gif_rate: f64 = 15.0, gif_loop: bool = true, gif_size: str = "medium"
+    theme: str = "default", pointer: bool = true, pointer_size: f64 = 3.0, smooth: f64 = 0.67, pointer_streak: f64 = 0.35, bounce: f64 = 2.5, keep_in: bool = false
+}
+struct Project { video: str, webcam: str = "", capture: str = "", look: Look = Look {} }
+
+priv const ASPECTS: [str; 8] = ["16:9", "9:16", "1:1", "4:3", "4:5", "16:10", "10:16", "native"]
+/// How wide the film is for its height.
+priv fn aspect_of(l: Look, w: f64, h: f64) -> f64 {
+    if l.aspect == "native" { let r = (w * l.crop_w) / std.f64.max(h * l.crop_h, 1.0); return if r > 0.0 { r } else { 16.0 / 9.0 } }
+    let p = l.aspect.split(":")
+    if p.len() != 2 { return 16.0 / 9.0 }
+    (std.num.parse_f64(p[0]) ?? 16.0) / std.f64.max(std.num.parse_f64(p[1]) ?? 9.0, 1.0)
+}
+priv const DEPTHS: [f64; 6] = [1.25, 1.5, 1.8, 2.2, 3.5, 5.0]
+priv fn depth_scale(d: u64) -> f64 { DEPTHS[std.num.clamp(d, 1, 6) - 1] }
+priv fn limit(v: f64, lo: f64, hi: f64) -> f64 { if v != v { lo } else { std.f64.max(lo, std.f64.min(v, hi)) } }
+
+/// The next free name, such as zoom-4.
+priv fn next_id(prefix: str, ids: Vec<str>) -> str {
+    let most: u64 = 0
+    for i in ids { if i.starts_with("$prefix-") { let n = std.num.parse_u64(i[prefix.len() + 1..i.len()]) ?? 0; if n > most { most = n } } }
+    "$prefix-${most + 1}"
+}
+
+priv fn read_span(c: std.json.Cursor) -> (str, f64, f64) fails { std.json.Bad } {
+    let a = std.f64.round(c.f64_or("startMs", 0.0)?)
+    let b = std.f64.round(c.f64_or("endMs", a + 1000.0)?)
+    let start = std.f64.max(0.0, std.f64.min(a, b))
+    (c.str_or("id", "")?, start, std.f64.max(start + 1.0, b))
+}
+priv fn is_object(c: Option<std.json.Cursor>) -> bool fails { std.json.Bad } { if c is .Some(o) { o.kind()? is .Object } else { false } }
+
+priv fn read_note(c: std.json.Cursor, n: u64) -> Note fails { std.json.Bad } {
+    let (id, start, end) = read_span(c)?
+    let a = Note { id, start, end, z: (n + 1).to_f64() }
+    let kind = c.str_or("type", "text")?
+    a.kind = if kind == "image" || kind == "figure" || kind == "blur" { kind } else { "text" }
+    a.content = c.str_or("content", "")?
+    a.text = c.str_or("textContent", "")?
+    a.image = c.str_or("imageContent", "")?
+    a.caption = c.str_or("annotationSource", "")? == "auto-caption"
+    a.z = c.f64_or("zIndex", a.z)?
+    if c.get_field("position")? is .Some(p) { a.x = limit(p.f64_or("x", 50.0)?, 0.0, 100.0); a.y = limit(p.f64_or("y", 50.0)?, 0.0, 100.0) }
+    if c.get_field("size")? is .Some(p) { a.w = limit(p.f64_or("width", 30.0)?, 1.0, 200.0); a.h = limit(p.f64_or("height", 20.0)?, 1.0, 200.0) }
+    let style = c.get_field("style")?
+    if is_object(style)? && style is .Some(s) {
+        a.colour = s.str_or("color", "#ffffff")?
+        a.back = s.str_or("backgroundColor", "transparent")?
+        a.size = s.f64_or("fontSize", 32.0)?
+        a.family = s.str_or("fontFamily", "Inter")?
+        a.bold = s.str_or("fontWeight", "bold")? == "bold"
+        a.slant = s.str_or("fontStyle", "normal")? == "italic"
+        a.line = s.str_or("textDecoration", "none")? == "underline"
+        a.align = s.str_or("textAlign", "center")?
+        a.moves = s.str_or("textAnimation", "none")?
+    }
+    let figure = c.get_field("figureData")?
+    if is_object(figure)? && figure is .Some(s) { a.arrow = s.str_or("arrowDirection", "right")?; a.ink = s.str_or("color", "#34B27B")?; a.stroke = s.f64_or("strokeWidth", 4.0)? }
+    let blur = c.get_field("blurData")?
+    if is_object(blur)? && blur is .Some(s) {
+        a.shape = s.str_or("shape", "rectangle")?
+        a.dark = s.str_or("color", "white")? == "black"
+        a.strength = limit(s.f64_or("intensity", 12.0)?, 2.0, 40.0)
+        a.block = limit(s.f64_or("blockSize", 12.0)?, 4.0, 48.0)
+        if s.get_field("freehandPoints")? is .Some(found) { let list = found; if list.kind()? is .Array { while list.next_elem()? is .Some(p) { a.points.push((limit(p.f64_or("x", 0.0)?, 0.0, 100.0), limit(p.f64_or("y", 0.0)?, 0.0, 100.0))) } } }
+    }
+    a
+}
+priv fn read_look(c: std.json.Cursor) -> Look fails { std.json.Bad } {
+    let l = Look {}
+    l.wallpaper = c.str_or("wallpaper", l.wallpaper)?
+    // Old projects name the file on the computer they were made on.
+    if l.wallpaper.starts_with("file://") && l.wallpaper.contains("/wallpapers/wallpaper") { l.wallpaper = "/wallpapers/${name_of(l.wallpaper)}" }
+    l.shadow = limit(c.f64_or("shadowIntensity", 0.0)?, 0.0, 1.0)
+    l.soft_back = c.bool_or("showBlur", false)?
+    l.waveform = c.bool_or("showTrimWaveform", true)?
+    l.streak = limit(c.f64_or("motionBlurAmount", 0.0)?, 0.0, 1.0)
+    l.radius = limit(c.f64_or("borderRadius", 0.0)?, 0.0, 200.0)
+    l.padding = limit(c.f64_or("padding", 50.0)?, 0.0, 100.0)
+    if c.get_field("cropRegion")? is .Some(r) {
+        l.crop_x = limit(r.f64_or("x", 0.0)?, 0.0, 0.99); l.crop_y = limit(r.f64_or("y", 0.0)?, 0.0, 0.99)
+        l.crop_w = limit(r.f64_or("width", 1.0)?, 0.01, 1.0 - l.crop_x); l.crop_h = limit(r.f64_or("height", 1.0)?, 0.01, 1.0 - l.crop_y)
+    }
+    if c.get_field("zoomRegions")? is .Some(found) { let list = found; if list.kind()? is .Array { while list.next_elem()? is .Some(z) {
+        let (id, start, end) = read_span(z)?
+        let depth = z.u64_or("depth", 3)?
+        let one = Zoom { id, start, end, depth: if depth >= 1 && depth <= 6 { depth } else { 3 } }
+        one.scale = limit(z.f64_or("customScale", depth_scale(one.depth))?, 1.0, 5.0)
+        if z.get_field("focus")? is .Some(f) { one.x = limit(f.f64_or("cx", 0.5)?, 0.0, 1.0); one.y = limit(f.f64_or("cy", 0.5)?, 0.0, 1.0) }
+        one.follow = z.str_or("focusMode", "manual")? == "auto"
+        one.wand = z.str_or("source", "manual")? == "auto"
+        one.tilt = z.str_or("rotationPreset", "")?
+        l.zooms.push(one)
+    } } }
+    l.wand = c.bool_or("autoZoomEnabled", true)?
+    l.follow_all = c.bool_or("autoFocusAll", false)?
+    if c.get_field("trimRegions")? is .Some(found) { let list = found; if list.kind()? is .Array { while list.next_elem()? is .Some(z) { let (id, start, end) = read_span(z)?; l.cuts.push(Cut { id, start, end }) } } }
+    if c.get_field("speedRegions")? is .Some(found) { let list = found; if list.kind()? is .Array { while list.next_elem()? is .Some(z) { let (id, start, end) = read_span(z)?; let s = z.f64_or("speed", 1.5)?; l.paces.push(Pace { id, start, end, speed: if s >= 0.1 && s <= 16.0 { s } else { 1.5 } }) } } }
+    if c.get_field("annotationRegions")? is .Some(found) { let list = found; if list.kind()? is .Array { while list.next_elem()? is .Some(z) { let n = l.notes.len(); l.notes.push(read_note(z, n)?) } } }
+    let aspect = c.str_or("aspectRatio", "16:9")?
+    for a in ASPECTS { if a == aspect { l.aspect = aspect.clone() } }
+    l.cam_layout = c.str_or("webcamLayoutPreset", l.cam_layout)?
+    l.cam_shape = c.str_or("webcamMaskShape", l.cam_shape)?
+    l.cam_mirror = c.bool_or("webcamMirrored", false)?
+    l.cam_shrink = c.bool_or("webcamReactiveZoom", true)?
+    l.cam_size = limit(c.f64_or("webcamSizePreset", 25.0)?, 10.0, 50.0)
+    let place = c.get_field("webcamPosition")?
+    if is_object(place)? && place is .Some(p) { l.cam_at = .Some((limit(p.f64_or("cx", 0.5)?, 0.0, 1.0), limit(p.f64_or("cy", 0.5)?, 0.0, 1.0))) }
+    let q = c.str_or("exportQuality", "good")?
+    if q == "medium" || q == "source" { l.quality = q }
+    if c.str_or("exportFormat", "mp4")? == "gif" { l.format = "gif" }
+    let r = c.f64_or("gifFrameRate", 15.0)?
+    if r == 15.0 || r == 20.0 || r == 25.0 || r == 30.0 { l.gif_rate = r }
+    l.gif_loop = c.bool_or("gifLoop", true)?
+    let s = c.str_or("gifSizePreset", "medium")?
+    if s == "large" || s == "original" { l.gif_size = s }
+    l.theme = c.str_or("cursorTheme", "default")?
+    // OpenScreen forgets these when a project is closed. It passes over what it does not know.
+    if c.get_field("bloodscreen")? is .Some(b) {
+        l.pointer = b.bool_or("cursorShow", true)?
+        l.pointer_size = limit(b.f64_or("cursorSize", 3.0)?, 0.5, 10.0)
+        l.smooth = limit(b.f64_or("cursorSmoothing", 0.67)?, 0.0, 1.0)
+        l.pointer_streak = limit(b.f64_or("cursorMotionBlur", 0.35)?, 0.0, 1.0)
+        l.bounce = limit(b.f64_or("cursorClickBounce", 2.5)?, 0.0, 5.0)
+        l.keep_in = b.bool_or("cursorClipToBounds", false)?
+    }
+    l
+}
+priv fn read_project_inner(text: str) -> Option<Project> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(bytes.view_of())
+    let p = Project { video: "" }
+    if c.get_field("media")? is .Some(m) { p.video = m.str_or("screenVideoPath", "")?; p.webcam = m.str_or("webcamVideoPath", "")?; p.capture = m.str_or("cursorCaptureMode", "")? }
+    if p.video == "" { p.video = c.str_or("videoPath", "")? }
+    if p.video == "" { return .None }
+    if c.get_field("editor")? is .Some(e) { p.look = read_look(e)? }
+    .Some(p)
+}
+priv fn read_project(text: str) -> Option<Project> { read_project_inner(text) catch { _ => .None } }
+
+/// Text as JSON wants it, with its quotes.
+priv fn js(s: str) -> str { std.json.encode<str>(s) }
+priv fn num(v: f64) -> str { if v == std.f64.round(v) && std.f64.abs(v) < 1000000000000000.0 { "${v.to_i64()}" } else { "$v" } }
+priv fn whole(v: f64) -> str { "${std.f64.round(v).to_i64()}" }
+priv fn joined(l: Vec<str>) -> str { if l.len() == 0 { "[]" } else { "[\n      ${std.text.join(l, ",\n      ")}\n    ]" } }
+
+priv fn write_note(a: Note) -> str {
+    let s = "{ \"id\": ${js(a.id)}, \"startMs\": ${whole(a.start)}, \"endMs\": ${whole(a.end)}, \"type\": ${js(a.kind)}, \"content\": ${js(a.content)}"
+    if a.text != "" { s.push(", \"textContent\": ${js(a.text)}") }
+    if a.image != "" { s.push(", \"imageContent\": ${js(a.image)}") }
+    if a.caption { s.push(", \"annotationSource\": \"auto-caption\"") }
+    s.push(", \"position\": { \"x\": ${num(a.x)}, \"y\": ${num(a.y)} }, \"size\": { \"width\": ${num(a.w)}, \"height\": ${num(a.h)} }, \"zIndex\": ${num(a.z)}")
+    let (weight, style, deco) = (if a.bold { "bold" } else { "normal" }, if a.slant { "italic" } else { "normal" }, if a.line { "underline" } else { "none" })
+    s.push(", \"style\": { \"color\": ${js(a.colour)}, \"backgroundColor\": ${js(a.back)}, \"fontSize\": ${num(a.size)}, \"fontFamily\": ${js(a.family)}, \"fontWeight\": \"$weight\", \"fontStyle\": \"$style\", \"textDecoration\": \"$deco\", \"textAlign\": ${js(a.align)}, \"textAnimation\": ${js(a.moves)} }")
+    if a.kind == "figure" { s.push(", \"figureData\": { \"arrowDirection\": ${js(a.arrow)}, \"color\": ${js(a.ink)}, \"strokeWidth\": ${num(a.stroke)} }") }
+    if a.kind == "blur" {
+        let dots = ["{ \"x\": ${num(p.0)}, \"y\": ${num(p.1)} }" for p in a.points]
+        let colour = if a.dark { "black" } else { "white" }
+        s.push(", \"blurData\": { \"type\": \"mosaic\", \"shape\": ${js(a.shape)}, \"color\": \"$colour\", \"intensity\": ${num(a.strength)}, \"blockSize\": ${num(a.block)}")
+        if dots.len() > 0 { s.push(", \"freehandPoints\": [${std.text.join(dots, ", ")}]") }
+        s.push(" }")
+    }
+    s.push(" }")
+    s
+}
+priv fn write_project(p: Project) -> str {
+    let l = p.look.clone()
+    let zooms: Vec<str> = []
+    for z in l.zooms {
+        let s = "{ \"id\": ${js(z.id)}, \"startMs\": ${whole(z.start)}, \"endMs\": ${whole(z.end)}, \"depth\": ${z.depth}, \"customScale\": ${num(z.scale)}, \"focus\": { \"cx\": ${num(z.x)}, \"cy\": ${num(z.y)} }, \"focusMode\": \"${if z.follow { "auto" } else { "manual" }}\", \"source\": \"${if z.wand { "auto" } else { "manual" }}\""
+        if z.tilt != "" { s.push(", \"rotationPreset\": ${js(z.tilt)}") }
+        s.push(" }")
+        zooms.push(s)
+    }
+    let cuts = ["{ \"id\": ${js(z.id)}, \"startMs\": ${whole(z.start)}, \"endMs\": ${whole(z.end)} }" for z in l.cuts]
+    let paces = ["{ \"id\": ${js(z.id)}, \"startMs\": ${whole(z.start)}, \"endMs\": ${whole(z.end)}, \"speed\": ${num(z.speed)} }" for z in l.paces]
+    let notes = [write_note(z) for z in l.notes]
+    let media = "\"screenVideoPath\": ${js(p.video)}"
+    if p.webcam != "" { media.push(",\n    \"webcamVideoPath\": ${js(p.webcam)}") }
+    if p.capture != "" { media.push(",\n    \"cursorCaptureMode\": ${js(p.capture)}") }
+    let place = if l.cam_at is .Some(at) { "{ \"cx\": ${num(at.0)}, \"cy\": ${num(at.1)} }" } else { "null" }
+    let e: Vec<str> = [
+        "\"wallpaper\": ${js(l.wallpaper)}", "\"shadowIntensity\": ${num(l.shadow)}", "\"showBlur\": ${l.soft_back}", "\"showTrimWaveform\": ${l.waveform}", "\"motionBlurAmount\": ${num(l.streak)}", "\"borderRadius\": ${num(l.radius)}", "\"padding\": ${num(l.padding)}"
+        "\"cropRegion\": { \"x\": ${num(l.crop_x)}, \"y\": ${num(l.crop_y)}, \"width\": ${num(l.crop_w)}, \"height\": ${num(l.crop_h)} }"
+        "\"zoomRegions\": ${joined(zooms)}", "\"autoZoomEnabled\": ${l.wand}", "\"autoFocusAll\": ${l.follow_all}", "\"trimRegions\": ${joined(cuts)}", "\"speedRegions\": ${joined(paces)}", "\"annotationRegions\": ${joined(notes)}"
+        "\"aspectRatio\": ${js(l.aspect)}", "\"webcamLayoutPreset\": ${js(l.cam_layout)}", "\"webcamMaskShape\": ${js(l.cam_shape)}", "\"webcamMirrored\": ${l.cam_mirror}", "\"webcamReactiveZoom\": ${l.cam_shrink}", "\"webcamSizePreset\": ${num(l.cam_size)}", "\"webcamPosition\": $place"
+        "\"exportQuality\": ${js(l.quality)}", "\"exportFormat\": ${js(l.format)}", "\"gifFrameRate\": ${num(l.gif_rate)}", "\"gifLoop\": ${l.gif_loop}", "\"gifSizePreset\": ${js(l.gif_size)}", "\"cursorTheme\": ${js(l.theme)}"
+        "\"bloodscreen\": { \"cursorShow\": ${l.pointer}, \"cursorSize\": ${num(l.pointer_size)}, \"cursorSmoothing\": ${num(l.smooth)}, \"cursorMotionBlur\": ${num(l.pointer_streak)}, \"cursorClickBounce\": ${num(l.bounce)}, \"cursorClipToBounds\": ${l.keep_in} }"
+    ]
+    "{\n  \"version\": 2,\n  \"media\": {\n    $media\n  },\n  \"editor\": {\n    ${std.text.join(e, ",\n    ")}\n  }\n}\n"
+}
+
+/// A colour as web pages write it: #rgb, #rrggbb, #rrggbbaa, rgb(), rgba() or transparent.
+priv fn css_colour(s: str) -> u32 {
+    let t = s.trim()
+    if t.starts_with("#") {
+        let v: Vec<u32> = []
+        for i in 1..t.len() { let b = t.byte(i).to_u32(); v.push(if b >= 97u32 { b - 87u32 } else if b >= 65u32 { b - 55u32 } else { b - 48u32 }) }
+        for d in v { if d > 15u32 { return 0xff000000u32 } }
+        if v.len() == 3 { return 0xff000000u32 | (v[0] * 17u32 << 16u32) | (v[1] * 17u32 << 8u32) | (v[2] * 17u32) }
+        if v.len() < 6 { return 0xff000000u32 }
+        let c = 0xff000000u32
+        c = c | ((v[0] * 16u32 + v[1]) << 16u32) | ((v[2] * 16u32 + v[3]) << 8u32) | (v[4] * 16u32 + v[5])
+        if v.len() == 8 { c = (c & 0xffffffu32) | ((v[6] * 16u32 + v[7]) << 24u32) }
+        return c
+    }
+    if t.starts_with("rgb") && t.contains("(") {
+        let parts = t.replace("rgba(", "").replace("rgb(", "").replace(")", "").split(",")
+        if parts.len() < 3 { return 0xff000000u32 }
+        let n = [std.num.parse_f64(p.trim()) ?? 0.0 for p in parts]
+        let a = if n.len() > 3 { limit(n[3], 0.0, 1.0) } else { 1.0 }
+        return ((a * 255.0 + 0.5).to_u32() << 24u32) | (limit(n[0], 0.0, 255.0).to_u32() << 16u32) | (limit(n[1], 0.0, 255.0).to_u32() << 8u32) | limit(n[2], 0.0, 255.0).to_u32()
+    }
+    if t == "transparent" { 0u32 } else if t == "white" { 0xffffffffu32 } else { 0xff000000u32 }
+}
+priv fn hex_colour(c: u32) -> str { let s = "#"; for shift in [20u32, 16u32, 12u32, 8u32, 4u32, 0u32] { let d = (c >> shift) & 15u32; s.push_scalar(if d < 10u32 { 48u32 + d } else { 87u32 + d }) }; s }
+
+/// A background made of colours that run into each other: whether it is round, its angle or centre, and its colours.
+struct Fade { round: bool = false, angle: f64 = 180.0, x: f64 = 0.5, y: f64 = 0.5, stops: Vec<(f64, u32)> = [] }
+priv fn css_fade(s: str) -> Option<Fade> {
+    let open = s.find("(") catch { _ => { return .None } }
+    let f = Fade { round: s.starts_with("radial") }
+    let (parts, now, deep): (Vec<str>, str, i64) = ([], "", 0i64)
+    for c in s[open + 1..s.len()].chars() {
+        if c == 40u32 { deep = deep + 1 }
+        if c == 41u32 { deep = deep - 1; if deep < 0 { break } }
+        if c == 44u32 && deep == 0 { parts.push(now.trim()); now = "" } else { now.push_scalar(c) }
+    }
+    if now.trim().len() > 0 { parts.push(now.trim()) }
+    let places: Vec<f64> = []
+    for i in 0..parts.len() {
+        let p = parts[i].clone()
+        if i == 0 && !p.starts_with("#") && !p.starts_with("rgb") {
+            if p.contains("deg") { f.angle = std.num.parse_f64(p.replace("deg", "").trim()) ?? 180.0 }
+            for (word, angle) in [("to top", 0.0f64), ("to right", 90.0), ("to bottom", 180.0), ("to left", 270.0), ("to top right", 45.0), ("to bottom right", 135.0), ("to bottom left", 225.0), ("to top left", 315.0)] { if p == word { f.angle = angle } }
+            let a = p.split(" at ")
+            if a.len() == 2 { let xy = a[1].replace("%", "").trim().split(" "); if xy.len() == 2 { f.x = (std.num.parse_f64(xy[0]) ?? 50.0) / 100.0; f.y = (std.num.parse_f64(xy[1]) ?? 50.0) / 100.0 } }
+            continue
+        }
+        // The place comes behind the colour, which may have spaces of its own.
+        let (colour, place) = (p.clone(), -1.0f64)
+        let k = p.len()
+        while k > 0 && p.byte(k - 1) != 32u8 && p.byte(k - 1) != 41u8 { k = k - 1 }
+        if p.ends_with("%") && k > 0 { colour = p[0..k].trim(); place = (std.num.parse_f64(p[k..p.len() - 1].trim()) ?? 0.0) / 100.0 }
+        f.stops.push((place, css_colour(colour)))
+        places.push(place)
+    }
+    let n = f.stops.len()
+    if n == 0 { return .None }
+    for i in 0..n { if f.stops[i].0 < 0.0 { f.stops[i] = (if n == 1 { 0.0 } else { i.to_f64() / (n - 1).to_f64() }, f.stops[i].1) } }
+    .Some(f)
+}

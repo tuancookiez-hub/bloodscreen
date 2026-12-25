@@ -1,0 +1,346 @@
+/// Reading and writing films with Windows' own decoder and encoder, on the graphics card.
+namespace bloodscreen
+
+struct Film {
+    reader: u64, w: i32, h: i32, length: i64, picture: Sheet
+    // The time of the picture that is shown, and the one that comes after it.
+    at: i64 = -1i64, next: u64 = 0, next_at: i64 = 0i64, ended: bool = false, fresh: bool = false
+}
+priv const VIDEO: u64 = 0xFFFFFFFC
+priv const AUDIO: u64 = 0xFFFFFFFD
+priv const EVERY: u64 = 0xFFFFFFFE
+priv const WHOLE: u64 = 0xFFFFFFFF
+
+priv fn attributes(m: u64, n: u32) -> u64 needs { Os, std.Unsafe } { if Os.media_attributes(m + OUT, n) < 0i32 { 0 } else { get_long(m + OUT) } }
+priv fn set_number(m: u64, a: u64, id: (u64, u64), v: u32) needs { Com, std.Unsafe } { let _ = Com.c2(at(a, MA_SET_U32), a, put_id(m, id), v.to_u64()) }
+priv fn set_pair(m: u64, a: u64, id: (u64, u64), high: u32, low: u32) needs { Com, std.Unsafe } { let _ = Com.c2(at(a, MA_SET_U64), a, put_id(m, id), (high.to_u64() << 32) | low.to_u64()) }
+priv fn set_id(m: u64, a: u64, id: (u64, u64), v: (u64, u64)) needs { Com, std.Unsafe } { let _ = put_id(m + 16, v); let _ = Com.c2(at(a, MA_SET_ID), a, put_id(m, id), m + 16) }
+priv fn set_object(m: u64, a: u64, id: (u64, u64), v: u64) needs { Com, std.Unsafe } { let _ = Com.c2(at(a, MA_SET_OBJECT), a, put_id(m, id), v) }
+priv fn number_of(m: u64, a: u64, id: (u64, u64)) -> u32 needs { Com, std.Unsafe } { put(m + OUT, 0u32); let _ = Com.c2(at(a, MA_U32), a, put_id(m, id), m + OUT); get(m + OUT) }
+priv fn pair_of(m: u64, a: u64, id: (u64, u64)) -> (u32, u32) needs { Com, std.Unsafe } { put_long(m + OUT, 0); let _ = Com.c2(at(a, MA_U64), a, put_id(m, id), m + OUT); (get(m + OUT + 4), get(m + OUT)) }
+
+priv fn film_open(mut c: Card, name: str) -> Option<Film> needs { Os, Com, std.Unsafe } {
+    let m = c.m
+    let how = attributes(m, 4u32)
+    set_object(m, how, MO_READER_MANAGER, c.manager)
+    set_number(m, how, MO_READER_PROCESS, 1u32)
+    set_number(m, how, MO_HARDWARE, 1u32)
+    let _ = put_text(m + TEXT, TEXT_ROOM, name)
+    let r = Os.media_reader(m + TEXT, how, m + OUT)
+    let_go(how)
+    if r < 0i32 { return .None }
+    let reader = get_long(m + OUT)
+    let _ = Com.c2(at(reader, MR_SELECT), reader, EVERY, 0)
+    let _ = Com.c2(at(reader, MR_SELECT), reader, VIDEO, 1)
+    if Com.c3(at(reader, MR_NATIVE), reader, VIDEO, 0, m + OUT) < 0i32 { let_go(reader); return .None }
+    let native = get_long(m + OUT)
+    let (w, h) = pair_of(m, native, MT_SIZE)
+    let_go(native)
+    if w == 0u32 || h == 0u32 || Os.media_type(m + OUT) < 0i32 { let_go(reader); return .None }
+    let t = get_long(m + OUT)
+    set_id(m, t, MT_MAJOR, MF_VIDEO)
+    set_id(m, t, MT_SUB, MF_ARGB32)
+    set_pair(m, t, MT_SIZE, w, h)
+    let good = Com.c3(at(reader, MR_SET_TYPE), reader, VIDEO, 0, t) >= 0i32
+    let_go(t)
+    if !good { let_go(reader); return .None }
+    let length = reader_length(m, reader)
+    // A recording that was broken off does not say how long it is.
+    if length <= 0 { length = film_scan(m, name) }
+    let picture = c.sheet(w.to_i32(), h.to_i32())
+    // The colours of a film are solid, whatever its fourth number says.
+    let_go(picture.bitmap)
+    picture.bitmap = c.bitmap_of(picture.texture, 3u32, 0u32)
+    let f = Film { reader, w: w.to_i32(), h: h.to_i32(), length, picture }
+    f.advance(m)
+    .Some(f)
+}
+/// The time after the last picture, found by going through the film without decoding it.
+priv fn film_scan(m: u64, name: str) -> i64 needs { Os, Com, std.Unsafe } {
+    let _ = put_text(m + TEXT, TEXT_ROOM, name)
+    if Os.media_reader(m + TEXT, 0, m + OUT) < 0i32 { return 0i64 }
+    let reader = get_long(m + OUT)
+    defer let_go(reader)
+    let _ = Com.c2(at(reader, MR_SELECT), reader, EVERY, 0)
+    let _ = Com.c2(at(reader, MR_SELECT), reader, VIDEO, 1)
+    let last = 0i64
+    loop {
+        put_long(m + OUT + 16, 0)
+        if Com.c6(at(reader, MR_READ), reader, VIDEO, 0, m + OUT, m + OUT + 4, m + OUT + 8, m + OUT + 16) < 0i32 { break }
+        let (flags, time, sample) = (get(m + OUT + 4), get_long(m + OUT + 8).to_i64(), get_long(m + OUT + 16))
+        if sample != 0 { last = std.num.max(last, time + 166667i64); let_go(sample) }
+        if (flags & 3u32) != 0u32 { break }
+    }
+    last
+}
+priv fn reader_length(m: u64, reader: u64) -> i64 needs { Com, std.Unsafe } { wipe(m + 32, 24); let _ = Com.c3(at(reader, MR_ABOUT), reader, WHOLE, put_id(m, MO_DURATION), m + 32); get_long(m + 40).to_i64() }
+fn Film.close(mut f: Film) needs { Com, std.Unsafe } { let_go(f.next); f.next = 0; drop_sheet(mut f.picture); let_go(f.reader); f.reader = 0 }
+
+/// Fetches the picture behind the next one.
+fn Film.advance(mut f: Film, m: u64) needs { Com, std.Unsafe } {
+    let_go(f.next)
+    f.next = 0
+    for _ in 0..200u64 {
+        put_long(m + OUT + 16, 0)
+        if Com.c6(at(f.reader, MR_READ), f.reader, VIDEO, 0, m + OUT, m + OUT + 4, m + OUT + 8, m + OUT + 16) < 0i32 { f.ended = true; return }
+        let (flags, time, sample) = (get(m + OUT + 4), get_long(m + OUT + 8), get_long(m + OUT + 16))
+        if sample != 0 { f.next = sample; f.next_at = time.to_i64(); return }
+        if (flags & 3u32) != 0u32 { f.ended = true; return }
+    }
+}
+priv fn reader_seek(m: u64, reader: u64, t: i64) needs { Com, std.Unsafe } { wipe(m, 48); put(m + 16, 20u32); put_long(m + 24, std.num.max(t, 0i64).to_u64()); let _ = Com.c2(at(reader, MR_SEEK), reader, m, m + 16) }
+
+/// Makes `picture` what the film shows at this time. True when it changed.
+fn Film.show(mut f: Film, mut c: Card, t: i64) -> bool needs { Os, Com, std.Unsafe } {
+    let far = t < f.at || (f.next != 0 && t > f.next_at + 15000000i64) || (f.at < 0i64 && f.next != 0 && t > f.next_at + 15000000i64)
+    if far {
+        reader_seek(c.m, f.reader, t)
+        f.ended = false
+        f.at = -1i64
+        f.advance(c.m)
+        // Some films have no picture right at the place, only a later one.
+        if f.next == 0 { reader_seek(c.m, f.reader, std.num.max(t - 20000000i64, 0i64)); f.ended = false; f.advance(c.m) }
+    }
+    let kept: u64 = 0
+    while f.next != 0 && (f.next_at <= t || (f.at < 0i64 && kept == 0)) {
+        let_go(kept)
+        kept = f.next
+        f.at = f.next_at
+        f.next = 0
+        f.advance(c.m)
+    }
+    if kept == 0 { return false }
+    c.take_sample(kept, f.picture)
+    let_go(kept)
+    f.fresh = true
+    true
+}
+
+/// Copies what a sample holds onto a sheet.
+fn Card.take_sample(mut c: Card, sample: u64, to: Sheet) needs { Os, Com, std.Unsafe } {
+    let (m, out) = (c.m, c.m + OUT)
+    if Com.c2(at(sample, MS_BUFFER), sample, 0, out) < 0i32 { return }
+    let buffer = get_long(out)
+    let d = as_kind(m, buffer, ID_DXGI_BUFFER)
+    if d != 0 {
+        if Com.c2(at(d, MD_RESOURCE), d, put_id(m, ID_TEXTURE), out) >= 0i32 {
+            let texture = get_long(out)
+            let _ = Com.c1(at(d, MD_INDEX), d, out)
+            c.stamp(to.texture, texture, get(out).to_u64(), to.w, to.h)
+            let_go(texture)
+        }
+        let_go(d)
+    } else if Com.c3(at(buffer, MB_LOCK), buffer, out, 0, 0) >= 0i32 {
+        // Decoded by the processor: these rows are plain memory.
+        let _ = Com.c3(at(to.bitmap, BMP_COPY), to.bitmap, 0, get_long(out), to.w.to_u64() * 4)
+        let _ = Com.c0(at(buffer, MB_UNLOCK), buffer)
+    }
+    let_go(buffer)
+}
+fn Card.stamp(c: Card, to: u64, from: u64, part: u64, w: i32, h: i32) needs { Com, std.Unsafe } {
+    put(c.m, 0u32); put(c.m + 4, 0u32); put(c.m + 8, 0u32); put_i(c.m + 12, w); put_i(c.m + 16, h); put(c.m + 20, 1u32)
+    let _ = Com.c8(at(c.context, CTX_COPY), c.context, to, 0, 0, 0, 0, from, part, c.m)
+}
+
+/// All sound of a film as pairs of 16 bit numbers, 48000 a second. Empty when it has none.
+priv const RATE: u64 = 48000
+priv fn sound_of(m: u64, name: str) -> Vec<i16> needs { Os, Com, std.Unsafe } {
+    let all: Vec<i16> = []
+    let _ = put_text(m + TEXT, TEXT_ROOM, name)
+    if Os.media_reader(m + TEXT, 0, m + OUT) < 0i32 { return all }
+    let reader = get_long(m + OUT)
+    defer let_go(reader)
+    let _ = Com.c2(at(reader, MR_SELECT), reader, EVERY, 0)
+    if Com.c2(at(reader, MR_SELECT), reader, AUDIO, 1) < 0i32 { return all }
+    let good = false
+    // First as it is wanted, then in the film's own speed.
+    for own in [false, true] {
+        if good || Os.media_type(m + OUT) < 0i32 { break }
+        let t = get_long(m + OUT)
+        set_id(m, t, MT_MAJOR, MF_AUDIO)
+        set_id(m, t, MT_SUB, MF_PCM)
+        set_number(m, t, MT_BITS, 16u32)
+        if !own { set_number(m, t, MT_CHANNELS, 2u32); set_number(m, t, MT_SAMPLES, 48000u32); set_number(m, t, MT_BLOCK, 4u32); set_number(m, t, MT_BYTES, 192000u32) }
+        good = Com.c3(at(reader, MR_SET_TYPE), reader, AUDIO, 0, t) >= 0i32
+        let_go(t)
+    }
+    if !good || Com.c2(at(reader, MR_TYPE), reader, AUDIO, m + OUT) < 0i32 { return all }
+    let t = get_long(m + OUT)
+    let (rate, channels) = (number_of(m, t, MT_SAMPLES).to_u64(), number_of(m, t, MT_CHANNELS).to_u64())
+    let_go(t)
+    if rate == 0 || channels == 0 { return all }
+    let plain = rate == RATE && channels == 2
+    let piece: Vec<i16> = []
+    loop {
+        put_long(m + OUT + 16, 0)
+        if Com.c6(at(reader, MR_READ), reader, AUDIO, 0, m + OUT, m + OUT + 4, m + OUT + 8, m + OUT + 16) < 0i32 { break }
+        let (flags, time, sample) = (get(m + OUT + 4), get_long(m + OUT + 8), get_long(m + OUT + 16))
+        if sample != 0 {
+            if Com.c1(at(sample, MS_WHOLE), sample, m + OUT) >= 0i32 {
+                let b = get_long(m + OUT)
+                if Com.c3(at(b, MB_LOCK), b, m + OUT, 0, m + OUT + 8) >= 0i32 {
+                    let (from, n) = (get_long(m + OUT), get(m + OUT + 8).to_u64() / 2)
+                    // Where this piece belongs. A hole is filled with silence.
+                    let start = time * RATE / 10000000 * 2
+                    if start > all.len() + 960 && start < 4000000000 { let hole = Vec.filled<i16>(start - all.len(), 0i16); all.append_move(move hole) }
+                    if piece.len() != n { piece = Vec.filled<i16>(n, 0i16) }
+                    if n > 0 { let _ = Os.copy_shorts_out(mut piece.slice_mut(0, n), from, n * 2) }
+                    if plain { let more = piece.clone(); all.append_move(move more) }
+                    else {
+                        let frames = n / channels
+                        let many = frames * RATE / rate
+                        for i in 0..many {
+                            let p = i * rate / RATE
+                            all.push(piece[p * channels])
+                            all.push(piece[p * channels + if channels > 1 { 1 } else { 0 }])
+                        }
+                    }
+                    let _ = Com.c0(at(b, MB_UNLOCK), b)
+                }
+                let_go(b)
+            }
+            let_go(sample)
+        }
+        if (flags & 3u32) != 0u32 { break }
+    }
+    all
+}
+
+/// A film that is being written.
+struct Tape { writer: u64, allocator: u64, w: i32, h: i32, video: u64 = 0, audio: u64 = 0, sound: bool = false, trouble: i32 = 0i32, step: u64 = 0 }
+fn Tape.ok(mut t: Tape, r: i32, step: u64) -> bool { if r < 0i32 && t.trouble == 0i32 { t.trouble = r; t.step = step }; r >= 0i32 }
+
+/// `safe` writes the film in pieces that are each complete, so that it can be played even when the program is stopped halfway.
+priv fn tape_open(mut c: Card, name: str, w: i32, h: i32, rate: u32, bits: u32, sound: bool, safe: bool) -> Tape needs { Os, Com, std.Unsafe } {
+    let m = c.m
+    let t = Tape { writer: 0, allocator: 0, w, h, sound }
+    let how = attributes(m, 4u32)
+    if safe { set_id(m, how, MO_BOX, BOX_PIECES) }
+    set_object(m, how, MO_WRITER_MANAGER, c.manager)
+    set_number(m, how, MO_HARDWARE, 1u32)
+    set_number(m, how, MO_NO_THROTTLE, 1u32)
+    let _ = put_text(m + TEXT, TEXT_ROOM, name)
+    let r = Os.media_writer(m + TEXT, 0, how, m + OUT)
+    let_go(how)
+    if !t.ok(r, 1) { return t }
+    t.writer = get_long(m + OUT)
+
+    if !t.ok(Os.media_type(m + OUT), 2) { return t }
+    let out = get_long(m + OUT)
+    defer let_go(out)
+    if !t.ok(Os.media_type(m + OUT), 2) { return t }
+    let into = get_long(m + OUT)
+    defer let_go(into)
+    for (k, a) in [(0u64, out), (1u64, into)] {
+        set_id(m, a, MT_MAJOR, MF_VIDEO)
+        set_id(m, a, MT_SUB, if k == 0 { MF_H264 } else { MF_ARGB32 })
+        set_pair(m, a, MT_SIZE, w.to_u32(), h.to_u32())
+        set_pair(m, a, MT_RATE, rate, 1u32)
+        set_pair(m, a, MT_ASPECT, 1u32, 1u32)
+        set_number(m, a, MT_INTERLACE, 2u32)
+        set_number(m, a, MT_PRIMARIES, 2u32)
+        set_number(m, a, MT_CURVE, 5u32)
+        set_number(m, a, MT_MATRIX, 1u32)
+        set_number(m, a, MT_RANGE, if k == 0 { 2u32 } else { 1u32 })
+    }
+    set_number(m, out, MT_BITRATE, bits)
+    set_number(m, out, MT_PROFILE, 100u32)
+    if !t.ok(Com.c2(at(t.writer, MW_STREAM), t.writer, out, m + OUT), 3) { return t }
+    t.video = get(m + OUT).to_u64()
+    // Whole pictures often enough to jump to any place quickly.
+    let tune = attributes(m, 4u32)
+    set_number(m, tune, EN_CONTROL, 1u32)
+    set_number(m, tune, EN_MEAN, bits)
+    set_number(m, tune, EN_MAX, bits + bits / 2u32)
+    set_number(m, tune, EN_GOP, rate)
+    let set = Com.c3(at(t.writer, MW_INPUT), t.writer, t.video, into, tune)
+    let_go(tune)
+    if set < 0i32 { set = Com.c3(at(t.writer, MW_INPUT), t.writer, t.video, into, 0) }
+    if !t.ok(set, 4) { return t }
+
+    if sound {
+        for k in 0..2u64 {
+            if !t.ok(Os.media_type(m + OUT), 5) { return t }
+            let a = get_long(m + OUT)
+            set_id(m, a, MT_MAJOR, MF_AUDIO)
+            set_id(m, a, MT_SUB, if k == 0 { MF_AAC } else { MF_PCM })
+            set_number(m, a, MT_CHANNELS, 2u32)
+            set_number(m, a, MT_SAMPLES, 48000u32)
+            set_number(m, a, MT_BITS, 16u32)
+            set_number(m, a, MT_BYTES, if k == 0 { 24000u32 } else { 192000u32 })
+            if k == 1 { set_number(m, a, MT_BLOCK, 4u32) }
+            let r = if k == 0 { Com.c2(at(t.writer, MW_STREAM), t.writer, a, m + OUT) } else { Com.c3(at(t.writer, MW_INPUT), t.writer, t.audio, a, 0) }
+            let_go(a)
+            if !t.ok(r, 6 + k) { return t }
+            if k == 0 { t.audio = get(m + OUT).to_u64() }
+        }
+    }
+    if !t.ok(Os.media_allocator(put_id(m, ID_ALLOCATOR), m + OUT), 8) { return t }
+    t.allocator = get_long(m + OUT)
+    let _ = Com.c1(at(t.allocator, AL_MANAGER), t.allocator, c.manager)
+    let kind = attributes(m, 1u32)
+    set_number(m, kind, MO_BIND, 0x28u32)
+    let made = Com.c4(at(t.allocator, AL_START), t.allocator, 4, 24, kind, into)
+    let_go(kind)
+    if !t.ok(made, 9) { return t }
+    let _ = t.ok(Com.c0(at(t.writer, MW_BEGIN), t.writer), 10)
+    t
+}
+
+/// Writes what is on a sheet. Waits when the encoder has enough to do, at most `patience` milliseconds.
+fn Tape.picture(mut t: Tape, c: Card, texture: u64, time: i64, length: i64, patience: u64) -> bool needs { Os, Com, std.Unsafe } {
+    let m = c.m
+    let waited: u64 = 0
+    loop {
+        let r = Com.c1(at(t.allocator, AL_TAKE), t.allocator, m + OUT)
+        if r >= 0i32 { break }
+        // MF_E_SAMPLEALLOCATOR_EMPTY
+        if r != -1072870850i32 { return t.ok(r, 11) }
+        if waited >= patience { return false }
+        Os.sleep(1u32)
+        waited = waited + 1
+    }
+    let sample = get_long(m + OUT)
+    defer let_go(sample)
+    if !t.ok(Com.c2(at(sample, MS_BUFFER), sample, 0, m + OUT), 12) { return false }
+    let buffer = get_long(m + OUT)
+    defer let_go(buffer)
+    let d = as_kind(m, buffer, ID_DXGI_BUFFER)
+    if d == 0 { return t.ok(-1i32, 13) }
+    let got = t.ok(Com.c2(at(d, MD_RESOURCE), d, put_id(m, ID_TEXTURE), m + OUT), 14)
+    let_go(d)
+    if !got { return false }
+    let to = get_long(m + OUT)
+    c.stamp(to, texture, 0, t.w, t.h)
+    let_go(to)
+    let _ = Com.c1(at(buffer, MB_MAX), buffer, m + OUT)
+    let _ = Com.c1(at(buffer, MB_SET_LENGTH), buffer, get(m + OUT).to_u64())
+    let _ = Com.c1(at(sample, MS_SET_TIME), sample, time.to_u64())
+    let _ = Com.c1(at(sample, MS_SET_LENGTH), sample, length.to_u64())
+    t.ok(Com.c2(at(t.writer, MW_WRITE), t.writer, t.video, sample), 15)
+}
+/// Writes pairs of 16 bit numbers. `first` is the number of the first pair in the film.
+fn Tape.noise(mut t: Tape, m: u64, data: [i16], first: u64) -> bool needs { Os, Com, std.Unsafe } {
+    let n = data.len() / 2
+    if n == 0 || !t.sound { return true }
+    if !t.ok(Os.media_buffer((n * 4).to_u32(), m + OUT), 16) { return false }
+    let b = get_long(m + OUT)
+    defer let_go(b)
+    if !t.ok(Com.c3(at(b, MB_LOCK), b, m + OUT, 0, 0), 17) { return false }
+    let _ = Os.copy_shorts(get_long(m + OUT), data, n * 4)
+    let _ = Com.c0(at(b, MB_UNLOCK), b)
+    let _ = Com.c1(at(b, MB_SET_LENGTH), b, n * 4)
+    if !t.ok(Os.media_sample(m + OUT), 18) { return false }
+    let s = get_long(m + OUT)
+    defer let_go(s)
+    let _ = Com.c1(at(s, MS_ADD), s, b)
+    let _ = Com.c1(at(s, MS_SET_TIME), s, first * 10000000 / RATE)
+    let _ = Com.c1(at(s, MS_SET_LENGTH), s, n * 10000000 / RATE)
+    t.ok(Com.c2(at(t.writer, MW_WRITE), t.writer, t.audio, s), 19)
+}
+fn Tape.finish(mut t: Tape) -> bool needs { Com, std.Unsafe } {
+    let good = t.trouble == 0i32
+    if t.writer != 0 { if good { good = t.ok(Com.c0(at(t.writer, MW_FINISH), t.writer), 20) }; let_go(t.writer); t.writer = 0 }
+    if t.allocator != 0 { let _ = Com.c0(at(t.allocator, AL_CLOSE), t.allocator); let_go(t.allocator); t.allocator = 0 }
+    good
+}
