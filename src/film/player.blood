@@ -1,13 +1,12 @@
 /// Plays the film's sound. Its clock leads the picture, so the two stay together.
 namespace bloodscreen
 
-struct Player { client: u64 = 0, render: u64 = 0, clock: u64 = 0, rate: u64 = 1, room: u64 = 0, sound: Vec<i16> = [], made: str = "", given: u64 = 0, from: f64 = 0.0, began: f64 = 0.0, on: bool = false }
+struct Player { client: u64 = 0, render: u64 = 0, clock: u64 = 0, rate: u64 = 1, room: u64 = 0, sound: Vec<Cutter> = [], from: f64 = 0.0, began: f64 = 0.0, on: bool = false }
 
-/// Starts at `from` milliseconds into the finished film.
-fn Player.play(mut p: Player, m: u64, from: f64) needs { Os, Com, std.Unsafe } {
+/// Starts at `from` milliseconds into the finished film, which is made of these parts of the recording.
+fn Player.play(mut p: Player, m: u64, name: str, parts: Vec<Part>, from: f64) needs { Os, Com, std.Unsafe } {
     p.stop()
     p.from = from
-    p.given = (from * 48.0).to_u64()
     p.began = now_s(m)
     p.on = true
     let _ = put_id(m, ID_AUDIO_CLASS)
@@ -30,6 +29,7 @@ fn Player.play(mut p: Player, m: u64, from: f64) needs { Os, Com, std.Unsafe } {
     p.render = get_long(m + OUT)
     if Com.c2(at(client, AC_SERVICE), client, put_id(m, ID_AUDIO_CLOCK), m + OUT) >= 0i32 { p.clock = get_long(m + OUT); let _ = Com.c1(at(p.clock, CLOCK_RATE), p.clock, m + OUT); p.rate = std.num.max(get_long(m + OUT), 1) }
     p.client = client
+    p.sound.push(cutter_new(m, source_open(m, name), parts, (from * 48.0).to_u64(), true))
     p.feed(m)
     let _ = Com.c0(at(client, AC_START), client)
 }
@@ -37,14 +37,14 @@ fn Player.feed(mut p: Player, m: u64) needs { Os, Com, std.Unsafe } {
     if p.client == 0 { return }
     if Com.c1(at(p.client, AC_PADDING), p.client, m + OUT) < 0i32 { return }
     let n = p.room - std.num.min(get(m + OUT).to_u64(), p.room)
-    if n == 0 || Com.c2(at(p.render, REN_GET), p.render, n, m + OUT) < 0i32 { return }
+    if n == 0 || p.sound.len() == 0 { return }
+    let piece = p.sound[0].take(m, n)
+    if Com.c2(at(p.render, REN_GET), p.render, n, m + OUT) < 0i32 { return }
     let to = get_long(m + OUT)
-    let have = p.sound.len() / 2
-    let k = if p.given < have { std.num.min(n, have - p.given) } else { 0 }
-    if k > 0 { let _ = Os.copy_shorts(to, p.sound.view_of()[p.given * 2..(p.given + k) * 2], k * 4) }
+    let k = piece.len() / 2
+    if k > 0 { let _ = Os.copy_shorts(to, piece.view_of(), k * 4) }
     for i in k..n { put(to + i * 4, 0u32) }
     let _ = Com.c2(at(p.render, REN_FREE), p.render, n, 0)
-    p.given = p.given + n
 }
 /// Where the film is now, in milliseconds.
 fn Player.now(p: Player, m: u64) -> f64 needs { Os, Com, std.Unsafe } {
@@ -53,6 +53,7 @@ fn Player.now(p: Player, m: u64) -> f64 needs { Os, Com, std.Unsafe } {
 }
 fn Player.stop(mut p: Player) needs { Com, std.Unsafe } {
     if p.client != 0 { let _ = Com.c0(at(p.client, AC_STOP), p.client) }
+    if p.sound.len() > 0 { p.sound[0].src.close(); p.sound.clear() }
     let_go(p.clock); let_go(p.render); let_go(p.client)
     p.clock = 0; p.render = 0; p.client = 0; p.on = false
 }

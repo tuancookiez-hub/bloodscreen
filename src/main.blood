@@ -121,13 +121,14 @@ priv fn captions(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio, 
     let m = Os.memory(BIG)
     let .Some(b) = board_open(m, a[3]) else { return 1u8 }
     let _ = Os.media_start(0x20070u32, 0u32)
-    let sound = sound_of(m, a[1])
-    if sound.len() < 9600 { b.say("This film has no sound."); b.set(JOB_END, JOB_BAD); say("no sound"); return 1u8 }
+    let sound = source_open(m, a[1])
+    let long = if sound.reader != 0 { reader_length(m, sound.reader) } else { 0i64 }
+    sound.need(m, 0, 4800)
+    if sound.end() < 9600 { b.say("This film has no sound."); b.set(JOB_END, JOB_BAD); say("no sound"); return 1u8 }
     let .Some(s) = speech_open(m, "${folder_of(own_path(m))}\\assets\\speech\\whisper-tiny.bin") else { b.say("The speech model is missing."); b.set(JOB_END, JOB_BAD); say("no model"); return 1u8 }
-    let x = for_ears(sound)
-    sound = []
+    let x = hearing_new(move sound)
     let text = ""
-    for p in s.listen(x, b) { text.push("${whole(p.from * 1000.0)}\t${whole(p.to * 1000.0)}\t${p.text}\n") }
+    for p in s.listen(m, mut x, long / 10000000, b) { text.push("${whole(p.from * 1000.0)}\t${whole(p.to * 1000.0)}\t${p.text}\n") }
     let good = write_words(m, a[2], text)
     b.set(JOB_END, if good { JOB_GOOD } else { JOB_BAD })
     if good { 0u8 } else { 1u8 }

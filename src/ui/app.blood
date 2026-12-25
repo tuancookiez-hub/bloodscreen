@@ -58,6 +58,7 @@ priv fn run_bar(mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
                 if n == 3 { u.close = true }
             }
         }
+        b.warn(mut u)
         let film = b.watch(mut u)
         if film != "" { out = film; break }
         if u.close {
@@ -87,10 +88,13 @@ priv fn run_editor(mut u: Ui, move e: Editor) -> str needs { Os, Com, std.Unsafe
     u.focus = ""
     let out = ""
     let first = true
+    let (grew, seen) = (false, 0.0f64)
     loop {
         if u.tray_hit == 2 { u.tray_hit = 0; let n = u.menu(["Open", "Quit"]); if n == 1 { let _ = Os.show(u.h, 9i32); let _ = Os.to_front(u.h) }; if n == 2 { u.close = true } }
         let playing = e.go(m)
         let watched = e.watch(m)
+        let growing = e.waves(m)
+        if growing != grew || (growing && now_s(m) > seen + 0.25) { grew = growing; seen = now_s(m); u.stale = true }
         let busy = e.hearing(m, u.conf) || watched
         if u.stale || u.again || playing || busy || !e.drawn || e.said != "" {
             let wish = e.show(mut u)
@@ -103,10 +107,11 @@ priv fn run_editor(mut u: Ui, move e: Editor) -> str needs { Os, Com, std.Unsafe
             out = "quit"
             break
         }
+        if first && u.note != "" { let said = u.note.clone(); u.note = ""; let _ = tell(m, u.h, said, 0x30u32) }
         if first { first = false; e.listen(m); u.stale = true; continue }
         if u.close { u.close = false; if e.leave(mut u) { out = "quit"; break } }
         if e.player.on { u.again = false }
-        u.news(if e.player.on { 3u32 } else if e.said != "" || e.board.len() > 0 || e.ears.len() > 0 { 60u32 } else { 1000u32 })
+        u.news(if e.player.on || growing { if growing && !e.player.on { 1u32 } else { 3u32 } } else if e.said != "" || e.board.len() > 0 || e.ears.len() > 0 { 60u32 } else { 1000u32 })
         if u.files.len() > 0 { let f = u.files[0].clone(); if e.leave(mut u) { out = f; break } }
     }
     e.close(m)

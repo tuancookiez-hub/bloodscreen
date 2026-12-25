@@ -10,46 +10,87 @@ priv const PAUSED: u64 = 3
 priv const LASTED: u64 = 4
 priv const MIC_LEVEL: u64 = 5
 priv const PC_LEVEL: u64 = 6
+/// 1 while the computer's sound, or the microphone, is wished for and not heard, and for how many milliseconds that was in all.
+priv const PC_GONE: u64 = 7
 priv const RESTED: u64 = 8
 priv const CAM_STATE: u64 = 9
+priv const MIC_GONE: u64 = 10
+priv const PC_MISSED: u64 = 11
+priv const MIC_MISSED: u64 = 12
 
-struct Ear { client: u64, capture: u64, next: i64 = -1i64, level: f64 = 0.0 }
+/// `inside` listens to what the computer plays, otherwise to the microphone `wish`, or the usual one when that is empty.
+/// `device` is what it really listens to. Without a `client` it is not there, and `check` looks for it again.
+struct Ear { inside: bool, wish: str = "", device: str = "", client: u64 = 0, capture: u64 = 0, next: i64 = -1i64, level: f64 = 0.0, checked: i64 = 0i64, missed: i64 = 0i64 }
 /// What was heard and is not written yet. `first` is the number of its first pair.
 struct Mix { first: i64 = 0i64, data: Vec<i32> = [] }
 
-/// `id` is the name Windows gives a microphone, or empty for the usual one. `inside` listens to what the computer plays.
-priv fn ear_open(m: u64, id: str, inside: bool) -> Option<Ear> needs { Os, Com, std.Unsafe } {
+priv fn device_name(m: u64, device: u64) -> str needs { Os, Com, std.Unsafe } {
+    if Com.c1(at(device, AD_ID), device, m + OUT) < 0i32 { return "" }
+    let p = get_long(m + OUT)
+    let s = get_text(p, 1000)
+    Os.memory_free(p)
+    s
+}
+/// The device to listen to: the wished one, or the usual one when that is not there. 0 when there is none.
+fn Ear.find(e: Ear, m: u64) -> u64 needs { Os, Com, std.Unsafe } {
     let _ = put_id(m, ID_AUDIO_CLASS)
-    if Os.com_make(m, 0, 23u32, put_id(m + 16, ID_AUDIO_LIST), m + OUT) < 0i32 { return .None }
+    if Os.com_make(m, 0, 23u32, put_id(m + 16, ID_AUDIO_LIST), m + OUT) < 0i32 { return 0 }
     let list = get_long(m + OUT)
     defer let_go(list)
-    let got = -1i32
-    if id != "" { let _ = put_text(m + TEXT, TEXT_ROOM, id); got = Com.c2(at(list, AE_GET), list, m + TEXT, m + OUT) }
-    if got < 0i32 { got = Com.c3(at(list, AE_DEFAULT), list, if inside { 0 } else { 1 }, 0, m + OUT) }
-    if got < 0i32 { return .None }
-    let device = get_long(m + OUT)
+    // Its state is asked too, because Windows still knows devices that are unplugged.
+    if e.wish != "" {
+        let _ = put_text(m + TEXT, TEXT_ROOM, e.wish)
+        if Com.c2(at(list, AE_GET), list, m + TEXT, m + OUT) >= 0i32 {
+            let d = get_long(m + OUT)
+            if Com.c1(at(d, AD_STATE), d, m + OUT) >= 0i32 && get(m + OUT) == 1u32 { return d }
+            let_go(d)
+        }
+    }
+    if Com.c3(at(list, AE_DEFAULT), list, if e.inside { 0 } else { 1 }, 0, m + OUT) < 0i32 { 0 } else { get_long(m + OUT) }
+}
+fn Ear.open(mut e: Ear, m: u64) needs { Os, Com, std.Unsafe } {
+    let device = e.find(m)
+    if device == 0 { return }
     defer let_go(device)
-    if Com.c4(at(device, AD_OPEN), device, put_id(m, ID_AUDIO_CLIENT), 23, 0, m + OUT) < 0i32 { return .None }
+    let name = device_name(m, device)
+    if Com.c4(at(device, AD_OPEN), device, put_id(m, ID_AUDIO_CLIENT), 23, 0, m + OUT) < 0i32 { return }
     let client = get_long(m + OUT)
     put_wave(m)
     // Windows converts to 48000 pairs a second by itself.
-    let how = 0x88000000u64 | (if inside { 0x20000 } else { 0 })
-    if Com.c6(at(client, AC_INIT), client, 0, how, 5000000, 0, m, 0) < 0i32 { let_go(client); return .None }
-    if Com.c2(at(client, AC_SERVICE), client, put_id(m, ID_AUDIO_CAPTURE), m + OUT) < 0i32 { let_go(client); return .None }
+    let how = 0x88000000u64 | (if e.inside { 0x20000 } else { 0 })
+    if Com.c6(at(client, AC_INIT), client, 0, how, 5000000, 0, m, 0) < 0i32 { let_go(client); return }
+    if Com.c2(at(client, AC_SERVICE), client, put_id(m, ID_AUDIO_CAPTURE), m + OUT) < 0i32 { let_go(client); return }
     let capture = get_long(m + OUT)
-    if Com.c0(at(client, AC_START), client) < 0i32 { let_go(capture); let_go(client); return .None }
-    .Some(Ear { client, capture })
+    if Com.c0(at(client, AC_START), client) < 0i32 { let_go(capture); let_go(client); return }
+    e.client = client; e.capture = capture; e.device = name; e.next = -1i64
+}
+/// Once a second: looks for a device that is gone, and follows when another one is used now, such as a headset that was plugged in.
+fn Ear.check(mut e: Ear, m: u64, now: i64) needs { Os, Com, std.Unsafe } {
+    if now - e.checked < 10000000 { return }
+    e.checked = now
+    if e.client != 0 {
+        let d = e.find(m)
+        if d == 0 { return }
+        let name = device_name(m, d)
+        let_go(d)
+        if name == "" || name == e.device { return }
+        e.close()
+    }
+    e.open(m)
 }
 priv fn far_from(a: i64, b: i64) -> i64 { if a > b { a - b } else { b - a } }
 priv fn put_wave(at: u64) needs { std.Unsafe } { put_short(at, 1u16); put_short(at + 2, 2u16); put(at + 4, 48000u32); put(at + 8, 192000u32); put_short(at + 12, 4u16); put_short(at + 14, 16u16); put_short(at + 16, 0u16) }
-fn Ear.close(mut e: Ear) needs { Com, std.Unsafe } { if e.client != 0 { let _ = Com.c0(at(e.client, AC_STOP), e.client); let_go(e.capture); let_go(e.client); e.client = 0 } }
+fn Ear.close(mut e: Ear) needs { Com, std.Unsafe } { if e.client != 0 { let _ = Com.c0(at(e.client, AC_STOP), e.client); let_go(e.capture); let_go(e.client); e.client = 0; e.capture = 0; e.level = 0.0 } }
 /// Adds what was heard since the last time. `start` is the time of pair number 0.
 fn Ear.listen(mut e: Ear, m: u64, start: i64, keep: bool, mut mix: Mix) needs { Os, Com, std.Unsafe } {
+    if e.client == 0 { return }
     let most = 0i32
     for _ in 0..200u64 {
         put(m + OUT, 0u32)
-        if Com.c1(at(e.capture, CAP_NEXT), e.capture, m + OUT) < 0i32 || get(m + OUT) == 0u32 { break }
-        if Com.c5(at(e.capture, CAP_GET), e.capture, m + OUT, m + OUT + 8, m + OUT + 16, m + OUT + 24, m + OUT + 32) < 0i32 { break }
+        // An error here means that the device was unplugged or taken away.
+        if Com.c1(at(e.capture, CAP_NEXT), e.capture, m + OUT) < 0i32 { e.close(); return }
+        if get(m + OUT) == 0u32 { break }
+        if Com.c5(at(e.capture, CAP_GET), e.capture, m + OUT, m + OUT + 8, m + OUT + 16, m + OUT + 24, m + OUT + 32) < 0i32 { e.close(); return }
         let (data, n, flags, time) = (get_long(m + OUT), get(m + OUT + 8).to_u64(), get(m + OUT + 16), get_long(m + OUT + 32).to_i64())
         if keep && n > 0 {
             let place = (time - start) * 48 / 10000
@@ -294,14 +335,14 @@ priv fn record(mut c: Card, how: Wish, b: Board) -> Result<(), str> needs { Os, 
     // Encoders refuse very small windows.
     if w < 160i32 || h < 128i32 { eye.close(m); return .Err("The window is too small to record.") }
     let ears: Vec<Ear> = []
-    if how.sound { if ear_open(m, "", true) is .Some(e) { ears.push(e) } }
-    let own = 99u64
-    if how.mic { if ear_open(m, how.mic_id, false) is .Some(e) { own = ears.len(); ears.push(e) } }
+    if how.sound { ears.push(Ear { inside: true }) }
+    if how.mic { ears.push(Ear { inside: false, wish: how.mic_id.clone() }) }
+    for i in 0..ears.len() { ears[i].open(m) }
     let bits = limit(w.to_f64() * h.to_f64() * 9.6, 12000000.0, 80000000.0).to_u32()
     let tape = tape_open(mut c, how.out, w, h, 60u32, bits, ears.len() > 0, true)
     let shot = c.sheet(w, h)
     let (mix, watch) = (Mix {}, watch_new())
-    let (start, rested, resting, last, fresh) = (0i64, 0i64, 0i64, -1i64, false)
+    let (start, rested, resting, last, fresh, before) = (0i64, 0i64, 0i64, -1i64, false, 0i64)
     let began = now_hns(m)
     let trouble = ""
     let drop = false
@@ -317,7 +358,17 @@ priv fn record(mut c: Card, how: Wish, b: Board) -> Result<(), str> needs { Os, 
         if paused && resting == 0 { resting = now }
         if !paused && resting != 0 { rested = rested + now - resting; resting = 0; b.set(RESTED, rested); for i in 0..ears.len() { ears[i].next = -1i64 } }
         let zero = start + rested
-        for i in 0..ears.len() { ears[i].listen(m, zero, !paused, mut mix); b.set(if i == own { MIC_LEVEL } else { PC_LEVEL }, (ears[i].level * 1000.0).to_i64()) }
+        for i in 0..ears.len() {
+            ears[i].check(m, now)
+            ears[i].listen(m, zero, !paused, mut mix)
+            let gone = ears[i].client == 0
+            if gone && !paused && before != 0 { ears[i].missed = ears[i].missed + now - before }
+            let inside = ears[i].inside
+            b.set(if inside { PC_LEVEL } else { MIC_LEVEL }, (ears[i].level * 1000.0).to_i64())
+            b.set(if inside { PC_GONE } else { MIC_GONE }, if gone { 1 } else { 0 })
+            b.set(if inside { PC_MISSED } else { MIC_MISSED }, ears[i].missed / 10000)
+        }
+        before = now
         if !paused {
             let t = now - zero
             b.set(LASTED, t / 10000)
@@ -466,7 +517,7 @@ priv fn microphones(m: u64) -> Vec<(str, str)> needs { Os, Com, std.Unsafe } {
         if Com.c2(at(all, ACOL_ITEM), all, i, m + OUT) < 0i32 { continue }
         let d = get_long(m + OUT)
         let (name, id) = ("Microphone", "")
-        if Com.c1(at(d, AD_ID), d, m + OUT) >= 0i32 { let p = get_long(m + OUT); id = get_text(p, 1000); Os.memory_free(p) }
+        id = device_name(m, d)
         if Com.c2(at(d, AD_ABOUT), d, 0, m + OUT) >= 0i32 {
             let store = get_long(m + OUT)
             put(put_id(m, PK_NAME) + 16, 14u32)

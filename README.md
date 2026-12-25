@@ -23,6 +23,9 @@ affiliated with OpenScreen or the Blood team.
 - **Writes captions** with Whisper, on the processor. Nothing is uploaded.
 - **Edits:** cut, speed, crop, blur, notes, pictures, keyframes, backgrounds, a larger and smoother pointer.
 - **Keeps what it recorded.** The film is written in finished pieces, so it still opens when the program is killed. Only the pointer's track is lost then. When a recording breaks off, what there is stays.
+- **Notices lost sound.** When a microphone or the speakers are unplugged, it warns you, goes on, and takes the device again once it is back. It follows when you
+  change to a headset.
+- **Long films stay light:** sound is read bit by bit. A film of one hour takes about 180 MB in the editor.
 - **Opens `.openscreen` projects** and saves them. OpenScreen opens them again, but sets free zoom amounts to its own six steps.
 - **Two looks:** Glass, as it comes, and Blood.
 
@@ -45,7 +48,7 @@ Recording and exporting are programs of their own, so the window can go without 
 |---|---|
 | `src/main.blood`, `src/seal.blood` | the commands; putting the icon into the program |
 | `src/windows` | Windows' functions (`os`) and the numbers of its objects' methods (`names`, made by a tool) |
-| `src/film` | everything about films: drawing (`card`), reading and writing (`film`), the project file (`project`), zooms, pointer and cuts (`camera`), one moment of the film (`scene`, `session`), `record`, `export`, `player`, captions (`speech`) and the pointers (`themes`, made by a tool) |
+| `src/film` | everything about films: drawing (`card`), reading and writing (`film`), the project file (`project`), zooms, pointer and cuts (`camera`), one moment of the film (`scene`, `session`), `record`, `export`, `player`, sound in pieces (`sound`), captions (`speech`) and the pointers (`themes`, made by a tool) |
 | `src/ui` | the window: `app` runs it, `ui` has the buttons and the look, then the recording bar (`bar`), the editor (`editor`, `side`) and the settings (`conf`) |
 | `tests` | tests of the arithmetic, project files and captions |
 | `tools` | Python scripts that prepare pictures, translations and the speech model |

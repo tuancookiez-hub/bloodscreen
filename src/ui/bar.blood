@@ -2,10 +2,12 @@
 namespace bloodscreen
 
 struct Choice { window: bool = false, handle: u64 = 0, name: str = "", place: Box = Box {} }
+/// What the recorder can lose: its place on the board, how long it was missed, the warning, its name, and a word for the bar.
+priv const LOSSES: [(u64, u64, str, str, str); 2] = [(PC_GONE, PC_MISSED, "The computer's sound is not being recorded.", "The computer's sound", "Sound is missing"), (MIC_GONE, MIC_MISSED, "Your microphone is not being recorded.", "The microphone", "Microphone is missing")]
 struct Bar {
     sound: bool = true, mic: bool = false, cam: bool = false, mic_id: str = "", cam_id: str = "", pointer: bool = false
     pick: Choice = Choice {}, open: u64 = 0, list: Vec<Choice> = [], looks: Vec<u64> = [], thumbs: Vec<u64> = [], mics: Vec<(str, str)> = [], cams: Vec<(str, str)> = []
-    board: Vec<Board> = [], job: u64 = 0, cam_job: u64 = 0, video: str = "", cam_video: str = "", said: str = "", stopping: bool = false, anew: bool = false, count_to: f64 = 0.0, scroll: f64 = 0.0
+    board: Vec<Board> = [], job: u64 = 0, cam_job: u64 = 0, video: str = "", cam_video: str = "", said: str = "", gone_at: [f64; 2] = [0.0f64; 2], stopping: bool = false, anew: bool = false, count_to: f64 = 0.0, scroll: f64 = 0.0
 }
 priv const BAR_W: f64 = 912.0
 priv const BAR_H: f64 = 64.0
@@ -107,11 +109,27 @@ fn Bar.start(mut b: Bar, mut u: Ui) needs { Os, Com, std.Unsafe } {
     b.cam_job = 0
     if b.cam { b.cam_job = start_copy(m, "webcam $id \"${if b.cam_id == "" { "-" } else { b.cam_id.clone() }}\" \"${b.cam_video}\"") }
     b.board.push(board)
+    b.gone_at = [0.0f64; 2]
     b.stopping = false
     // Ctrl+Shift+F9 ends the recording from anywhere.
     let _ = Os.hotkey(u.h, 1i32, 0x4006u32, 120u32)
     b.keep(m)
 }
+/// Says so when sound is missing for more than a moment.
+fn Bar.warn(mut b: Bar, mut u: Ui) needs { Os, std.Unsafe } {
+    if b.board.len() == 0 || b.stopping || b.board[0].get(STATE) != 1 { return }
+    let now = now_s(u.c.m)
+    for i in 0..2u64 {
+        if b.board[0].get(LOSSES[i].0) == 0 { b.gone_at[i] = 0.0 }
+        else if b.gone_at[i] == 0.0 { b.gone_at[i] = now }
+        else if b.gone_at[i] > 0.0 && now - b.gone_at[i] > 1.5 {
+            b.gone_at[i] = -1.0
+            u.call_out(u.tr(LOSSES[i].2), u.tr("The recording goes on. The sound comes back by itself once Windows finds the device again."))
+        }
+    }
+}
+/// What is missing right now, or nothing.
+fn Bar.missing(b: Bar) -> str needs { std.Unsafe } { for l in LOSSES { if b.board[0].get(l.0) == 1 { return l.4.clone() } }; "" }
 /// Gives the film once it is ready.
 fn Bar.watch(mut b: Bar, mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
     if b.board.len() == 0 { return "" }
@@ -123,6 +141,8 @@ fn Bar.watch(mut b: Bar, mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
     let _ = Os.hotkey_free(u.h, 1i32)
     let words = b.board[0].words()
     let cam = b.cam_job != 0 && b.board[0].get(CAM_STATE) == 2
+    let note = ""
+    for l in LOSSES { let t = b.board[0].get(l.1); if t > 500 { note.push("${if note == "" { "" } else { "\n" }}${l.3} was missing for ${std.text.fmt_f64_fixed(t.to_f64() / 1000.0, 1)} seconds of this recording. There is silence in its place.") } }
     let _ = Os.close_handle(b.job)
     if b.cam_job != 0 { let _ = Os.close_handle(b.cam_job) }
     b.board[0].close(); b.board.clear()
@@ -133,6 +153,7 @@ fn Bar.watch(mut b: Bar, mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
         return ""
     }
     let _ = write_words(m, "${stem_of(b.video)}.session.json", session_text(b.video, if cam { b.cam_video.clone() } else { "" }, b.pointer, date_ms(m)))
+    u.note = note
     b.video.clone()
 }
 
@@ -207,9 +228,10 @@ fn Bar.show(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
         let (state, paused) = (b.board[0].get(STATE), b.board[0].get(PAUSED) == 1)
         u.c.dot(28.0, y + 32.0, 7.0, if paused { u.t.dim } else { u.t.bright })
         u.c.write(box(46.0, y, 120.0, BAR_H), 20.0, 600i32, 0i32, u.t.ink, clock_text(b.board[0].get(LASTED).to_f64()))
-        let what = if b.stopping { "Finishing..." } else if state == 0 { "Starting..." } else if paused { "Paused" } else { b.pick.name.clone() }
+        let what = if b.stopping { "Finishing..." } else if state == 0 { "Starting..." } else if paused { "Paused" } else if b.missing() != "" { u.tr(b.missing()) } else { b.pick.name.clone() }
         let cut = u.c.fit(13.0, 400i32, 190.0, what)
-        u.c.write(box(166.0, y, 190.0, BAR_H), 13.0, 400i32, 0i32, u.t.dim, cut)
+        u.c.write(box(166.0, y, 190.0, BAR_H), 13.0, 400i32, 0i32, if b.missing() != "" { u.t.bright } else { u.t.dim }, cut)
+        if b.missing() != "" && u.over(box(166.0, y, 190.0, BAR_H)) { u.tip = u.tr(b.missing()) }
         let x = 374.0
         for (icon, on, level) in [(0xE767u32, b.sound, PC_LEVEL), (0xE720u32, b.mic, MIC_LEVEL)] {
             if !on { continue }

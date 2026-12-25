@@ -335,36 +335,54 @@ fn Speech.text(s: Speech, tokens: [u64]) -> str {
     let r: Option<str> = try std.text.from_utf8(b)
     (r ?? "").trim().clone()
 }
-/// Sound with 48000 pairs a second made into one of 16000 numbers a second.
-priv fn for_ears(all: Vec<i16>) -> Vec<f32> {
+/// The sound as the model wants it, one number 16000 times a second, made as it is needed. `data` begins at number `base`.
+struct Hearing { src: Source, taps: Vec<f32>, scale: f32, data: Vec<f32> = [], base: u64 = 0 }
+priv fn hearing_new(move src: Source) -> Hearing {
     let taps = Vec.filled<f32>(49, 0.0f32)
     let sum = 0.0f64
     for i in 0..49u64 { let x = i.to_f64() - 24.0; let a = 2.0 * std.f64.PI * 7400.0 / 48000.0; let v = (if x == 0.0 { a } else { std.f64.sin(a * x) / x }) * (0.5 + 0.5 * std.f64.cos(std.f64.PI * x / 25.0)); taps[i] = v.to_f32(); sum = sum + v }
-    let frames = all.len() / 2
-    let o = Vec.filled<f32>(frames / 3, 0.0f32)
-    let k = (1.0 / sum / 65536.0).to_f32()
-    for i in 0..o.len() {
-        let v = 0.0f32
-        for j in 0..49u64 { let p = i * 3 + j; if p >= 24 && p - 24 < frames { let q = (p - 24) * 2; v = v + (all[q].to_f32() + all[q + 1].to_f32()) * taps[j] } }
-        o[i] = v * k
-    }
-    o
+    Hearing { src, taps, scale: (1.0 / sum / 65536.0).to_f32() }
 }
+/// Has the numbers from `from` to `upto` at hand. Gives where they end, which is earlier when the sound is over.
+fn Hearing.reach(mut h: Hearing, m: u64, from: u64, upto: u64) -> u64 needs { Os, Com, std.Unsafe } {
+    if from > h.base + 160000 { let n = std.num.min(from - h.base, h.data.len()); h.data = h.data.slice(n, h.data.len()); h.base = h.base + n }
+    loop {
+        let i = h.base + h.data.len()
+        if i >= upto { return upto }
+        h.src.need(m, i * 3 - std.num.min(i * 3, 24), i * 3 + 4825)
+        let there = h.src.end() / 2
+        let most = if h.src.finished() { there / 3 } else { (there - 25) / 3 }
+        if i >= most { return i }
+        for k in i..std.num.min(most, upto) {
+            let v = 0.0f32
+            for j in 0..49u64 { let p = (k * 3 + j).to_i64() - 24; if p >= 0 { v = v + (h.src.side(p, 0).to_f32() + h.src.side(p, 1).to_f32()) * h.taps[j] } }
+            h.data.push(v * h.scale)
+        }
+    }
+}
+fn Hearing.at(h: Hearing, i: u64) -> f32 { h.data[i - h.base] }
 /// All that is said, with its times in seconds. `b`: 0 seconds done, 1 seconds in all, 2 is 1 when it shall stop.
-fn Speech.listen(s: Speech, x: Vec<f32>, b: Board) -> Vec<Phrase> needs { std.Unsafe, std.tasks.Tasks } {
+fn Speech.listen(s: Speech, m: u64, mut x: Hearing, long_s: i64, b: Board) -> Vec<Phrase> needs { Os, Com, std.Unsafe, std.tasks.Tasks } {
     let out: Vec<Phrase> = []
-    b.set(JOB_ALL, (x.len() / 16000).to_i64())
+    b.set(JOB_ALL, long_s)
     let (at, language) = (0u64, 0u64)
-    while at < x.len() && b.get(JOB_HALT) == 0 {
+    // A tenth of a second before stays at hand, because listening begins there.
+    while x.reach(m, at - std.num.min(at, 1600), at + 1) > at && b.get(JOB_HALT) == 0 {
         b.set(JOB_DONE, (at / 16000).to_i64())
         // Passes over silence.
         let quiet = true
-        while at < x.len() && quiet { for i in at..std.num.min(at + 1600, x.len()) { if x[i] > 0.012f32 || x[i] < -0.012f32 { quiet = false; break } }; if quiet { at = at + 1600 } }
-        if at >= x.len() { break }
+        let before = at - std.num.min(at, 1600)
+        while quiet {
+            let end = x.reach(m, before, at + 1600)
+            if end <= at { break }
+            for i in at..end { if x.at(i) > 0.012f32 || x.at(i) < -0.012f32 { quiet = false; break } }
+            if quiet { at = at + 1600; before = at - 1600 }
+        }
+        if quiet { break }
         if at >= 1600 { at = at - 1600 }
         let piece = Vec.filled<f32>(WINDOW, 0.0f32)
-        let have = std.num.min(WINDOW, x.len() - at)
-        for i in 0..have { piece[i] = x[at + i] }
+        let have = x.reach(m, at, at + WINDOW) - at
+        for i in 0..have { piece[i] = x.at(at + i) }
         let (start, long) = (at.to_f64() / 16000.0, have.to_f64() / 16000.0)
         let heard = s.hear(s.tones(piece))
         if language == 0 { language = s.language(heard) }
@@ -399,7 +417,7 @@ fn Speech.listen(s: Speech, x: Vec<f32>, b: Board) -> Vec<Phrase> needs { std.Un
         }
         at = at + std.num.max(step, 16000)
     }
-    b.set(JOB_DONE, (x.len() / 16000).to_i64())
+    b.set(JOB_DONE, long_s)
     out
 }
 

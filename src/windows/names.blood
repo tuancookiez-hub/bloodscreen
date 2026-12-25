@@ -131,6 +131,7 @@ priv const ACOL_ITEM: u64 = 4
 priv const AD_OPEN: u64 = 3
 priv const AD_ABOUT: u64 = 4
 priv const AD_ID: u64 = 5
+priv const AD_STATE: u64 = 6
 priv const PS_GET: u64 = 5
 priv const AC_INIT: u64 = 3
 priv const AC_SIZE: u64 = 4

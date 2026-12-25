@@ -26,71 +26,6 @@ priv fn gif_size(l: Look, vw: f64, vh: f64) -> (i32, i32) {
     (even(h * r), even(h))
 }
 
-/// The recording's sound, cut and sped up like the picture. Voices keep their pitch.
-priv fn film_sound(all: Vec<i16>, parts: Vec<Part>) -> Vec<i16> {
-    let out: Vec<i16> = []
-    let frames = all.len() / 2
-    let ends = 0.0
-    for p in parts {
-        ends = ends + (p.to - p.from) / p.speed
-        let want = std.f64.round(ends * 48.0).to_u64()
-        let have = out.len() / 2
-        let n = if want > have { want - have } else { 0 }
-        let first = std.f64.round(p.from * 48.0).to_u64()
-        if p.speed == 1.0 { for i in 0..n { let k = first + i; if k < frames { out.push(all[k * 2]); out.push(all[k * 2 + 1]) } else { out.push(0i16); out.push(0i16) } } }
-        else { quicker(all, frames, first, n, p.speed, mut out) }
-        // No click where two parts meet.
-        let m = std.num.min(n / 2, 96)
-        for i in 0..m {
-            let k = i.to_f64() / m.to_f64()
-            for side in [0u64, 1u64] {
-                let (a, b) = ((have + i) * 2 + side, (have + n - 1 - i) * 2 + side)
-                if have > 0 { out[a] = (out[a].to_f64() * k).to_i16() }
-                out[b] = (out[b].to_f64() * k).to_i16()
-            }
-        }
-    }
-    out
-}
-/// Lays short pieces of the sound over each other, each moved to where it fits the one before.
-priv fn quicker(all: Vec<i16>, frames: u64, first: u64, n: u64, speed: f64, mut out: Vec<i16>) {
-    let (hop, reach) = (720u64, 480i64)
-    let past = first.to_i64()
-    let done: u64 = 0
-    while done < n {
-        let aim = first.to_i64() + (done.to_f64() * speed).to_i64()
-        let best = aim
-        if done > 0 {
-            let most = -1.0f64
-            let d = -reach
-            while d <= reach {
-                let (same, power, i) = (0.0f64, 1.0f64, 0i64)
-                while i < 720 {
-                    let (a, b) = (tone(all, frames, past + i), tone(all, frames, aim + d + i))
-                    same = same + a * b
-                    power = power + b * b
-                    i = i + 12
-                }
-                let score = same / std.f64.sqrt(power)
-                if d == -reach || score > most { most = score; best = aim + d }
-                d = d + 12
-            }
-        }
-        for i in 0..std.num.min(hop, n - done) {
-            let k = i.to_f64() / hop.to_f64()
-            for side in [0u64, 1u64] {
-                let new = at_side(all, frames, best + i.to_i64(), side)
-                let old = if done > 0 { at_side(all, frames, past + i.to_i64(), side) } else { new }
-                out.push((old + (new - old) * k).to_i16())
-            }
-        }
-        past = best + hop.to_i64()
-        done = done + hop
-    }
-}
-priv fn at_side(all: Vec<i16>, frames: u64, i: i64, side: u64) -> f64 { if i < 0 || i >= frames.to_i64() { 0.0 } else { all[i.to_u64() * 2 + side].to_f64() } }
-priv fn tone(all: Vec<i16>, frames: u64, i: i64) -> f64 { at_side(all, frames, i, 0) + at_side(all, frames, i, 1) }
-
 /// Numbers on the board: 0 done and 1 whole in pictures, 2 is 1 when it shall stop, 3 is 1 when finished well and 2 when not.
 priv fn export_film(mut c: Card, mut s: Session, name: str, b: Board) -> Result<(), str> needs { Os, Com, std.Unsafe } {
     let l = s.project.look.clone()
@@ -99,13 +34,11 @@ priv fn export_film(mut c: Card, mut s: Session, name: str, b: Board) -> Result<
     if long < 1.0 { return .Err("Everything is cut out, so there is nothing to export.") }
     if l.format == "gif" { return export_gif(mut c, mut s, name, b, parts, long) }
     let (w, h, bits) = film_size(l, s.film.w.to_f64(), s.film.h.to_f64())
-    let raw = sound_of(c.m, s.project.video)
-    let sound = film_sound(raw, parts)
-    // An hour of sound is large, and only the finished one is still needed.
-    raw = []
+    let sound = pairs_in(parts)
+    let cutter = cutter_new(c.m, source_open(c.m, s.project.video), parts, 0, false)
     let to = c.sheet(w, h)
     let part = "${stem_of(name)}.part.mp4"
-    let tape = tape_open(mut c, part, w, h, 60u32, bits, sound.len() > 0, false)
+    let tape = tape_open(mut c, part, w, h, 60u32, bits, sound > 0, false)
     let total = std.num.max(std.f64.round(long * 60.0 / 1000.0).to_u64(), 1)
     b.set(JOB_ALL, total.to_i64())
     let (n, heard, stopped, last) = (0u64, 0u64, false, -1.0f64)
@@ -117,11 +50,12 @@ priv fn export_film(mut c: Card, mut s: Session, name: str, b: Board) -> Result<
         s.draw(mut c, to, t)
         if !tape.picture(c, to.texture, (n * 10000000 / 60).to_i64(), 166667i64, 20000) { break }
         n = n + 1
-        let upto = std.num.min(n * RATE / 60, sound.len() / 2)
-        if upto > heard { let _ = tape.noise(c.m, sound.view_of()[heard * 2..upto * 2], heard); heard = upto }
+        let upto = std.num.min(n * RATE / 60, sound)
+        if upto > heard { let piece = cutter.take(c.m, upto - heard); let _ = tape.noise(c.m, piece.view_of(), heard); heard = upto }
         b.set(JOB_DONE, n.to_i64())
         if b.get(JOB_HALT) == 1 { stopped = true; break }
     }
+    cutter.src.close()
     let good = tape.finish()
     drop_sheet(mut to)
     if stopped || !good || n < total {

@@ -5,7 +5,7 @@ struct Editor {
     s: Session, t: f64 = 0.0, tab: u64 = 0, chosen: str = "", scroll: f64 = 0.0, inner: f64 = 0.0
     first: f64 = 0.0, wide: f64 = 0.0
     undo: Vec<Look> = [], redo: Vec<Look> = [], steady: Look, touched: bool = false, saved: str = ""
-    raw: Vec<i16> = [], wave: Vec<u8> = [], heard: bool = false, player: Player = Player {}
+    src: Vec<Source> = [], wave: Vec<u8> = [], heard: bool = false, player: Player = Player {}
     preview: Sheet = Sheet {}, drawn: bool = false, way: u64 = 0, crop: bool = false
     board: Vec<Board> = [], job: u64 = 0, out: str = "", said: str = "", said_at: f64 = 0.0, name: str = "", slot: i64 = -1i64, plan: str = "", pick: str = "", speed_text: str = ""
     marks: Vec<f64> = [], mark: f64 = -1.0, asks: i64 = -1i64, font_text: str = "", peek: bool = false, crop_ratio: str = ""
@@ -51,7 +51,7 @@ priv fn editor_new(move s: Session) -> Editor {
     let (saved, length) = (write_project(s.project), s.length)
     Editor { s, steady: l, saved, wide: length }
 }
-fn Editor.close(mut e: Editor, m: u64) needs { Os, Com, std.Unsafe } { e.player.stop(); drop_sheet(mut e.preview); if e.ears.len() > 0 { e.ears[0].set(JOB_HALT, 1); let _ = Os.wait_for(e.ear_job, 8000u32); delete_file(m, e.ear_file) }; e.s.close(); if e.board.len() > 0 { e.board[0].set(JOB_HALT, 1); let _ = Os.wait_for(e.job, 5000u32); delete_file(m, e.plan) } }
+fn Editor.close(mut e: Editor, m: u64) needs { Os, Com, std.Unsafe } { e.player.stop(); if e.src.len() > 0 { e.src[0].close(); e.src.clear() }; drop_sheet(mut e.preview); if e.ears.len() > 0 { e.ears[0].set(JOB_HALT, 1); let _ = Os.wait_for(e.ear_job, 8000u32); delete_file(m, e.ear_file) }; e.s.close(); if e.board.len() > 0 { e.board[0].set(JOB_HALT, 1); let _ = Os.wait_for(e.job, 5000u32); delete_file(m, e.plan) } }
 fn Editor.touch(mut e: Editor) { e.touched = true; e.drawn = false }
 fn Editor.say(mut e: Editor, m: u64, s: str) needs { Os, std.Unsafe } { e.said = s.clone(); e.said_at = now_s(m) }
 /// Keeps the state before a change, once the mouse is let go.
@@ -150,29 +150,35 @@ priv fn index_of(ids: Vec<str>, id: str) -> i64 { for i in 0..ids.len() { if ids
 fn Editor.listen(mut e: Editor, m: u64) needs { Os, Com, std.Unsafe } {
     if e.heard { return }
     e.heard = true
-    e.raw = sound_of(m, e.s.project.video)
-    // The loudest point of each hundredth of a second.
-    let n = e.raw.len() / 960
-    for i in 0..n {
+    e.src.push(source_open(m, e.s.project.video))
+}
+/// Goes on with the wave on the time line for a moment. True until it is done.
+fn Editor.waves(mut e: Editor, m: u64) -> bool needs { Os, Com, std.Unsafe } {
+    if e.src.len() == 0 { return false }
+    // Playing comes first.
+    if e.player.on { return true }
+    let until = now_s(m) + 0.012
+    while now_s(m) < until {
+        // The loudest point of each hundredth of a second.
+        let k = e.wave.len() * 480
+        e.src[0].need(m, k, k + 480)
+        if e.src[0].end() < (k + 480) * 2 { e.src[0].close(); e.src.clear(); return false }
         let top = 0i32
-        let k = i * 960
-        while k < i * 960 + 960 { let v = e.raw[k].to_i32(); if v > top { top = v } else if -v > top { top = -v }; k = k + 6 }
+        for i in 0..160u64 { let v = e.src[0].side((k + i * 3).to_i64(), 0).to_i32(); if v > top { top = v } else if -v > top { top = -v } }
         e.wave.push((top >> 7i32).to_u8())
     }
+    true
 }
 fn Editor.play(mut e: Editor, m: u64) needs { Os, Com, std.Unsafe } {
     if e.player.on { e.player.stop(); e.drawn = false; return }
-    e.listen(m)
     let parts = parts_of(e.s.project.look, e.s.length)
     let long = played_length(parts)
     if long < 1.0 { return }
-    let made = ""
-    for p in parts { made.push("${p.from} ${p.to} ${p.speed} ") }
-    if e.player.made != made { e.player.sound = film_sound(e.raw, parts); e.player.made = made }
     let from = to_film(parts, e.t)
     if from >= long - 30.0 { from = 0.0 }
     e.s.scene.jump()
-    e.player.play(m, from)
+    let name = e.s.project.video.clone()
+    e.player.play(m, name, parts, from)
 }
 /// Goes on with the film. True while it plays.
 fn Editor.go(mut e: Editor, m: u64) -> bool needs { Os, Com, std.Unsafe } {

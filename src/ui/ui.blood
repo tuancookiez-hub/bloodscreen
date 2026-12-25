@@ -18,7 +18,7 @@ priv const VISUAL_CONTENT: u64 = 15
 priv const FACTORY_COMPOSED: u64 = 24
 
 struct Ui {
-    c: Card, t: Theme = theme_of(true), conf: Conf = Conf {}, alt: bool = false, was: [i32; 4] = [0i32; 4], was_style: i64 = 0i64, full: bool = false, taping: bool = false, tray_hit: u64 = 0, icons: [u64; 2] = [0u64; 2], h: u64 = 0, chain: u64 = 0, face: Sheet = Sheet {}, w: f64 = 0.0, tall: f64 = 0.0, k: f64 = 1.0
+    c: Card, t: Theme = theme_of(true), conf: Conf = Conf {}, alt: bool = false, was: [i32; 4] = [0i32; 4], was_style: i64 = 0i64, full: bool = false, taping: bool = false, note: str = "", tray_hit: u64 = 0, icons: [u64; 2] = [0u64; 2], h: u64 = 0, chain: u64 = 0, face: Sheet = Sheet {}, w: f64 = 0.0, tall: f64 = 0.0, k: f64 = 1.0
     x: f64 = -1.0, y: f64 = -1.0, down: bool = false, hit: bool = false, up: bool = false, twice: bool = false, wheel: f64 = 0.0, ctrl: bool = false, shift: bool = false
     keys: Vec<u32> = [], typed: str = "", files: Vec<str> = [], close: bool = false, hotkey: bool = false
     active: str = "", focus: str = "", caret: u64 = 0, all: bool = false, gx: f64 = 0.0, gy: f64 = 0.0
@@ -128,6 +128,17 @@ fn Ui.sign_put(mut u: Ui, how: u32) needs { Os, std.Unsafe } {
     let words = if u.taping { "Bloodscreen \u{2022} ${u.tr("Stop")} Ctrl+Shift+F9" } else { "Bloodscreen" }
     let _ = put_text(a + 40, 120, words)
     let _ = Os.tray(how, a)
+}
+/// A message from Windows beside the clock, for what must be seen though the program is not in front.
+fn Ui.call_out(mut u: Ui, title: str, words: str) needs { Os, std.Unsafe } {
+    u.sign_put(1u32)
+    let a = u.c.m + LIST + 2048
+    // The sign as it is, and the message with it.
+    put(a + 20, 23u32)
+    let _ = put_text(a + 304, 250, words)
+    let _ = put_text(a + 820, 60, title)
+    put(a + 948, 2u32)
+    let _ = Os.tray(1u32, a)
 }
 /// A menu at the pointer. Gives the number of what was chosen, from 1, or 0.
 fn Ui.menu(mut u: Ui, lines: Vec<str>) -> u64 needs { Os, std.Unsafe } {

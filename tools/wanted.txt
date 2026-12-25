@@ -129,6 +129,7 @@ ACOL_ITEM IMMDeviceCollection Item
 AD_OPEN IMMDevice Activate
 AD_ABOUT IMMDevice OpenPropertyStore
 AD_ID IMMDevice GetId
+AD_STATE IMMDevice GetState
 PS_GET IPropertyStore GetValue
 AC_INIT IAudioClient Initialize
 AC_SIZE IAudioClient GetBufferSize
