@@ -9,9 +9,7 @@ pub shareable extern service Os {
     priv fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memmove";
     priv fn copy_shorts(to: u64, @ptr from: [i16], n: u64) -> u64 = "memmove";
     priv fn copy_shorts_out(@ptr mut to: [i16], from: u64, n: u64) -> u64 = "memmove";
-    priv fn copy_words(to: u64, @ptr from: [u32], n: u64) -> u64 = "memmove";
     priv fn copy_words_out(@ptr mut to: [u32], from: u64, n: u64) -> u64 = "memmove";
-    priv fn copy_raw(to: u64, from: u64, n: u64) -> u64 = "memmove";
     priv fn error() -> u32 = "GetLastError";
     priv fn aware(how: i64) -> i32 = "SetProcessDpiAwarenessContext";
     priv fn com_start(none: u64, how: u32) -> i32 = "CoInitializeEx";
@@ -21,7 +19,6 @@ pub shareable extern service Os {
     priv fn ticks(t: u64) -> i32 = "QueryPerformanceCounter";
     priv fn tick_rate(t: u64) -> i32 = "QueryPerformanceFrequency";
     priv fn file_time(t: u64) = "GetSystemTimeAsFileTime";
-    priv fn local_time(t: u64) = "GetLocalTime";
     priv fn finer_time(ms: u32) -> u32 = "timeBeginPeriod";
     priv fn sleep(ms: u32) = "Sleep";
     priv fn say(h: u64, text: u64, title: u64, how: u32) -> i32 = "MessageBoxW";
@@ -29,13 +26,9 @@ pub shareable extern service Os {
     priv fn class(c: u64) -> u16 = "RegisterClassExW";
     priv fn window(ex: u32, class: u64, title: u64, style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, module: u64, extra: u64) -> u64 = "CreateWindowExW";
     priv fn destroy(h: u64) -> i32 = "DestroyWindow";
-    priv fn find_window(class: u64, title: u64) -> u64 = "FindWindowW";
     priv fn show(h: u64, how: i32) -> i32 = "ShowWindow";
-    priv fn title(h: u64, text: u64) -> i32 = "SetWindowTextW";
     priv fn place(h: u64, after: i64, x: i32, y: i32, w: i32, t: i32, how: u32) -> i32 = "SetWindowPos";
-    priv fn placement(h: u64, out: u64) -> i32 = "GetWindowPlacement";
     priv fn to_front(h: u64) -> i32 = "SetForegroundWindow";
-    priv fn front() -> u64 = "GetForegroundWindow";
     priv fn frame(h: u64, what: u32, value: u64, n: u32) -> i32 = "DwmSetWindowAttribute";
     priv fn frame_get(h: u64, what: u32, value: u64, n: u32) -> i32 = "DwmGetWindowAttribute";
     priv fn hide_from_capture(h: u64, how: u32) -> i32 = "SetWindowDisplayAffinity";
@@ -47,7 +40,6 @@ pub shareable extern service Os {
     priv fn next_window(h: u64, how: u32) -> u64 = "GetWindow";
     priv fn top_window(h: u64) -> u64 = "GetTopWindow";
     priv fn window_text(h: u64, out: u64, n: i32) -> i32 = "InternalGetWindowText";
-    priv fn window_class(h: u64, out: u64, n: i32) -> i32 = "GetClassNameW";
     priv fn window_style(h: u64, n: i32) -> i64 = "GetWindowLongPtrW";
     priv fn window_style_set(h: u64, n: i32, v: i64) -> i64 = "SetWindowLongPtrW";
     priv fn colour_ask(how: u64) -> i32 = "ChooseColorW";
@@ -61,7 +53,6 @@ pub shareable extern service Os {
     priv fn window_process(h: u64, out: u64) -> u32 = "GetWindowThreadProcessId";
     priv fn own_process() -> u32 = "GetCurrentProcessId";
     priv fn peek(m: u64, h: u64, a: u32, b: u32, how: u32) -> i32 = "PeekMessageW";
-    priv fn post(h: u64, m: u32, w: u64, l: i64) -> i32 = "PostMessageW";
     priv fn send(h: u64, m: u32, w: u64, l: i64) -> i64 = "SendMessageW";
     priv fn translate(m: u64) -> i32 = "TranslateMessage";
     priv fn dispatch(m: u64) -> i64 = "DispatchMessageW";
@@ -70,7 +61,6 @@ pub shareable extern service Os {
     priv fn close_handle(h: u64) -> i32 = "CloseHandle";
     priv fn capture(h: u64) -> u64 = "SetCapture";
     priv fn capture_end() -> i32 = "ReleaseCapture";
-    priv fn track(t: u64) -> i32 = "TrackMouseEvent";
     priv fn pointer_load(module: u64, name: u64) -> u64 = "LoadCursorW";
     priv fn pointer_set(c: u64) -> u64 = "SetCursor";
     priv fn pointer(out: u64) -> i32 = "GetCursorPos";
@@ -116,17 +106,14 @@ pub shareable extern service Os {
     priv fn file_move(from: u64, to: u64, how: u32) -> i32 = "MoveFileExW";
     priv fn file_about(name: u64) -> u32 = "GetFileAttributesW";
     priv fn folder(name: u64, safety: u64) -> i32 = "CreateDirectoryW";
-    priv fn list_first(name: u64, out: u64) -> i64 = "FindFirstFileW";
-    priv fn list_next(l: i64, out: u64) -> i32 = "FindNextFileW";
-    priv fn list_end(l: i64) -> i32 = "FindClose";
     priv fn ask_open(how: u64) -> i32 = "GetOpenFileNameW";
     priv fn ask_save(how: u64) -> i32 = "GetSaveFileNameW";
     priv fn run_file(h: u64, verb: u64, file: u64, args: u64, folder: u64, how: i32) -> u64 = "ShellExecuteW";
     priv fn known_folder(id: u64, flags: u32, who: u64, out: u64) -> i32 = "SHGetKnownFolderPath";
 
     priv fn process(app: u64, line: u64, a: u64, b: u64, inherit: i32, flags: u32, env: u64, folder: u64, start: u64, out: u64) -> i32 = "CreateProcessW";
-    priv fn process_end(p: u64, code: u32) -> i32 = "TerminateProcess";
     priv fn shared(file: i64, safety: u64, how: u32, high: u32, low: u32, name: u64) -> u64 = "CreateFileMappingW";
+    priv fn shared_end(place: u64) -> i32 = "UnmapViewOfFile";
     priv fn shared_view(h: u64, how: u32, high: u32, low: u32, n: u64) -> u64 = "MapViewOfFile";
 
     priv fn clip_open(h: u64) -> i32 = "OpenClipboard";
@@ -181,12 +168,10 @@ pub shareable extern service Com {
     @indirect priv fn c6(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64) -> i32;
     @indirect priv fn c7(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64) -> i32;
     @indirect priv fn c8(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64, i: u64) -> i32;
-    @indirect priv fn handle(f: u64, me: u64) -> u64;
     @indirect priv fn two(f: u64, me: u64, x: f32, y: f32) -> i32;
     @indirect priv fn hit(f: u64, me: u64, x: f32, y: f32, a: u64, b: u64, c: u64) -> i32;
     @indirect priv fn edge(f: u64, me: u64, what: u64, ink: u64, width: f32, style: u64) -> i32;
     @indirect priv fn picture(f: u64, me: u64, what: u64, to: u64, alpha: f32, how: u64, from: u64, turn: u64) -> i32;
-    @indirect priv fn pixels(f: u64, me: u64, to: u64, @ptr data: [u32], row: u64) -> i32;
     @indirect priv fn rows(f: u64, me: u64, n: u64, row: u64, size: u64, @ptr data: [u32]) -> i32;
 }
 
@@ -198,7 +183,7 @@ pub shareable extern service Inside {
 }
 priv const TOLD: u32 = 0x8001u32
 priv const TRAY: u32 = 0x8002u32
-/// Some messages come straight to the window and not through the queue. They are passed on to it, so that `Window.next` sees all.
+/// Some messages come straight to the window and not through the queue. They are passed on to it, so that `Ui.news` sees all.
 @c_fn("bs_window")
 pub fn window_procedure(h: u64, m: u32, w: u64, l: i64) -> i64 {
     provide { Inside } {
@@ -327,6 +312,7 @@ priv fn read_words(m: u64, name: str) -> Option<str> needs { Os, std.Unsafe } {
     let s: Option<str> = try std.text.from_utf8(b)
     s
 }
+priv fn write_words(m: u64, name: str, s: str) -> bool needs { Os, std.Unsafe } { let b = std.bytes.of_str(s); write_file(m, name, b.view_of()) }
 /// Writes beside the old file first and swaps them then, so that a crash never leaves half a file.
 priv fn write_file(m: u64, name: str, data: [u8]) -> bool needs { Os, std.Unsafe } {
     let _ = put_text(m + TEXT, TEXT_ROOM, "$name.part")
@@ -340,19 +326,9 @@ priv fn write_file(m: u64, name: str, data: [u8]) -> bool needs { Os, std.Unsafe
 priv fn file_exists(m: u64, name: str) -> bool needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, name); let a = Os.file_about(m + TEXT); a != 0xFFFFFFFFu32 && (a & 16u32) == 0u32 }
 priv fn make_folder(m: u64, name: str) needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, name); let _ = Os.folder(m + TEXT, 0) }
 priv fn delete_file(m: u64, name: str) needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, name); let _ = Os.file_delete(m + TEXT) }
-/// Names in a folder that end in `tail`.
-priv fn list_files(m: u64, folder: str, tail: str) -> Vec<str> needs { Os, std.Unsafe } {
-    let out: Vec<str> = []
-    let _ = put_text(m + TEXT, TEXT_ROOM, "$folder\\*$tail")
-    let l = Os.list_first(m + TEXT, m + LIST)
-    if l == -1i64 { return out }
-    loop {
-        if (get(m + LIST) & 16u32) == 0u32 { let s = get_text(m + LIST + 44, 260); if s.ends_with(tail) { out.push(s) } }
-        if Os.list_next(l, m + LIST) == 0i32 { break }
-    }
-    let _ = Os.list_end(l)
-    out
-}
+/// The folder for settings and what is only needed for a moment.
+priv fn data_folder(m: u64) -> str needs { Os, std.Unsafe } { let f = "${known_folder(m, (0x4CF665F93EB685DBu64, 0x3D9F7265EFE33AA0u64))}"; if f == "" { f = folder_of(own_path(m)) }; f = "$f\\bloodscreen"; make_folder(m, f); f }
+priv fn known_folder(m: u64, id: (u64, u64)) -> str needs { Os, std.Unsafe } { put_long(m + OUT, 0); if Os.known_folder(put_id(m, id), 0u32, 0, m + OUT) < 0i32 { return "" }; let p = get_long(m + OUT); let s = get_text(p, 1000); Os.memory_free(p); s }
 priv fn own_path(m: u64) -> str needs { Os, std.Unsafe } { let _ = Os.module_file(0, m + TEXT, 4000u32); get_text(m + TEXT, 4000) }
 priv fn folder_of(name: str) -> str {
     let i = name.len()
@@ -384,19 +360,30 @@ priv fn start_copy(m: u64, words: str) -> u64 needs { Os, std.Unsafe } {
 priv fn has_ended(p: u64) -> bool needs { Os } { p == 0 || Os.wait_for(p, 0u32) == 0u32 }
 
 /// A few numbers that two copies of the program share, by name. `Board` 0..64 are long numbers, text is from 1024 on.
-struct Board { place: u64 }
+struct Board { place: u64, handle: u64 }
 priv const BOARD: u32 = 65536u32
 priv fn board_open(m: u64, name: str) -> Option<Board> needs { Os, std.Unsafe } {
     let _ = put_text(m + TEXT, 200, "Local\\bloodscreen-$name")
     let h = Os.shared(-1i64, 0, 4u32, 0u32, BOARD, m + TEXT)
     if h == 0 { return .None }
     let place = Os.shared_view(h, 0xF001Fu32, 0u32, 0u32, 0)
-    if place == 0 { .None } else { .Some(Board { place }) }
+    if place == 0 { let _ = Os.close_handle(h); .None } else { .Some(Board { place, handle: h }) }
 }
+/// What a background job, an export or captions, writes on its board: how far it is, of how much, whether it shall stop, and how it ended.
+priv const JOB_DONE: u64 = 0
+priv const JOB_ALL: u64 = 1
+priv const JOB_HALT: u64 = 2
+priv const JOB_END: u64 = 3
+priv const JOB_GOOD: i64 = 1
+priv const JOB_BAD: i64 = 2
+fn Board.close(b: Board) needs { Os } { let _ = Os.shared_end(b.place); let _ = Os.close_handle(b.handle) }
 fn Board.get(b: Board, n: u64) -> i64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<i64>(b.place + n * 8).read() }
 fn Board.set(b: Board, n: u64, v: i64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<i64>(b.place + n * 8).write(v) }
 fn Board.words(b: Board) -> str needs { std.Unsafe } { get_text(b.place + 1024, 4000) }
 fn Board.say(b: Board, s: str) needs { std.Unsafe } { let _ = put_text(b.place + 1024, 4000, s) }
+
+/// A message box. `kind` is Windows' number for its buttons and sign.
+priv fn tell(m: u64, h: u64, s: str, kind: u32) -> i32 needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, 2000, s); let _ = put_text(m + TEXT2, 100, "Bloodscreen"); Os.say(h, m + TEXT, m + TEXT2, kind) }
 
 priv fn clip_text(m: u64, h: u64) -> str needs { Os, std.Unsafe } {
     if Os.clip_open(h) == 0i32 { return "" }

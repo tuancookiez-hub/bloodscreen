@@ -1,5 +1,5 @@
 """Reads the method numbers and names of Windows' objects from the SDK headers with clang. A tool for the developer only.
-python tools/com_table.py            writes tools/com.json (numbers with full signatures) and names.blood from tools/wanted.txt
+python tools/com_table.py            writes tools/com.json (numbers with full signatures) and src/windows/names.blood from tools/wanted.txt
 python tools/com_table.py find TEXT  shows the methods whose signature has TEXT in it"""
 import json, os, re, struct, subprocess, sys, uuid
 HERE = os.path.dirname(os.path.abspath(__file__)); TMP = os.path.join(HERE, 'tmp'); os.makedirs(TMP, exist_ok=True)
@@ -86,5 +86,5 @@ def main():
     if r.returncode: print(r.stderr[:3000]); sys.exit(1)
     for l in subprocess.run([exe], capture_output=True, text=True).stdout.splitlines():
         n, a, b = l.split(); out.append(f'priv const {n}: (u64, u64) = ({a}u64, {b}u64)')
-    open(os.path.join(HERE, '..', 'names.blood'), 'w', newline='\n').write('\n'.join(out) + '\n'); print(len(out) - 3, 'names')
+    open(os.path.join(HERE, '..', 'src', 'windows', 'names.blood'), 'w', newline='\n').write('\n'.join(out) + '\n'); print(len(out) - 3, 'names')
 if __name__ == '__main__': main()

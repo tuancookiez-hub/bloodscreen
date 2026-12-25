@@ -42,16 +42,11 @@ priv fn paints(mut u: Ui, id: str, x: f64, y: f64, w: f64, chosen: str) -> Optio
         u.ring(b, 10.0, if chosen == PAINTS[i] { 2.5 } else { 1.0 }, if chosen == PAINTS[i] { u.t.bright } else { u.t.edge })
     }
     if u.tool("${id}any", box(x + 7.0 * (s + 6.0), y, s, 62.0), 0xE790u32, "Color Wheel", 1) {
-        if ask_colour(u.c.m, u.h, if chosen.starts_with("#") { css_colour(chosen) } else { 0xffffffffu32 }) is .Some(c) { out = .Some(colour_text(c)) }
+        if ask_colour(u.c.m, u.h, if chosen.starts_with("#") { css_colour(chosen) } else { 0xffffffffu32 }) is .Some(c) { out = .Some(hex_colour(c)) }
         u.down = false
         u.again = true
     }
     out
-}
-priv fn colour_text(c: u32) -> str {
-    let s = "#"
-    for i in 0..6u32 { let d = (c >> (20u32 - i * 4u32)) & 15u32; s.push_scalar(if d < 10u32 { 48u32 + d } else { 87u32 + d }) }
-    s
 }
 /// A colour as people type it: #rrggbb. Nothing while it is not finished.
 priv fn typed_colour(s: str) -> bool { if s.len() != 7 || !s.starts_with("#") { return false }; for i in 1..7u64 { if hex_digit(s.byte(i)) > 15u8 { return false } }; true }
@@ -143,10 +138,9 @@ fn Editor.side_pointer(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f6
         if p.w > 0.0 {
             // The plain arrow fills only the middle of its picture.
             let k = std.f64.min((b.w - 16.0) / p.w, (b.h - 14.0) / p.h) * (if i == 0 { 1.7 } else { 1.0 })
-            u.inside(b)
+            u.c.clip(b)
             u.c.picture(p.bitmap, box(b.x + (b.w - p.w * k) / 2.0 - (if i == 0 { 5.0 } else { 0.0 }), b.y + (b.h - p.h * k) / 2.0 - (if i == 0 { 10.0 } else { 0.0 }), p.w * k, p.h * k), .None, 1.0, FINE)
             u.c.clip_end()
-            u.area = box(u.w - SIDE + 1.0, TOP + 54.0, SIDE - 1.0, u.tall - TOP - 54.0)
         }
         if l.theme == id { u.ring(b, 12.0, 2.5, u.t.bright) }
         if u.over(b) { u.tip = if i == 0 { "Default" } else { THEMES[i - 1].1.clone() } }
@@ -410,7 +404,7 @@ fn Editor.side_conf(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 n
     if u.button("facts", box(x, y, w, 30.0), 0u32, "Save Diagnostics", 1) {
         if ask_file(m, u.h, true, "Text|*.txt|", "bloodscreen-diagnostics.txt", "", "txt") is .Some(f) {
             let s = "Bloodscreen 0.1.0\nfilm ${e.s.film.w} x ${e.s.film.h}, ${whole(e.s.length)} ms\ngraphics trouble ${u.c.trouble}, lost ${u.c.lost}\nwindow ${u.w_px()} x ${u.h_px()} at ${num(u.k)}\nzooms ${e.s.project.look.zooms.len()} cuts ${e.s.project.look.cuts.len()} speeds ${e.s.project.look.paces.len()} notes ${e.s.project.look.notes.len()}\n\n${conf_text(u.conf)}"
-            e.say(m, if write_file(m, f, std.bytes.of_str(s).view_of()) { "Saved." } else { "The project could not be saved there." })
+            e.say(m, if write_words(m, f, s) { "Saved." } else { "The project could not be saved there." })
         }
     }
     y = y + 42.0
@@ -428,12 +422,12 @@ fn Editor.side_talk(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 n
     if u.slider("most", box(x, y, w, 42.0), "Maximum words per caption", whole(u.conf.most), u.conf.most, 1.0, 12.0, 1.0) is .Some(v) { u.conf.most = v; u.conf.least = std.f64.min(u.conf.least, v); u.conf.keep(m) }
     y = y + 60.0
     if e.ears.len() > 0 {
-        let (done, all) = (e.ears[0].get(0).to_f64(), std.f64.max(e.ears[0].get(1).to_f64(), 1.0))
+        let (done, all) = (e.ears[0].get(JOB_DONE).to_f64(), std.f64.max(e.ears[0].get(JOB_ALL).to_f64(), 1.0))
         u.c.round(box(x, y, w, 32.0), 16.0, u.t.hollow)
         u.c.round(box(x, y, std.f64.max(w * done / all, 32.0), 32.0), 16.0, u.t.main)
         let text = u.tr("Transcribing speech\u{2026}")
         u.c.write(box(x, y, w, 32.0), 13.0, 600i32, 1i32, u.t.ink, text)
-        if u.button("hush", box(x, y + 42.0, w, 30.0), 0u32, "Cancel", 1) { e.ears[0].set(2, 1) }
+        if u.button("hush", box(x, y + 42.0, w, 30.0), 0u32, "Cancel", 1) { e.ears[0].set(JOB_HALT, 1) }
         return y + 84.0
     }
     if u.button("hear", box(x, y, w, 34.0), 0xE7F0u32, "Generate", 2) { e.hear(m) }

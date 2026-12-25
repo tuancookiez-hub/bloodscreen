@@ -29,7 +29,7 @@ priv fn bar_read(m: u64) -> Bar needs { Os, std.Unsafe } {
     }
     b
 }
-fn Bar.keep(b: Bar, m: u64) needs { Os, std.Unsafe } { let s = "sound=${b.sound}\nmic=${b.mic}\ncam=${b.cam}\npointer=${b.pointer}\nmic_id=${b.mic_id}\ncam_id=${b.cam_id}\n"; let _ = write_file(m, "${data_folder(m)}\\settings.txt", std.bytes.of_str(s).view_of()) }
+fn Bar.keep(b: Bar, m: u64) needs { Os, std.Unsafe } { let s = "sound=${b.sound}\nmic=${b.mic}\ncam=${b.cam}\npointer=${b.pointer}\nmic_id=${b.mic_id}\ncam_id=${b.cam_id}\n"; let _ = write_words(m, "${data_folder(m)}\\settings.txt", s) }
 
 /// The folder for recordings: Videos\Bloodscreen.
 priv fn film_folder(m: u64) -> str needs { Os, std.Unsafe } { let f = known_folder(m, (0x455B99B518989B1Du64, 0xFCDDE4747CAB1C84u64)); if f == "" { return data_folder(m) }; f = "$f\\Bloodscreen"; make_folder(m, f); f }
@@ -125,17 +125,24 @@ fn Bar.watch(mut b: Bar, mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
     let cam = b.cam_job != 0 && b.board[0].get(CAM_STATE) == 2
     let _ = Os.close_handle(b.job)
     if b.cam_job != 0 { let _ = Os.close_handle(b.cam_job) }
-    b.board.clear()
+    b.board[0].close(); b.board.clear()
     if state != 2 {
         if cam { delete_file(m, b.cam_video) }
         if b.anew { b.anew = false; b.start(mut u); return "" }
-        b.said = if words == "stopped" { "" } else if words != "" { words } else if file_exists(m, b.video) { "It broke off. Open what there is." } else { "The recording broke off." }
+        b.said = if words == "stopped" { "" } else if file_exists(m, b.video) { "It broke off. Open what there is." } else if words != "" { words } else { "The recording broke off." }
         return ""
     }
-    let _ = write_file(m, "${stem_of(b.video)}.session.json", std.bytes.of_str(session_text(b.video, if cam { b.cam_video.clone() } else { "" }, b.pointer, date_ms(m))).view_of())
+    let _ = write_words(m, "${stem_of(b.video)}.session.json", session_text(b.video, if cam { b.cam_video.clone() } else { "" }, b.pointer, date_ms(m)))
     b.video.clone()
 }
 
+/// Ends the recording: 1 keeps it, 2 throws it away.
+fn Bar.order(mut b: Bar, what: i64) needs { std.Unsafe } { b.board[0].set(ORDER, what); b.stopping = true }
+fn Bar.rest(b: Bar) needs { std.Unsafe } { let p = b.board[0].get(PAUSED); b.board[0].set(PAUSED, 1 - p) }
+/// Lets Windows move the window with the mouse. The picture must be ended before.
+fn Ui.carry(mut u: Ui) needs { Os, Com, std.Unsafe } { let _ = u.c.end(); let _ = Os.capture_end(); u.down = false; let _ = Os.send(u.h, 0xA1u32, 2, 0i64); u.again = true }
+fn Ui.other_look(mut u: Ui) needs { Os, std.Unsafe } { u.conf.glass = !u.conf.glass; u.conf.keep(u.c.m); u.dress() }
+priv fn show_films(m: u64) needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, film_folder(m)); let _ = Os.run_file(0, 0, m + TEXT, 0, 0, 1i32) }
 /// Record was pressed: counts three seconds, or gives that up again.
 fn Bar.press(mut b: Bar, mut u: Ui) needs { Os, Com, std.Unsafe } { if b.count_to > 0.0 { b.count_to = 0.0 } else if u.conf.count { b.count_to = now_s(u.c.m) + 3.0 } else { b.start(mut u) } }
 fn Bar.record_word(b: Bar, m: u64) -> str needs { Os, std.Unsafe } { if b.count_to > 0.0 { "${std.f64.ceil(limit(b.count_to - now_s(m), 0.01, 3.0)).to_u64()}" } else { "Record" } }
@@ -153,10 +160,10 @@ fn Bar.show_tall(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
         let t = clock_text(b.board[0].get(LASTED).to_f64())
         u.c.write(box(5.0, 42.0, 54.0, 20.0), 12.0, 600i32, 1i32, u.t.ink, t)
         if !b.stopping {
-            if u.tool("pause", box(14.0, 74.0, 36.0, 36.0), if paused { 0xE768u32 } else { 0xE769u32 }, "Pause", 1) { b.board[0].set(PAUSED, if paused { 0 } else { 1 }) }
-            if u.tool("again", box(14.0, 116.0, 36.0, 36.0), 0xE72Cu32, "Restart recording", 1) { b.board[0].set(ORDER, 2); b.stopping = true; b.anew = true }
-            if u.tool("drop", box(14.0, 158.0, 36.0, 36.0), 0xE74Du32, "Throw this recording away", 1) { b.board[0].set(ORDER, 2); b.stopping = true }
-            if u.tool("stop", box(14.0, 233.0, 36.0, 36.0), 0xE71Au32, "Stop", 2) || u.hotkey { b.board[0].set(ORDER, 1); b.stopping = true }
+            if u.tool("pause", box(14.0, 74.0, 36.0, 36.0), if paused { 0xE768u32 } else { 0xE769u32 }, "Pause", 1) { b.rest() }
+            if u.tool("again", box(14.0, 116.0, 36.0, 36.0), 0xE72Cu32, "Restart recording", 1) { b.order(2); b.anew = true }
+            if u.tool("drop", box(14.0, 158.0, 36.0, 36.0), 0xE74Du32, "Throw this recording away", 1) { b.order(2) }
+            if u.tool("stop", box(14.0, 233.0, 36.0, 36.0), 0xE71Au32, "Stop", 2) || u.hotkey { b.order(1) }
         }
     } else {
         let count = b.count_to > 0.0
@@ -167,7 +174,7 @@ fn Bar.show_tall(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
             at = at + 42.0
         }
     }
-    if u.hit && u.active == "" { let _ = u.c.end(); let _ = Os.capture_end(); u.down = false; let _ = Os.send(u.h, 0xA1u32, 2, 0i64); u.again = true; return 0 }
+    if u.hit && u.active == "" { u.carry(); return 0 }
     u.tip = ""
     u.end()
     if next == 1 { b.unfold(mut u, 1) }
@@ -177,8 +184,8 @@ fn Bar.show_tall(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
     if next == 5 { b.pointer = !b.pointer }
     if next == 6 { b.press(mut u) }
     if next == 7 { wish = 2 }
-    if next == 8 { let _ = put_text(m + TEXT, TEXT_ROOM, film_folder(m)); let _ = Os.run_file(0, 0, m + TEXT, 0, 0, 1i32) }
-    if next == 9 { u.conf.glass = !u.conf.glass; u.conf.keep(m); u.dress() }
+    if next == 8 { show_films(m) }
+    if next == 9 { u.other_look() }
     if next == 10 { u.conf.tall = false; u.conf.keep(m); b.unfold(mut u, 0) }
     if next == 11 { let _ = Os.show(u.h, 0i32) }
     if next == 12 { wish = 3 }
@@ -212,10 +219,10 @@ fn Bar.show(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
             x = x + 80.0
         }
         if !b.stopping {
-            if u.tool("pause", box(u.w - 247.0, y + 14.0, 40.0, 36.0), if paused { 0xE768u32 } else { 0xE769u32 }, if paused { "Go on" } else { "Pause" }, 1) { b.board[0].set(PAUSED, if paused { 0 } else { 1 }) }
-            if u.tool("again", box(u.w - 202.0, y + 14.0, 40.0, 36.0), 0xE72Cu32, "Restart recording", 1) { b.board[0].set(ORDER, 2); b.stopping = true; b.anew = true }
-            if u.tool("drop", box(u.w - 158.0, y + 14.0, 40.0, 36.0), 0xE74Du32, "Throw this recording away", 1) { b.board[0].set(ORDER, 2); b.stopping = true }
-            if u.button("stop", box(u.w - 115.0, y + 14.0, 100.0, 36.0), 0xE71Au32, "Stop", 2) || u.hotkey { b.board[0].set(ORDER, 1); b.stopping = true }
+            if u.tool("pause", box(u.w - 247.0, y + 14.0, 40.0, 36.0), if paused { 0xE768u32 } else { 0xE769u32 }, if paused { "Go on" } else { "Pause" }, 1) { b.rest() }
+            if u.tool("again", box(u.w - 202.0, y + 14.0, 40.0, 36.0), 0xE72Cu32, "Restart recording", 1) { b.order(2); b.anew = true }
+            if u.tool("drop", box(u.w - 158.0, y + 14.0, 40.0, 36.0), 0xE74Du32, "Throw this recording away", 1) { b.order(2) }
+            if u.button("stop", box(u.w - 115.0, y + 14.0, 100.0, 36.0), 0xE71Au32, "Stop", 2) || u.hotkey { b.order(1) }
         }
         u.end()
         return 0
@@ -247,16 +254,16 @@ fn Bar.show(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
     if u.tool("cam", box(352.0, y + 14.0, 40.0, 36.0), 0xE8B8u32, if b.cam { "Records the webcam" } else { "The webcam is off" }, if b.cam { 3 } else { 1 }) { b.cam = !b.cam }
     if u.tool("cams", box(392.0, y + 14.0, 18.0, 36.0), 0xE70Du32, "Choose the webcam", 0) { let to = if b.open == 3 { 0u64 } else { 3u64 }; u.end(); b.unfold(mut u, to); return 0 }
     if u.tool("arrow", box(411.0, y + 14.0, 38.0, 36.0), 0xE8B0u32, if b.pointer { "The pointer is part of the picture" } else { "The pointer can be changed later" }, if b.pointer { 1 } else { 3 }) { b.pointer = !b.pointer }
-    if u.tool("look", box(738.0, y + 14.0, 36.0, 36.0), 0xE790u32, if u.conf.glass { "Theme: glass. Press for blood" } else { "Theme: blood. Press for glass" }, 0) { u.conf.glass = !u.conf.glass; u.conf.keep(m); u.dress() }
+    if u.tool("look", box(738.0, y + 14.0, 36.0, 36.0), 0xE790u32, if u.conf.glass { "Theme: glass. Press for blood" } else { "Theme: blood. Press for glass" }, 0) { u.other_look() }
     if u.tool("shape", box(776.0, y + 14.0, 36.0, 36.0), 0xE7ADu32, "Use vertical tray", 0) { u.conf.tall = true; u.conf.keep(m); u.end(); b.unfold(mut u, 0); return 0 }
     if u.tool("hide", box(814.0, y + 14.0, 36.0, 36.0), 0xE921u32, "Hide beside the clock", 0) { let _ = Os.show(u.h, 0i32) }
     if u.button("record", box(466.0, y + 9.0, 132.0, 46.0), if b.count_to > 0.0 { 0u32 } else { 0xE7C8u32 }, b.record_word(m), 2) { let big = b.open > 0; b.press(mut u); if big { u.end(); b.unfold(mut u, 0); return 0 } }
     if u.button("file", box(615.0, y + 14.0, 82.0, 36.0), 0xE838u32, "Open", 0) { wish = 2 }
-    if u.tool("folder", box(700.0, y + 14.0, 36.0, 36.0), 0xE8B7u32, "The folder with recordings", 0) { let _ = put_text(m + TEXT, TEXT_ROOM, film_folder(m)); let _ = Os.run_file(0, 0, m + TEXT, 0, 0, 1i32) }
+    if u.tool("folder", box(700.0, y + 14.0, 36.0, 36.0), 0xE8B7u32, "The folder with recordings", 0) { show_films(m) }
     if u.tool("leave", box(u.w - 51.0, y + 14.0, 36.0, 36.0), 0xE8BBu32, "Close Bloodscreen", 0) { wish = 3 }
     if u.key(27u32) && b.open > 0 { u.end(); b.unfold(mut u, 0); return 0 }
     // Drag the empty ends of the bar to move it.
-    if u.hit && u.active == "" && r.has(u.x, u.y) { let _ = u.c.end(); let _ = Os.capture_end(); u.down = false; let _ = Os.send(u.h, 0xA1u32, 2, 0i64); u.again = true; return 0 }
+    if u.hit && u.active == "" && r.has(u.x, u.y) { u.carry(); return 0 }
     u.end()
     wish
 }
@@ -304,112 +311,4 @@ fn Bar.sources(mut b: Bar, mut u: Ui, area: Box) needs { Os, Com, std.Unsafe } {
     }
     u.free()
     if taken < b.list.len() { b.pick = b.list[taken].clone(); b.said = ""; let _ = u.c.end(); b.unfold(mut u, 0); u.begin() }
-}
-
-/// The whole program. `file` is what it was opened with, or empty.
-priv fn app(file: str) -> u8 needs { Os, Com, std.Unsafe } {
-    let next = if file == "--shown" { "" } else { file.clone() }
-    let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
-    let u = Ui { c, shown: file == "--shown" }
-    u.conf = conf_read(u.c.m)
-    u.t = theme_of(u.conf.glass)
-    let m = u.c.m
-    let _ = Os.finer_time(1u32)
-    loop {
-        if next == "" { next = run_bar(mut u); if next == "" { return 0u8 } }
-        match session_open(mut u.c, next) {
-            .Ok(s) => { next = run_editor(mut u, editor_new(move s)) }
-            .Err(e) => { let _ = put_text(m + TEXT, 2000, e); let _ = put_text(m + TEXT2, 100, "Bloodscreen"); let _ = Os.say(0, m + TEXT, m + TEXT2, 0x30u32); next = "" }
-        }
-        if next == "quit" { return 0u8 }
-        if next == "bar" { next = "" }
-    }
-}
-priv const FILES: str = "Recordings and projects|*.mp4;*.mov;*.mkv;*.webm;*.avi;*.openscreen|"
-/// Gives the file to edit, or nothing when the program shall end.
-priv fn run_bar(mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
-    let m = u.c.m
-    let b = bar_read(m)
-    u.dress()
-    if !window_open(mut u, "Bloodscreen", if u.conf.tall { 64.0 } else { BAR_W }, if u.conf.tall { TALL_H } else { BAR_H }, true) { return "" }
-    // It is not in the recording.
-    if !u.shown { let _ = Os.hide_from_capture(u.h, 0x11u32) }
-    b.screens(m)
-    if b.list.len() > 0 { b.pick = b.list[0].clone(); let own = Os.monitor_of(u.h, 2u32); for c in b.list { if c.handle == own { b.pick = c.clone() } } }
-    let _ = Os.show(u.h, 5i32)
-    let _ = Os.to_front(u.h)
-    u.open_key_on()
-    let out = ""
-    u.close = false
-    loop {
-        if u.stale || u.again || b.board.len() > 0 || b.count_to > 0.0 {
-            let wish = b.show(mut u)
-            if wish == 3 { u.close = true }
-            if wish == 2 { if ask_file(m, u.h, false, FILES, "", film_folder(m), "") is .Some(f) { out = f; break } }
-        }
-        if b.count_to > 0.0 && now_s(m) >= b.count_to { b.count_to = 0.0; b.start(mut u); u.again = true }
-        if u.taping != (b.board.len() > 0) { u.taping = b.board.len() > 0; u.sign_put(1u32) }
-        if u.tray_hit == 2 {
-            u.tray_hit = 0
-            if b.board.len() > 0 {
-                let n = u.menu(["Stop", if b.board[0].get(PAUSED) == 1 { "Go on" } else { "Pause" }, "Open"])
-                if n == 1 { b.board[0].set(ORDER, 1); b.stopping = true }
-                if n == 2 { let p = b.board[0].get(PAUSED); b.board[0].set(PAUSED, 1 - p) }
-                if n == 3 { let _ = Os.show(u.h, 9i32) }
-            } else {
-                let n = u.menu(["Open", "Record", "Quit"])
-                if n == 1 { let _ = Os.show(u.h, 9i32) }
-                if n == 2 { let _ = Os.show(u.h, 9i32); b.press(mut u) }
-                if n == 3 { u.close = true }
-            }
-        }
-        let film = b.watch(mut u)
-        if film != "" { out = film; break }
-        if u.close {
-            // Closing during a recording ends and keeps it.
-            if b.board.len() > 0 { b.board[0].set(ORDER, 1); b.stopping = true; u.close = false } else { break }
-        }
-        u.news(if b.board.len() > 0 || b.count_to > 0.0 { 50u32 } else { 1000u32 })
-        if u.files.len() > 0 { out = u.files[0].clone(); break }
-    }
-    b.keep(m)
-    u.taping = false
-    for t in b.thumbs { let _ = Os.thumb_end(t) }
-    for t in b.looks { let_go(t) }
-    u.shut()
-    out
-}
-/// Gives the next file, "bar" for a new recording, or "quit".
-priv fn run_editor(mut u: Ui, move e: Editor) -> str needs { Os, Com, std.Unsafe } {
-    let m = u.c.m
-    let e = e
-    if !window_open(mut u, "Bloodscreen", 1440.0, 900.0, false) { return "quit" }
-    let _ = Os.show(u.h, 5i32)
-    let _ = Os.to_front(u.h)
-    u.open_key_on()
-    u.close = false
-    u.again = false
-    u.focus = ""
-    let out = ""
-    let first = true
-    loop {
-        if u.tray_hit == 2 { u.tray_hit = 0; let n = u.menu(["Open", "Quit"]); if n == 1 { let _ = Os.show(u.h, 9i32); let _ = Os.to_front(u.h) }; if n == 2 { u.close = true } }
-        let playing = e.go(m)
-        let watched = e.watch(m)
-        let busy = e.hearing(m, u.conf) || watched
-        if u.stale || u.again || playing || busy || !e.drawn || e.said != "" {
-            let wish = e.show(mut u)
-            if wish == 1 && e.leave(mut u) { out = "bar"; break }
-            if wish == 2 { if ask_file(m, u.h, false, FILES, "", folder_of(e.s.project.video), "") is .Some(f) { if e.leave(mut u) { out = f; break } } }
-        }
-        if u.c.lost { let _ = put_text(m + TEXT, 200, "The graphics card was reset. The project is saved as far as it was; please open it again."); let _ = put_text(m + TEXT2, 100, "Bloodscreen"); let _ = write_file(m, "${data_folder(m)}\\rescued.openscreen", std.bytes.of_str(write_project(e.s.project)).view_of()); let _ = Os.say(0, m + TEXT, m + TEXT2, 0x30u32); out = "quit"; break }
-        if first { first = false; e.listen(m); u.stale = true; continue }
-        if u.close { u.close = false; if e.leave(mut u) { out = "quit"; break } }
-        if e.player.on { u.again = false }
-        u.news(if e.player.on { 3u32 } else if e.said != "" || e.board.len() > 0 || e.ears.len() > 0 { 60u32 } else { 1000u32 })
-        if u.files.len() > 0 { let f = u.files[0].clone(); if e.leave(mut u) { out = f; break } }
-    }
-    e.close(m)
-    u.shut()
-    out
 }

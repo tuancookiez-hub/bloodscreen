@@ -353,10 +353,10 @@ priv fn for_ears(all: Vec<i16>) -> Vec<f32> {
 /// All that is said, with its times in seconds. `b`: 0 seconds done, 1 seconds in all, 2 is 1 when it shall stop.
 fn Speech.listen(s: Speech, x: Vec<f32>, b: Board) -> Vec<Phrase> needs { std.Unsafe, std.tasks.Tasks } {
     let out: Vec<Phrase> = []
-    b.set(1, (x.len() / 16000).to_i64())
+    b.set(JOB_ALL, (x.len() / 16000).to_i64())
     let (at, language) = (0u64, 0u64)
-    while at < x.len() && b.get(2) == 0 {
-        b.set(0, (at / 16000).to_i64())
+    while at < x.len() && b.get(JOB_HALT) == 0 {
+        b.set(JOB_DONE, (at / 16000).to_i64())
         // Passes over silence.
         let quiet = true
         while at < x.len() && quiet { for i in at..std.num.min(at + 1600, x.len()) { if x[i] > 0.012f32 || x[i] < -0.012f32 { quiet = false; break } }; if quiet { at = at + 1600 } }
@@ -399,7 +399,7 @@ fn Speech.listen(s: Speech, x: Vec<f32>, b: Board) -> Vec<Phrase> needs { std.Un
         }
         at = at + std.num.max(step, 16000)
     }
-    b.set(0, (x.len() / 16000).to_i64())
+    b.set(JOB_DONE, (x.len() / 16000).to_i64())
     out
 }
 

@@ -18,7 +18,7 @@ priv const VISUAL_CONTENT: u64 = 15
 priv const FACTORY_COMPOSED: u64 = 24
 
 struct Ui {
-    c: Card, t: Theme = theme_of(true), conf: Conf = Conf {}, alt: bool = false, open_key: bool = false, was: [i32; 4] = [0i32; 4], was_style: i64 = 0i64, full: bool = false, taping: bool = false, tray_hit: u64 = 0, icons: [u64; 2] = [0u64; 2], h: u64 = 0, chain: u64 = 0, face: Sheet = Sheet {}, w: f64 = 0.0, tall: f64 = 0.0, k: f64 = 1.0
+    c: Card, t: Theme = theme_of(true), conf: Conf = Conf {}, alt: bool = false, was: [i32; 4] = [0i32; 4], was_style: i64 = 0i64, full: bool = false, taping: bool = false, tray_hit: u64 = 0, icons: [u64; 2] = [0u64; 2], h: u64 = 0, chain: u64 = 0, face: Sheet = Sheet {}, w: f64 = 0.0, tall: f64 = 0.0, k: f64 = 1.0
     x: f64 = -1.0, y: f64 = -1.0, down: bool = false, hit: bool = false, up: bool = false, twice: bool = false, wheel: f64 = 0.0, ctrl: bool = false, shift: bool = false
     keys: Vec<u32> = [], typed: str = "", files: Vec<str> = [], close: bool = false, hotkey: bool = false
     active: str = "", focus: str = "", caret: u64 = 0, all: bool = false, gx: f64 = 0.0, gy: f64 = 0.0
@@ -177,7 +177,7 @@ fn Ui.shut(mut u: Ui) needs { Os, Com, std.Unsafe } { drop_sheet(mut u.face); le
 fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
     let m = u.c.m
     if u.up { u.active = "" }
-    u.hit = false; u.up = false; u.twice = false; u.wheel = 0.0; u.keys.clear(); u.typed = ""; u.files.clear(); u.hotkey = false; u.open_key = false; u.tray_hit = 0
+    u.hit = false; u.up = false; u.twice = false; u.wheel = 0.0; u.keys.clear(); u.typed = ""; u.files.clear(); u.hotkey = false; u.tray_hit = 0
     if ms > 0u32 && !u.again { let _ = Os.wait(0u32, 0, ms, 0x1CFFu32, 4u32) }
     u.again = false
     let msg = m + LIST + 1024
@@ -215,7 +215,7 @@ fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
             for i in 0..n.to_u64() { let _ = Os.dropped(wp, i.to_u32(), m + TEXT, 4000u32); u.files.push(get_text(m + TEXT, 4000)) }
             Os.dropped_end(wp)
         }
-        else if what == 0x312u32 { if wp == 2 { u.open_key = true; let _ = Os.show(h, 9i32); let _ = Os.to_front(h) } else { u.hotkey = true } }
+        else if what == 0x312u32 { if wp == 2 { let _ = Os.show(h, 9i32); let _ = Os.to_front(h) } else { u.hotkey = true } }
         else { let _ = Os.dispatch(msg) }
     }
 }

@@ -92,3 +92,5 @@ test "rests are found however often the pointer was noted" {
         assert(suggest(r, 10000.0, []).len() == 4)
     }
 }
+
+test "a broken colour is black and does not stop the program" { assert(css_colour("# 12zz!") == 0xff000000u32 && css_colour("#C1121F") == 0xffc1121fu32 && hex_colour(0xffc1121fu32) == "#c1121f") }

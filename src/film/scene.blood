@@ -53,7 +53,7 @@ fn Scene.background(mut s: Scene, mut c: Card, l: Look, w: i32, h: i32) needs { 
     c.clear(0xff000000u32)
     if picture.bitmap != 0 {
         let k = std.f64.max(fw / picture.w, fh / picture.h)
-        c.picture(picture.bitmap, box((fw - picture.w * k) / 2.0, (fh - picture.h * k) / 2.0, picture.w * k, picture.h * k), .None, 1.0, FINE)
+        c.picture(picture.bitmap, all.middle(picture.w, picture.h, k), .None, 1.0, FINE)
     } else if p.contains("gradient(") {
         if css_fade(p) is .Some(f) {
             let brush: u64 = 0
@@ -142,7 +142,7 @@ fn Scene.draw(mut s: Scene, mut c: Card, l: Look, to: Sheet, t: f64, film: Sheet
     c.turn(v.scale, 0.0, 0.0, v.scale, v.x, v.y)
     c.mask(mask, 1.0)
     // Smaller than it was recorded: the finer way keeps thin letters whole.
-    c.picture(film.bitmap, place, .None, 1.0, if k * v.scale < 0.98 { FINE } else { 2 })
+    c.picture(film.bitmap, place, .None, 1.0, if k * v.scale < 0.98 { FINE } else { SHARP })
     c.mask_end()
     let_go(mask)
     c.place(0.0, 0.0, 1.0)
@@ -155,9 +155,9 @@ fn Scene.draw(mut s: Scene, mut c: Card, l: Look, to: Sheet, t: f64, film: Sheet
 
     if cam is .Some(face) && lay.cam is .Some(spot) { s.webcam(mut c, l, stage, face, spot.0, spot.1, v.scale, unit) }
     if l.pointer { s.pointer(mut c, l, stage, t, lay.screen, sw, radius, v) }
-    let notes = l.notes.clone()
+    let notes = [n.clone() for n in l.notes if t >= n.start && t < n.end]
     notes.sort_by { (a: Note, b: Note) -> Ordering => if a.z < b.z { .Less } else if a.z > b.z { .Greater } else { .Equal } }
-    for n in notes { if t >= n.start && t < n.end { s.note(mut c, stage, n, t, w, h, unit * 2.0) } }
+    for n in notes { s.note(mut c, stage, n, t, w, h, unit * 2.0) }
 
     if tilted {
         c.onto(s.spare)
@@ -173,10 +173,7 @@ fn Scene.draw(mut s: Scene, mut c: Card, l: Look, to: Sheet, t: f64, film: Sheet
 /// Three shadows on top of each other: wide and soft, then closer and closer.
 priv fn shadows(mut c: Card, of: u64, much: f64, unit: f64) needs { Com, std.Unsafe } {
     for (down, wide, dark) in [(12.0f64, 48.0f64, 0.7f64), (4.0, 16.0, 0.5), (2.0, 8.0, 0.3)] {
-        c.fx_number(c.shadow, 0, std.f64.max(wide * much * unit / 2.0, 0.1))
-        c.fx_colour(c.shadow, 1, 0.0, 0.0, 0.0, dark * much)
-        c.turn(1.0, 0.0, 0.0, 1.0, 0.0, down * much * unit)
-        c.effect(c.shadow, of)
+        c.cast(of, std.f64.max(wide * much * unit / 2.0, 0.1), dark * much, down * much * unit)
     }
     c.place(0.0, 0.0, 1.0)
 }
@@ -225,17 +222,14 @@ fn Scene.webcam(mut s: Scene, mut c: Card, l: Look, stage: Sheet, face: Sheet, s
         c.clear(0u32)
         c.shape(shape, 0xff000000u32)
         c.onto(stage)
-        c.fx_number(c.shadow, 0, 12.0 * unit)
-        c.fx_colour(c.shadow, 1, 0.0, 0.0, 0.0, 0.35)
-        c.turn(1.0, 0.0, 0.0, 1.0, 0.0, 10.0 * unit)
-        c.effect(c.shadow, s.spare.bitmap)
+        c.cast(s.spare.bitmap, 12.0 * unit, 0.35, 10.0 * unit)
         c.place(0.0, 0.0, 1.0)
     }
     c.mask(shape, 1.0)
     let (fw, fh) = (face.w.to_f64(), face.h.to_f64())
     let k = std.f64.max(b.w / fw, b.h / fh)
     if l.cam_mirror { c.turn(-1.0, 0.0, 0.0, 1.0, b.x * 2.0 + b.w, 0.0) }
-    c.picture(face.bitmap, box(b.x + (b.w - fw * k) / 2.0, b.y + (b.h - fh * k) / 2.0, fw * k, fh * k), .None, 1.0, FINE)
+    c.picture(face.bitmap, b.middle(fw, fh, k), .None, 1.0, FINE)
     c.place(0.0, 0.0, 1.0)
     c.mask_end()
     let_go(shape)
@@ -309,7 +303,7 @@ fn Scene.note(mut s: Scene, mut c: Card, stage: Sheet, n: Note, t: f64, w: f64, 
         let p = s.photo(mut c, from, 4096)
         if p.bitmap == 0 { return }
         let k = std.f64.min(b.w / p.w, b.h / p.h)
-        c.picture(p.bitmap, box(b.x + (b.w - p.w * k) / 2.0, b.y + (b.h - p.h * k) / 2.0, p.w * k, p.h * k), .None, 1.0, FINE)
+        c.picture(p.bitmap, b.middle(p.w, p.h, k), .None, 1.0, FINE)
     } else if n.kind == "figure" {
         let pad = 8.0 * unit
         let (aw, ah) = (std.f64.max(b.w - pad * 2.0, 0.0), std.f64.max(b.h - pad * 2.0, 0.0))

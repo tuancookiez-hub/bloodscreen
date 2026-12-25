@@ -35,7 +35,7 @@ for t in re.split(r'\n\t\{', themes)[1:]:
         lines.append(f'    ("{m[1]}", "{kind}", {float(w)}, {float(h)}, {float(hx)}, {float(hy)})')
 lines[0] = re.sub(r'([\d.]+)', lambda m: m[1], lines[0])
 first = re.sub(r', ([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\)', r', \1f64, \2f64, \3f64, \4f64)', lines[0])
-open(os.path.join(HERE, '..', 'themes.blood'), 'w', encoding='utf8', newline='\n').write(
+open(os.path.join(HERE, '..', 'src', 'film', 'themes.blood'), 'w', encoding='utf8', newline='\n').write(
     '/// The pointers that can be chosen. Made by tools/make_assets.py from OpenScreen.\nnamespace bloodscreen\n\n/// Theme, kind, width, height and the point that points.\n'
     f'priv const POINTERS: [(str, str, f64, f64, f64, f64); {len(lines)}] = [\n' + ',\n'.join([first] + lines[1:]) + f'\n]\npriv const THEMES: [(str, str); {len(names)}] = [\n' + ',\n'.join(names) + '\n]\n')
 print(len(arts), 'pointers', len(names), 'themes')

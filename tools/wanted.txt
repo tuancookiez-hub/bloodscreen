@@ -1,12 +1,6 @@
 # name interface method [text in the signature]
-DEV_BUFFER ID3D11Device CreateBuffer
 DEV_TEXTURE ID3D11Device CreateTexture2D
 CTX_COPY ID3D11DeviceContext CopySubresourceRegion
-CTX_MAP ID3D11DeviceContext Map
-CTX_UNMAP ID3D11DeviceContext Unmap
-CTX_FLUSH ID3D11DeviceContext Flush
-CTX_CLEAR ID3D11DeviceContext ClearState
-TEX_DESC ID3D11Texture2D GetDesc
 MT_ENTER ID3D11Multithread Enter
 MT_LEAVE ID3D11Multithread Leave
 MT_ON ID3D11Multithread SetMultithreadProtected
@@ -17,8 +11,6 @@ FACTORY_ASSOCIATE IDXGIFactory2 MakeWindowAssociation
 CHAIN_PRESENT IDXGISwapChain2 Present
 CHAIN_BUFFER IDXGISwapChain2 GetBuffer
 CHAIN_RESIZE IDXGISwapChain2 ResizeBuffers
-CHAIN_LATENCY IDXGISwapChain2 SetMaximumFrameLatency
-CHAIN_READY IDXGISwapChain2 GetFrameLatencyWaitableObject
 D2_DEVICE ID2D1Factory1 CreateDevice
 D2_PATH ID2D1Factory1 CreatePathGeometry ID2D1PathGeometry1
 D2_ROUND ID2D1Factory1 CreateRoundedRectangleGeometry
@@ -31,19 +23,15 @@ DC_LINEAR ID2D1DeviceContext5 CreateLinearGradientBrush
 DC_RADIAL ID2D1DeviceContext5 CreateRadialGradientBrush
 DC_LINE ID2D1DeviceContext5 DrawLine
 DC_BOX ID2D1DeviceContext5 FillRectangle
-DC_BOX_EDGE ID2D1DeviceContext5 DrawRectangle
 DC_ROUND ID2D1DeviceContext5 FillRoundedRectangle
 DC_ROUND_EDGE ID2D1DeviceContext5 DrawRoundedRectangle
 DC_OVAL ID2D1DeviceContext5 FillEllipse
-DC_OVAL_EDGE ID2D1DeviceContext5 DrawEllipse
 DC_SHAPE ID2D1DeviceContext5 FillGeometry
 DC_SHAPE_EDGE ID2D1DeviceContext5 DrawGeometry
 DC_TEXT ID2D1DeviceContext5 DrawTextA ID2D1RenderTarget
 DC_LAYOUT ID2D1DeviceContext5 DrawTextLayout ID2D1RenderTarget
 DC_TURN ID2D1DeviceContext5 SetTransform
-DC_EDGES ID2D1DeviceContext5 SetAntialiasMode
 DC_LETTERS ID2D1DeviceContext5 SetTextAntialiasMode
-DC_FLUSH ID2D1DeviceContext5 Flush
 DC_CLIP ID2D1DeviceContext5 PushAxisAlignedClip
 DC_CLIP_END ID2D1DeviceContext5 PopAxisAlignedClip
 DC_CLEAR ID2D1DeviceContext5 Clear
@@ -53,7 +41,6 @@ DC_DPI ID2D1DeviceContext5 SetDpi
 DC_BITMAP ID2D1DeviceContext5 CreateBitmap BITMAP_PROPERTIES1
 DC_BITMAP_OF ID2D1DeviceContext5 CreateBitmapFromDxgiSurface
 DC_EFFECT ID2D1DeviceContext5 CreateEffect
-DC_BITMAP_BRUSH ID2D1DeviceContext5 CreateBitmapBrush PROPERTIES1
 DC_TARGET ID2D1DeviceContext5 SetTarget
 DC_IMAGE ID2D1DeviceContext5 DrawImage
 DC_PICTURE ID2D1DeviceContext5 DrawBitmap MATRIX_4X4
@@ -70,7 +57,6 @@ SINK_END ID2D1GeometrySink EndFigure
 SINK_CLOSE ID2D1GeometrySink Close
 BMP_COPY ID2D1Bitmap1 CopyFromMemory
 BMP_COPY_FROM ID2D1Bitmap1 CopyFromBitmap
-BMP_SURFACE ID2D1Bitmap1 GetSurface
 DW_FONTS IDWriteFactory GetSystemFontCollection
 DW_FORMAT IDWriteFactory CreateTextFormat
 DW_LAYOUT IDWriteFactory CreateTextLayout
@@ -78,7 +64,6 @@ TF_ACROSS IDWriteTextFormat SetTextAlignment
 TF_DOWN IDWriteTextFormat SetParagraphAlignment
 TF_WRAP IDWriteTextFormat SetWordWrapping
 TL_METRICS IDWriteTextLayout GetMetrics DWRITE_TEXT_METRICS
-TL_UNDERLINE IDWriteTextLayout SetUnderline
 TL_RANGE_METRICS IDWriteTextLayout HitTestTextPosition
 TL_HIT IDWriteTextLayout HitTestPoint
 WIC_FROM_FILE IWICImagingFactory CreateDecoderFromFilename
@@ -86,13 +71,11 @@ WIC_FROM_STREAM IWICImagingFactory CreateDecoderFromStream
 WIC_CONVERTER IWICImagingFactory CreateFormatConverter
 WIC_SCALER IWICImagingFactory CreateBitmapScaler
 WIC_ENCODER IWICImagingFactory CreateEncoder
-WIC_STREAM IWICImagingFactory CreateStream
 WICD_FRAME IWICBitmapDecoder GetFrame
 WICS_SIZE IWICBitmapFrameDecode GetSize
 WICS_PIXELS IWICBitmapFrameDecode CopyPixels
 WICC_START IWICFormatConverter Initialize
 WICSC_START IWICBitmapScaler Initialize
-WICST_FILE IWICStream InitializeFromFilename
 WICE_START IWICBitmapEncoder Initialize
 WICE_FRAME IWICBitmapEncoder CreateNewFrame
 WICE_COMMIT IWICBitmapEncoder Commit
@@ -108,9 +91,7 @@ MA_SET_U64 IMFAttributes SetUINT64
 MA_SET_ID IMFAttributes SetGUID
 MA_SET_OBJECT IMFAttributes SetUnknown
 MA_STRING IMFAttributes GetAllocatedString
-MS_TIME IMFSample GetSampleTime
 MS_SET_TIME IMFSample SetSampleTime
-MS_LENGTH IMFSample GetSampleDuration
 MS_SET_LENGTH IMFSample SetSampleDuration
 MS_BUFFER IMFSample GetBufferByIndex
 MS_WHOLE IMFSample ConvertToContiguousBuffer
@@ -154,7 +135,6 @@ AC_SIZE IAudioClient GetBufferSize
 AC_PADDING IAudioClient GetCurrentPadding
 AC_START IAudioClient Start
 AC_STOP IAudioClient Stop
-AC_RESET IAudioClient Reset
 AC_SERVICE IAudioClient GetService
 CAP_GET IAudioCaptureClient GetBuffer
 CAP_FREE IAudioCaptureClient ReleaseBuffer
@@ -163,7 +143,6 @@ REN_GET IAudioRenderClient GetBuffer
 REN_FREE IAudioRenderClient ReleaseBuffer
 CLOCK_RATE IAudioClock GetFrequency
 CLOCK_AT IAudioClock GetPosition
-METER_PEAK IAudioMeterInformation GetPeakValue
 GC_FOR_WINDOW IGraphicsCaptureItemInterop CreateForWindow
 GC_FOR_MONITOR IGraphicsCaptureItemInterop CreateForMonitor
 GC_SIZE IGraphicsCaptureItem get_Size
@@ -175,13 +154,11 @@ GC_START IGraphicsCaptureSession StartCapture
 GC_CURSOR IGraphicsCaptureSession2 put_IsCursorCaptureEnabled
 GC_BORDER IGraphicsCaptureSession3 put_IsBorderRequired
 GC_SURFACE IDirect3D11CaptureFrame get_Surface
-GC_TIME IDirect3D11CaptureFrame get_SystemRelativeTime
 GC_CONTENT IDirect3D11CaptureFrame get_ContentSize
 GC_ACCESS IDirect3DDxgiInterfaceAccess GetInterface
 WR_CLOSE IClosable Close
 guid ID_DXGI_DEVICE __uuidof(IDXGIDevice1)
 guid ID_DXGI_FACTORY __uuidof(IDXGIFactory2)
-guid ID_CHAIN2 __uuidof(IDXGISwapChain2)
 guid ID_TEXTURE __uuidof(ID3D11Texture2D)
 guid ID_SURFACE __uuidof(IDXGISurface)
 guid ID_MULTITHREAD __uuidof(ID3D11Multithread)
@@ -198,7 +175,6 @@ guid FX_STREAK CLSID_D2D1DirectionalBlur
 guid MF_VIDEO MFMediaType_Video
 guid MF_AUDIO MFMediaType_Audio
 guid MF_H264 MFVideoFormat_H264
-guid MF_RGB32 MFVideoFormat_RGB32
 guid MF_ARGB32 MFVideoFormat_ARGB32
 guid MF_PCM MFAudioFormat_PCM
 guid MF_AAC MFAudioFormat_AAC
@@ -210,7 +186,6 @@ guid MT_ASPECT MF_MT_PIXEL_ASPECT_RATIO
 guid MT_INTERLACE MF_MT_INTERLACE_MODE
 guid MT_BITRATE MF_MT_AVG_BITRATE
 guid MT_PROFILE MF_MT_MPEG2_PROFILE
-guid MT_STRIDE MF_MT_DEFAULT_STRIDE
 guid MT_RANGE MF_MT_VIDEO_NOMINAL_RANGE
 guid MT_MATRIX MF_MT_YUV_MATRIX
 guid MT_PRIMARIES MF_MT_VIDEO_PRIMARIES
@@ -220,13 +195,11 @@ guid MT_SAMPLES MF_MT_AUDIO_SAMPLES_PER_SECOND
 guid MT_BITS MF_MT_AUDIO_BITS_PER_SAMPLE
 guid MT_BLOCK MF_MT_AUDIO_BLOCK_ALIGNMENT
 guid MT_BYTES MF_MT_AUDIO_AVG_BYTES_PER_SECOND
-guid MT_INDEPENDENT MF_MT_ALL_SAMPLES_INDEPENDENT
 guid MO_READER_MANAGER MF_SOURCE_READER_D3D_MANAGER
 guid MO_READER_PROCESS MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING
 guid MO_HARDWARE MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS
 guid MO_WRITER_MANAGER MF_SINK_WRITER_D3D_MANAGER
 guid MO_NO_THROTTLE MF_SINK_WRITER_DISABLE_THROTTLING
-guid MO_LOW_LATENCY MF_LOW_LATENCY
 guid MO_DURATION MF_PD_DURATION
 guid MO_BIND MF_SA_D3D11_BINDFLAGS
 guid MO_DEVICE_KIND MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE
@@ -237,7 +210,6 @@ guid EN_GOP CODECAPI_AVEncMPVGOPSize
 guid EN_CONTROL CODECAPI_AVEncCommonRateControlMode
 guid EN_MEAN CODECAPI_AVEncCommonMeanBitRate
 guid EN_MAX CODECAPI_AVEncCommonMaxBitRate
-guid EN_B_FRAMES CODECAPI_AVEncMPVDefaultBPictureCount
 guid ID_MEDIA_SOURCE __uuidof(IMFMediaSource)
 guid ID_DXGI_BUFFER __uuidof(IMFDXGIBuffer)
 guid ID_ALLOCATOR __uuidof(IMFVideoSampleAllocatorEx)
@@ -247,7 +219,6 @@ guid ID_AUDIO_CLIENT __uuidof(IAudioClient)
 guid ID_AUDIO_CAPTURE __uuidof(IAudioCaptureClient)
 guid ID_AUDIO_RENDER __uuidof(IAudioRenderClient)
 guid ID_AUDIO_CLOCK __uuidof(IAudioClock)
-guid ID_AUDIO_METER __uuidof(IAudioMeterInformation)
 guid PK_NAME PKEY_Device_FriendlyName.fmtid
 guid ID_GC_INTEROP __uuidof(IGraphicsCaptureItemInterop)
 guid ID_GC_ITEM __uuidof(gc::IGraphicsCaptureItem)
@@ -259,10 +230,8 @@ guid ID_GC_DEVICE __uuidof(gd::IDirect3DDevice)
 guid ID_CLOSABLE __uuidof(ABI::Windows::Foundation::IClosable)
 BMP_MAP ID2D1Bitmap1 Map
 BMP_UNMAP ID2D1Bitmap1 Unmap
-TL_SPACING IDWriteTextLayout SetLineSpacing IDWriteTextFormat
 DW_FIND IDWriteFontCollection FindFamilyName
 guid MO_BOX MF_TRANSCODE_CONTAINERTYPE
 guid BOX_PIECES MFTranscodeContainerType_FMPEG4
-
 guid ID_DW_FACTORY5 __uuidof(IDWriteFactory5)
 DC_BLEND ID2D1DeviceContext5 SetPrimitiveBlend

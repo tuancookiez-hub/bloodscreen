@@ -49,7 +49,7 @@ priv fn conf_text(c: Conf) -> str {
     s
 }
 priv fn conf_read(m: u64) -> Conf needs { Os, std.Unsafe } { let c = conf_parse(read_words(m, "${data_folder(m)}\\preferences.txt") ?? ""); c.words = words_read(m, c.language); c }
-fn Conf.keep(c: Conf, m: u64) needs { Os, std.Unsafe } { let _ = write_file(m, "${data_folder(m)}\\preferences.txt", std.bytes.of_str(conf_text(c)).view_of()) }
+fn Conf.keep(c: Conf, m: u64) needs { Os, std.Unsafe } { let _ = write_words(m, "${data_folder(m)}\\preferences.txt", conf_text(c)) }
 /// The texts of a language: English, a tab, and the other. Made by tools/make_words.py.
 priv fn words_read(m: u64, language: str) -> Vec<(str, str)> needs { Os, std.Unsafe } {
     let out: Vec<(str, str)> = []

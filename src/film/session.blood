@@ -47,10 +47,12 @@ fn Session.add_zooms(mut s: Session) {
     }
 }
 /// Draws the film as it is `t` milliseconds into the recording.
-fn Session.draw(mut s: Session, mut c: Card, to: Sheet, t: f64) needs { Os, Com, std.Unsafe } {
+fn Session.draw(mut s: Session, mut c: Card, to: Sheet, t: f64) needs { Os, Com, std.Unsafe } { let l = s.project.look.clone(); s.draw_as(mut c, l, to, t) }
+/// The same with other settings than the project's.
+fn Session.draw_as(mut s: Session, mut c: Card, l: Look, to: Sheet, t: f64) needs { Os, Com, std.Unsafe } {
     let at = (t * 10000.0).to_i64() + 2000i64
     let _ = s.film.show(mut c, at)
     let face: Option<Sheet> = .None
     if s.cam.len() > 0 { let _ = s.cam[0].show(mut c, at); face = .Some(s.cam[0].picture) }
-    s.scene.draw(mut c, s.project.look, to, t, s.film.picture, face)
+    s.scene.draw(mut c, l, to, t, s.film.picture, face)
 }

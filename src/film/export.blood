@@ -107,7 +107,7 @@ priv fn export_film(mut c: Card, mut s: Session, name: str, b: Board) -> Result<
     let part = "${stem_of(name)}.part.mp4"
     let tape = tape_open(mut c, part, w, h, 60u32, bits, sound.len() > 0, false)
     let total = std.num.max(std.f64.round(long * 60.0 / 1000.0).to_u64(), 1)
-    b.set(1, total.to_i64())
+    b.set(JOB_ALL, total.to_i64())
     let (n, heard, stopped, last) = (0u64, 0u64, false, -1.0f64)
     while n < total && tape.trouble == 0i32 && !c.lost {
         let t = to_recording(parts, n.to_f64() * 1000.0 / 60.0)
@@ -119,8 +119,8 @@ priv fn export_film(mut c: Card, mut s: Session, name: str, b: Board) -> Result<
         n = n + 1
         let upto = std.num.min(n * RATE / 60, sound.len() / 2)
         if upto > heard { let _ = tape.noise(c.m, sound.view_of()[heard * 2..upto * 2], heard); heard = upto }
-        b.set(0, n.to_i64())
-        if b.get(2) == 1 { stopped = true; break }
+        b.set(JOB_DONE, n.to_i64())
+        if b.get(JOB_HALT) == 1 { stopped = true; break }
     }
     let good = tape.finish()
     drop_sheet(mut to)
@@ -287,7 +287,7 @@ priv fn export_gif(mut c: Card, mut s: Session, name: str, b: Board, parts: Vec<
     let (w, h) = gif_size(l, s.film.w.to_f64(), s.film.h.to_f64())
     let to = c.sheet(w, h)
     let total = std.num.max(std.f64.round(long * l.gif_rate / 1000.0).to_u64(), 1)
-    b.set(1, total.to_i64())
+    b.set(JOB_ALL, total.to_i64())
     // Colours are chosen from a few pictures out of the whole film.
     let counts = Vec.filled<u32>(32768, 0u32)
     for i in 0..12u64 {
@@ -296,7 +296,7 @@ priv fn export_gif(mut c: Card, mut s: Session, name: str, b: Board, parts: Vec<
         let d = c.read(to)
         let k: u64 = 0
         while k < d.len() { let v = d[k]; let key = (((v >> 19u32) & 31u32) << 10u32 | ((v >> 11u32) & 31u32) << 5u32 | ((v >> 3u32) & 31u32)).to_u64(); counts[key] = counts[key] + 1u32; k = k + 7 }
-        if b.get(2) == 1 { return .Err("stopped") }
+        if b.get(JOB_HALT) == 1 { return .Err("stopped") }
     }
     s.scene.jump()
     let g = gif_begin(w.to_u64(), h.to_u64(), palette_of(counts), l.gif_loop)
@@ -312,8 +312,8 @@ priv fn export_gif(mut c: Card, mut s: Session, name: str, b: Board, parts: Vec<
         let now = std.f64.round(n.to_f64() * 100.0 / l.gif_rate).to_u64()
         let before = g.bytes.len()
         if g.add(d, 0) { if place > 0 { gif_wait(mut g, place, now - since) }; place = before + 4; since = now }
-        b.set(0, (n + 1).to_i64())
-        if b.get(2) == 1 { return .Err("stopped") }
+        b.set(JOB_DONE, (n + 1).to_i64())
+        if b.get(JOB_HALT) == 1 { return .Err("stopped") }
         if c.lost { return .Err("The graphics card stopped (code ${c.trouble}).") }
     }
     if place > 0 { gif_wait(mut g, place, std.f64.round(total.to_f64() * 100.0 / l.gif_rate).to_u64() - since) }

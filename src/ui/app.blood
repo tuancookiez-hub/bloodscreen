@@ -1,0 +1,115 @@
+/// Runs the program: the recording bar, the editor, and the way from one to the other.
+namespace bloodscreen
+
+/// The whole program. `file` is what it was opened with, or empty.
+priv fn app(file: str) -> u8 needs { Os, Com, std.Unsafe } {
+    let next = if file == "--shown" { "" } else { file.clone() }
+    let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
+    let u = Ui { c, shown: file == "--shown" }
+    u.conf = conf_read(u.c.m)
+    u.t = theme_of(u.conf.glass)
+    let m = u.c.m
+    let _ = Os.finer_time(1u32)
+    loop {
+        if next == "" { next = run_bar(mut u); if next == "" { return 0u8 } }
+        match session_open(mut u.c, next) {
+            .Ok(s) => { next = run_editor(mut u, editor_new(move s)) }
+            .Err(e) => { let _ = tell(m, 0, e, 0x30u32); next = "" }
+        }
+        if next == "quit" { return 0u8 }
+        if next == "bar" { next = "" }
+    }
+}
+priv const FILES: str = "Recordings and projects|*.mp4;*.mov;*.mkv;*.webm;*.avi;*.openscreen|"
+/// Gives the file to edit, or nothing when the program shall end.
+priv fn run_bar(mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    let b = bar_read(m)
+    u.dress()
+    if !window_open(mut u, "Bloodscreen", if u.conf.tall { 64.0 } else { BAR_W }, if u.conf.tall { TALL_H } else { BAR_H }, true) { return "" }
+    // It is not in the recording.
+    if !u.shown { let _ = Os.hide_from_capture(u.h, 0x11u32) }
+    b.screens(m)
+    if b.list.len() > 0 { b.pick = b.list[0].clone(); let own = Os.monitor_of(u.h, 2u32); for c in b.list { if c.handle == own { b.pick = c.clone() } } }
+    let _ = Os.show(u.h, 5i32)
+    let _ = Os.to_front(u.h)
+    u.open_key_on()
+    let out = ""
+    u.close = false
+    loop {
+        if u.stale || u.again || b.board.len() > 0 || b.count_to > 0.0 {
+            let wish = b.show(mut u)
+            if wish == 3 { u.close = true }
+            if wish == 2 { if ask_file(m, u.h, false, FILES, "", film_folder(m), "") is .Some(f) { out = f; break } }
+        }
+        if b.count_to > 0.0 && now_s(m) >= b.count_to { b.count_to = 0.0; b.start(mut u); u.again = true }
+        if u.taping != (b.board.len() > 0) { u.taping = b.board.len() > 0; u.sign_put(1u32) }
+        if u.tray_hit == 2 {
+            u.tray_hit = 0
+            if b.board.len() > 0 {
+                let n = u.menu(["Stop", if b.board[0].get(PAUSED) == 1 { "Go on" } else { "Pause" }, "Open"])
+                if n == 1 { b.order(1) }
+                if n == 2 { b.rest() }
+                if n == 3 { let _ = Os.show(u.h, 9i32) }
+            } else {
+                let n = u.menu(["Open", "Record", "Quit"])
+                if n == 1 { let _ = Os.show(u.h, 9i32) }
+                if n == 2 { let _ = Os.show(u.h, 9i32); b.press(mut u) }
+                if n == 3 { u.close = true }
+            }
+        }
+        let film = b.watch(mut u)
+        if film != "" { out = film; break }
+        if u.close {
+            // Closing during a recording ends and keeps it.
+            if b.board.len() > 0 { b.order(1); u.close = false } else { break }
+        }
+        u.news(if b.board.len() > 0 || b.count_to > 0.0 { 50u32 } else { 1000u32 })
+        if u.files.len() > 0 { out = u.files[0].clone(); break }
+    }
+    b.keep(m)
+    u.taping = false
+    for t in b.thumbs { let _ = Os.thumb_end(t) }
+    for t in b.looks { let_go(t) }
+    u.shut()
+    out
+}
+/// Gives the next file, "bar" for a new recording, or "quit".
+priv fn run_editor(mut u: Ui, move e: Editor) -> str needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    let e = e
+    if !window_open(mut u, "Bloodscreen", 1440.0, 900.0, false) { return "quit" }
+    let _ = Os.show(u.h, 5i32)
+    let _ = Os.to_front(u.h)
+    u.open_key_on()
+    u.close = false
+    u.again = false
+    u.focus = ""
+    let out = ""
+    let first = true
+    loop {
+        if u.tray_hit == 2 { u.tray_hit = 0; let n = u.menu(["Open", "Quit"]); if n == 1 { let _ = Os.show(u.h, 9i32); let _ = Os.to_front(u.h) }; if n == 2 { u.close = true } }
+        let playing = e.go(m)
+        let watched = e.watch(m)
+        let busy = e.hearing(m, u.conf) || watched
+        if u.stale || u.again || playing || busy || !e.drawn || e.said != "" {
+            let wish = e.show(mut u)
+            if wish == 1 && e.leave(mut u) { out = "bar"; break }
+            if wish == 2 { if ask_file(m, u.h, false, FILES, "", folder_of(e.s.project.video), "") is .Some(f) { if e.leave(mut u) { out = f; break } } }
+        }
+        if u.c.lost {
+            let kept = write_words(m, "${data_folder(m)}\\rescued.openscreen", write_project(e.s.project))
+            let _ = tell(m, 0, if kept { "The graphics card was reset. The project is saved as far as it was; please open it again." } else { "The graphics card was reset, and the project could not be saved." }, 0x30u32)
+            out = "quit"
+            break
+        }
+        if first { first = false; e.listen(m); u.stale = true; continue }
+        if u.close { u.close = false; if e.leave(mut u) { out = "quit"; break } }
+        if e.player.on { u.again = false }
+        u.news(if e.player.on { 3u32 } else if e.said != "" || e.board.len() > 0 || e.ears.len() > 0 { 60u32 } else { 1000u32 })
+        if u.files.len() > 0 { let f = u.files[0].clone(); if e.leave(mut u) { out = f; break } }
+    }
+    e.close(m)
+    u.shut()
+    out
+}

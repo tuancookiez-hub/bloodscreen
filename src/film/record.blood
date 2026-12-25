@@ -10,7 +10,6 @@ priv const PAUSED: u64 = 3
 priv const LASTED: u64 = 4
 priv const MIC_LEVEL: u64 = 5
 priv const PC_LEVEL: u64 = 6
-priv const PICTURES: u64 = 7
 priv const RESTED: u64 = 8
 priv const CAM_STATE: u64 = 9
 
@@ -285,7 +284,7 @@ priv fn bounds_of(m: u64, handle: u64, window: bool) -> Box needs { Os, std.Unsa
     box(l, t, std.f64.max(r - l, 1.0), std.f64.max(b - t, 1.0))
 }
 
-struct Wish { board: str, window: bool, handle: u64, out: str, sound: bool, mic: bool, mic_id: str = "", cam: bool = false, pointer: bool = false }
+struct Wish { window: bool, handle: u64, out: str, sound: bool, mic: bool, mic_id: str = "", pointer: bool = false }
 /// record BOARD screen|window HANDLE OUT.mp4 SOUND MIC MICROPHONE CAM POINTER
 priv fn record(mut c: Card, how: Wish, b: Board) -> Result<(), str> needs { Os, Com, std.Unsafe } {
     let m = c.m
@@ -302,7 +301,7 @@ priv fn record(mut c: Card, how: Wish, b: Board) -> Result<(), str> needs { Os, 
     let tape = tape_open(mut c, how.out, w, h, 60u32, bits, ears.len() > 0, true)
     let shot = c.sheet(w, h)
     let (mix, watch) = (Mix {}, watch_new())
-    let (start, rested, resting, last, fresh, count) = (0i64, 0i64, 0i64, -1i64, false, 0i64)
+    let (start, rested, resting, last, fresh) = (0i64, 0i64, 0i64, -1i64, false)
     let began = now_hns(m)
     let trouble = ""
     let drop = false
@@ -325,7 +324,7 @@ priv fn record(mut c: Card, how: Wish, b: Board) -> Result<(), str> needs { Os, 
             // At most 60 pictures a second, and one now and then when nothing moves.
             let slot = t * 60 / 10000000
             if slot > last && (fresh || slot >= last + 15) {
-                if tape.picture(c, shot.texture, slot * 10000000 / 60, 166667i64, 8) { last = slot; count = count + 1; fresh = false; b.set(PICTURES, count) }
+                if tape.picture(c, shot.texture, slot * 10000000 / 60, 166667i64, 8) { last = slot; fresh = false }
             }
             let near = watch.trail.t.len()
             if near == 0 || t.to_f64() / 10000.0 - watch.trail.t[near - 1] >= 14.0 { let r = bounds_of(m, how.handle, how.window); watch.note(mut c, t.to_f64() / 10000.0, r.x, r.y, r.w, r.h) }
@@ -344,9 +343,10 @@ priv fn record(mut c: Card, how: Wish, b: Board) -> Result<(), str> needs { Os, 
     eye.close(m)
     let good = tape.finish()
     if trouble == "" && !good && !drop { trouble = "The recording could not be finished (step ${tape.step}, code ${tape.trouble})." }
-    if trouble != "" || drop || start == 0 { delete_file(m, how.out); return .Err(if drop { "stopped" } else { trouble }) }
-    let _ = write_file(m, "${how.out}.cursor.json", std.bytes.of_str(write_trail(watch)).view_of())
-    .Ok(())
+    if drop || last < 0 { delete_file(m, how.out); return .Err(if drop { "stopped" } else { trouble }) }
+    let _ = write_words(m, "${how.out}.cursor.json", write_trail(watch))
+    // What was recorded until it broke off stays.
+    if trouble != "" { .Err(trouble) } else { .Ok(()) }
 }
 priv fn session_text(video: str, cam: str, pointer: bool, made: u64) -> str {
     let k = if cam != "" { "\"webcamVideoPath\": ${js(cam)},\n  " } else { "" }

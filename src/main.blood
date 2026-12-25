@@ -23,7 +23,7 @@ pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.
 priv fn recorder(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
     let c = match Card.open() { .Ok(c) => c, .Err(e) => { say("graphics $e"); return 1u8 } }
     let .Some(b) = board_open(c.m, a[1]) else { return 1u8 }
-    let how = Wish { board: a[1].clone(), window: a[2] == "window", handle: std.num.parse_u64(a[3]) ?? 0, out: a[4].clone(), sound: a[5] == "1", mic: a[6] == "1", mic_id: if a[7] == "-" { "" } else { a[7].clone() }, cam: a[8] == "1", pointer: a[9] == "1" }
+    let how = Wish { window: a[2] == "window", handle: std.num.parse_u64(a[3]) ?? 0, out: a[4].clone(), sound: a[5] == "1", mic: a[6] == "1", mic_id: if a[7] == "-" { "" } else { a[7].clone() }, pointer: a[9] == "1" }
     let r = record(mut c, how, b)
     if r is .Err(e) { b.say(e); b.set(STATE, 3); say(e); 1u8 } else { b.set(STATE, 2); 0u8 }
 }
@@ -53,7 +53,7 @@ priv fn export(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
         .Ok(s) => { let one = s; if a[2].ends_with(".gif") { one.project.look.format = "gif" }; r = export_film(mut c, mut one, a[2], b); one.close() }
         .Err(e) => { r = .Err(e) }
     }
-    if r is .Err(e) { b.say(e); b.set(3, 2); say(e); 1u8 } else { b.set(3, 1); 0u8 }
+    if r is .Err(e) { b.say(e); b.set(JOB_END, JOB_BAD); say(e); 1u8 } else { b.set(JOB_END, JOB_GOOD); 0u8 }
 }
 
 /// still FILE MILLISECONDS WIDTH OUT.png
@@ -122,13 +122,13 @@ priv fn captions(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio, 
     let .Some(b) = board_open(m, a[3]) else { return 1u8 }
     let _ = Os.media_start(0x20070u32, 0u32)
     let sound = sound_of(m, a[1])
-    if sound.len() < 9600 { b.say("This film has no sound."); b.set(3, 2); say("no sound"); return 1u8 }
-    let .Some(s) = speech_open(m, "${folder_of(own_path(m))}\\assets\\speech\\whisper-tiny.bin") else { b.say("The speech model is missing."); b.set(3, 2); say("no model"); return 1u8 }
+    if sound.len() < 9600 { b.say("This film has no sound."); b.set(JOB_END, JOB_BAD); say("no sound"); return 1u8 }
+    let .Some(s) = speech_open(m, "${folder_of(own_path(m))}\\assets\\speech\\whisper-tiny.bin") else { b.say("The speech model is missing."); b.set(JOB_END, JOB_BAD); say("no model"); return 1u8 }
     let x = for_ears(sound)
     sound = []
     let text = ""
     for p in s.listen(x, b) { text.push("${whole(p.from * 1000.0)}\t${whole(p.to * 1000.0)}\t${p.text}\n") }
-    let good = write_file(m, a[2], std.bytes.of_str(text).view_of())
-    b.set(3, if good { 1 } else { 2 })
+    let good = write_words(m, a[2], text)
+    b.set(JOB_END, if good { JOB_GOOD } else { JOB_BAD })
     if good { 0u8 } else { 1u8 }
 }

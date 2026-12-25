@@ -215,7 +215,7 @@ priv fn css_colour(s: str) -> u32 {
     let t = s.trim()
     if t.starts_with("#") {
         let v: Vec<u32> = []
-        for i in 1..t.len() { let b = t.byte(i).to_u32(); v.push(if b >= 97u32 { b - 87u32 } else if b >= 65u32 { b - 55u32 } else { b - 48u32 }) }
+        for i in 1..t.len() { v.push(hex_digit(t.byte(i)).to_u32()) }
         for d in v { if d > 15u32 { return 0xff000000u32 } }
         if v.len() == 3 { return 0xff000000u32 | (v[0] * 17u32 << 16u32) | (v[1] * 17u32 << 8u32) | (v[2] * 17u32) }
         if v.len() < 6 { return 0xff000000u32 }

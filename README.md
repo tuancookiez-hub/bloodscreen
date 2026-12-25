@@ -22,7 +22,7 @@ affiliated with OpenScreen or the Blood team.
 - **Zooms by itself** where the pointer rested. It picked the same moments as OpenScreen on the six recordings that were compared.
 - **Writes captions** with Whisper, on the processor. Nothing is uploaded.
 - **Edits:** cut, speed, crop, blur, notes, pictures, keyframes, backgrounds, a larger and smoother pointer.
-- **Keeps what it recorded.** The film is written in finished pieces, so it still opens when the program is killed. Only the pointer's track is lost then.
+- **Keeps what it recorded.** The film is written in finished pieces, so it still opens when the program is killed. Only the pointer's track is lost then. When a recording breaks off, what there is stays.
 - **Opens `.openscreen` projects** and saves them. OpenScreen opens them again, but sets free zoom amounts to its own six steps.
 - **Two looks:** Glass, as it comes, and Blood.
 
@@ -37,19 +37,19 @@ Everything that runs is Blood. The Python and PowerShell files only build it.
 | Recording | Windows.Graphics.Capture, WASAPI | takes the pictures and the sound, follows the pointer |
 | Films | Media Foundation, on the graphics card | reads and writes MP4 in safe pieces, writes GIF |
 | Drawing | Direct2D and Direct3D 11 | every moment of the film, the same for window and export |
-| Captions | nothing | all of Whisper tiny, in `speech.blood` |
+| Captions | nothing | all of Whisper tiny, in `src/film/speech.blood` |
 
 Recording and exporting are programs of their own, so the window can go without taking them along.
 
-| File | What |
+| Folder | What |
 |---|---|
-| `os.blood`, `names.blood` | Windows' functions and the numbers of its objects' methods |
-| `card.blood`, `film.blood` | drawing; reading and writing films |
-| `project.blood`, `camera.blood` | the project file; zooms, pointer, cuts, layout (only arithmetic, tested) |
-| `scene.blood`, `session.blood` | draws one moment of the film |
-| `export.blood`, `record.blood`, `player.blood` | MP4 and GIF; recording; sound while playing |
-| `speech.blood`, `conf.blood` | captions; theme, language, keys and fonts |
-| `ui.blood`, `bar.blood`, `editor.blood`, `side.blood` | the window |
+| `src/main.blood`, `src/seal.blood` | the commands; putting the icon into the program |
+| `src/windows` | Windows' functions (`os`) and the numbers of its objects' methods (`names`, made by a tool) |
+| `src/film` | everything about films: drawing (`card`), reading and writing (`film`), the project file (`project`), zooms, pointer and cuts (`camera`), one moment of the film (`scene`, `session`), `record`, `export`, `player`, captions (`speech`) and the pointers (`themes`, made by a tool) |
+| `src/ui` | the window: `app` runs it, `ui` has the buttons and the look, then the recording bar (`bar`), the editor (`editor`, `side`) and the settings (`conf`) |
+| `tests` | tests of the arithmetic, project files and captions |
+| `tools` | Python scripts that prepare pictures, translations and the speech model |
+| `assets` | what belongs beside the program |
 
 The only thing it fetches from the internet is a Google font, when you add one.
 

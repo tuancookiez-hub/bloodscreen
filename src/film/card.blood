@@ -8,6 +8,8 @@ struct Style { size: f64, weight: i32, slant: bool, family: str, align: i32, wra
 @derive(Copy) struct Box { x: f64 = 0.0, y: f64 = 0.0, w: f64 = 0.0, h: f64 = 0.0 }
 priv fn box(x: f64, y: f64, w: f64, h: f64) -> Box { Box { x, y, w, h } }
 fn Box.has(b: Box, x: f64, y: f64) -> bool { x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h }
+/// Something `w` by `h`, `k` times as large, in the middle of this box.
+fn Box.middle(b: Box, w: f64, h: f64, k: f64) -> Box { box(b.x + (b.w - w * k) / 2.0, b.y + (b.h - h * k) / 2.0, w * k, h * k) }
 fn Box.shrink(b: Box, n: f64) -> Box { Box { x: b.x + n, y: b.y + n, w: b.w - n * 2.0, h: b.h - n * 2.0 } }
 
 pub struct Card {
@@ -16,7 +18,7 @@ pub struct Card {
     painter: u64 = 0, painter_device: u64 = 0, pen: u64 = 0, ink: u64 = 0, stroke: u64 = 0
     writer: u64 = 0, own: u64 = 0, wic: u64 = 0, styles: Vec<Style>
     shadow: u64 = 0, blur: u64 = 0, streak: u64 = 0
-    scale: f64 = 1.0, ox: f64 = 0.0, oy: f64 = 0.0, trouble: i32 = 0i32, lost: bool = false
+    trouble: i32 = 0i32, lost: bool = false
 }
 priv const UI_FONT: str = "Segoe UI Variable Text"
 priv const ICON_FONT: str = "Segoe Fluent Icons"
@@ -111,7 +113,7 @@ fn Card.end(mut c: Card) -> bool needs { Com, std.Unsafe } {
 }
 fn Card.clear(c: Card, colour: u32) needs { Com, std.Unsafe } { put_colour(c.m + 128, colour); let _ = Com.c1(at(c.pen, DC_CLEAR), c.pen, c.m + 128) }
 /// Where the corner of the drawing is, and how large one unit.
-fn Card.place(mut c: Card, x: f64, y: f64, scale: f64) needs { Com, std.Unsafe } { c.ox = x; c.oy = y; c.scale = scale; c.turn(scale, 0.0, 0.0, scale, x, y) }
+fn Card.place(mut c: Card, x: f64, y: f64, scale: f64) needs { Com, std.Unsafe } { c.turn(scale, 0.0, 0.0, scale, x, y) }
 fn Card.turn(c: Card, a: f64, b: f64, d: f64, e: f64, x: f64, y: f64) needs { Com, std.Unsafe } {
     for (i, v) in [(0u64, a), (1u64, b), (2u64, d), (3u64, e), (4u64, x), (5u64, y)] { put_f(c.m + i * 4, v) }
     let _ = Com.c1(at(c.pen, DC_TURN), c.pen, c.m)
@@ -136,7 +138,6 @@ fn Card.round_edge(c: Card, b: Box, r: f64, width: f64, colour: u32) needs { Com
 fn Card.dot(c: Card, x: f64, y: f64, r: f64, colour: u32) needs { Com, std.Unsafe } { c.oval(box(x - r, y - r, r * 2.0, r * 2.0), colour) }
 priv fn put_oval(at: u64, b: Box) needs { std.Unsafe } { put_f(at, b.x + b.w / 2.0); put_f(at + 4, b.y + b.h / 2.0); put_f(at + 8, b.w / 2.0); put_f(at + 12, b.h / 2.0) }
 fn Card.oval(c: Card, b: Box, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); put_oval(c.m, b); let _ = Com.c2(at(c.pen, DC_OVAL), c.pen, c.m, c.ink) }
-fn Card.oval_edge(c: Card, b: Box, width: f64, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); put_oval(c.m, b); let _ = Com.edge(at(c.pen, DC_OVAL_EDGE), c.pen, c.m, c.ink, width.to_f32(), 0) }
 fn Card.line(c: Card, x0: f64, y0: f64, x1: f64, y1: f64, width: f64, colour: u32) needs { Com, std.Unsafe } {
     c.colour(colour)
     put_f(c.m, x0); put_f(c.m + 4, y0); put_f(c.m + 8, x1); put_f(c.m + 12, y1)
@@ -168,8 +169,6 @@ fn Card.shape_edge(c: Card, g: u64, width: f64, colour: u32) needs { Com, std.Un
 /// Until `clip_end` only what is inside this box is drawn.
 fn Card.clip(c: Card, b: Box) needs { Com, std.Unsafe } { put_box(c.m, b); let _ = Com.c2(at(c.pen, DC_CLIP), c.pen, c.m, 0) }
 fn Card.clip_end(c: Card) needs { Com, std.Unsafe } { let _ = Com.c0(at(c.pen, DC_CLIP_END), c.pen) }
-/// Makes this box see-through.
-fn Card.hole(c: Card, b: Box) needs { Com, std.Unsafe } { c.clip(b); c.clear(0u32); c.clip_end() }
 /// The same with round corners: what is drawn takes the place of what was there.
 fn Card.round_hole(c: Card, b: Box, r: f64) needs { Com, std.Unsafe } { let _ = Com.c1(at(c.pen, DC_BLEND), c.pen, 1); c.round(b, r, 0u32); let _ = Com.c1(at(c.pen, DC_BLEND), c.pen, 0) }
 /// Until `mask_end` only what is inside this shape is drawn, and all of it as see-through as `alpha`.
@@ -185,7 +184,7 @@ fn Card.oval_shape(mut c: Card, b: Box) -> u64 needs { Com, std.Unsafe } { put_o
 
 /// How pictures are stretched.
 priv const NEAREST: u64 = 0
-priv const PLAIN: u64 = 1
+priv const SHARP: u64 = 2
 priv const FINE: u64 = 5
 fn Card.picture(c: Card, bitmap: u64, to: Box, from: Option<Box>, alpha: f64, how: u64) needs { Com, std.Unsafe } {
     if bitmap == 0 { return }
@@ -199,7 +198,7 @@ fn Card.picture_bent(c: Card, bitmap: u64, to: Box, bend: Vec<f64>) needs { Com,
     for i in 0..16u64 { put_f(c.m + 64 + i * 4, bend[i]) }
     let _ = Com.picture(at(c.pen, DC_PICTURE), c.pen, bitmap, c.m, 1.0f32, 4, 0, c.m + 64)
 }
-/// The result of an effect, drawn at the corner. `mode` 0 lays it over what is there.
+/// The result of an effect, drawn at the corner.
 fn Card.effect(c: Card, fx: u64, from: u64) needs { Com, std.Unsafe } {
     let _ = Com.c3(at(fx, FX_INPUT), fx, 0, from, 1)
     let _ = Com.c1(at(fx, FX_OUTPUT), fx, c.m + OUT)
@@ -211,6 +210,14 @@ fn Card.effect(c: Card, fx: u64, from: u64) needs { Com, std.Unsafe } {
 fn Card.fx_number(c: Card, fx: u64, n: u64, v: f64) needs { Com, std.Unsafe } { put_f(c.m, v); let _ = Com.c4(at(fx, FX_SET), fx, n, 0, c.m, 4) }
 fn Card.fx_choice(c: Card, fx: u64, n: u64, v: u32) needs { Com, std.Unsafe } { put(c.m, v); let _ = Com.c4(at(fx, FX_SET), fx, n, 0, c.m, 4) }
 fn Card.fx_colour(c: Card, fx: u64, n: u64, r: f64, g: f64, b: f64, a: f64) needs { Com, std.Unsafe } { put_f(c.m, r); put_f(c.m + 4, g); put_f(c.m + 8, b); put_f(c.m + 12, a); let _ = Com.c4(at(fx, FX_SET), fx, n, 0, c.m, 16) }
+
+/// The shadow of a picture: how soft, how dark and how far down.
+fn Card.cast(c: Card, of: u64, soft: f64, dark: f64, down: f64) needs { Com, std.Unsafe } {
+    c.fx_number(c.shadow, 0, soft)
+    c.fx_colour(c.shadow, 1, 0.0, 0.0, 0.0, dark)
+    c.turn(1.0, 0.0, 0.0, 1.0, 0.0, down)
+    c.effect(c.shadow, of)
+}
 
 /// Colours that run into each other between two points. Let it go after use.
 fn Card.gradient(mut c: Card, round: bool, x0: f64, y0: f64, x1: f64, y1: f64, stops: Vec<(f64, u32)>) -> u64 needs { Com, std.Unsafe } {
@@ -226,7 +233,6 @@ fn Card.gradient(mut c: Card, round: bool, x0: f64, y0: f64, x1: f64, y1: f64, s
     if good { get_long(c.m + OUT) } else { 0 }
 }
 
-/// Text: `align` 0 begins at the left, 1 is in the middle, 2 ends at the right.
 /// The fonts the user added, from the program's own folder. Windows does not know them.
 fn Card.fonts_again(mut c: Card, names: Vec<str>) needs { Os, Com, std.Unsafe } {
     let (m, out) = (c.m, c.m + OUT)
@@ -290,6 +296,7 @@ fn Card.letters(mut c: Card, f: u64, b: Box, colour: u32, text: str) needs { Com
     put_box(c.m, b)
     let _ = Com.c7(at(c.pen, DC_TEXT), c.pen, c.m + TEXT, n, f, c.m, c.ink, 2, 0)
 }
+/// Text: `align` 0 begins at the left, 1 is in the middle, 2 ends at the right.
 fn Card.write(mut c: Card, b: Box, size: f64, weight: i32, align: i32, colour: u32, text: str) needs { Com, std.Unsafe } { let f = c.style(size, weight, false, UI_FONT, align, false); c.letters(f, b, colour, text) }
 /// A sign from the font Windows draws its own with, in the middle of a box.
 fn Card.sign(mut c: Card, b: Box, size: f64, colour: u32, code: u32) needs { Com, std.Unsafe } { let f = c.style(size, 400i32, false, ICON_FONT, 1i32, false); c.letters(f, b, colour, std.text.from_scalar(code)) }
@@ -318,15 +325,6 @@ fn Card.fit(mut c: Card, size: f64, weight: i32, room: f64, text: str) -> str ne
     "$out\u{2026}"
 }
 
-/// A picture made of colours, one number each: alpha, red, green, blue from the top down.
-fn Card.bitmap(mut c: Card, w: u64, h: u64, data: Vec<u32>) -> u64 needs { Os, Com, std.Unsafe } {
-    if data.len() < w * h { return 0 }
-    let p = Os.memory(w * h * 4)
-    let _ = Os.copy_words(p, data.view_of(), w * h * 4)
-    let b = c.bitmap_at(w, h, p)
-    Os.memory_free(p)
-    b
-}
 fn Card.bitmap_at(mut c: Card, w: u64, h: u64, pixels: u64) -> u64 needs { Com, std.Unsafe } {
     put_format(c.m, 1u32, 0u32)
     if c.ok(Com.c5(at(c.pen, DC_BITMAP), c.pen, w | (h << 32), pixels, w * 4, c.m, c.m + OUT)) { get_long(c.m + OUT) } else { 0 }
