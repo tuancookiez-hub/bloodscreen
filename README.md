@@ -113,3 +113,7 @@ Tried: recordings and exports of ten minutes, the latter in 2560x1440. Films mad
 
 After [OpenScreen](https://github.com/siddharthvaddem/openscreen) by Siddharth Vaddem: the idea, the behaviour and the project file are his. Captions use Whisper by OpenAI.
 MIT License, see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Support
+
+<a href="https://ko-fi.com/tuandev"><img src="https://raw.githubusercontent.com/tuancookiez-hub/.github/main/assets/kofi.png" width="640" alt="Buy me a coffee: scan the code or click to open ko-fi.com/tuandev"></a>
