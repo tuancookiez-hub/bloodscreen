@@ -62,7 +62,7 @@ fn Bar.unfold(mut b: Bar, mut u: Ui, what: u64) needs { Os, Com, std.Unsafe } {
     b.open = what
     if what == 1 {
         b.screens(m)
-        for w in windows_open(m) { b.list.push(Choice { window: true, handle: w.0, name: w.1, place: w.2 }) }
+        for w in windows_open(m) { b.list.push(Choice { window: true, handle: w.0, name: w.1.clone(), place: w.2 }) }
         for c in b.list {
             if c.window { b.looks.push(0); if Os.thumb(u.h, c.handle, m + OUT) >= 0i32 { b.thumbs.push(get_long(m + OUT)) } else { b.thumbs.push(0) } }
             else { b.looks.push(screen_look(mut u.c, c.place)); b.thumbs.push(0) }

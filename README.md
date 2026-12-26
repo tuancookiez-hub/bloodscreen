@@ -80,7 +80,7 @@ expect less at 60 Hz. OBS also drew its preview and wrote a sound track.
 
 <h2 id="build-it"><img src="docs/assets/build.webp" width="100%" alt="Build it"></h2>
 
-You need Windows 11, Blood 0.0.23, LLVM 21, the Visual Studio 2022 build tools, and Python with Pillow.
+You need Windows 11, Blood 0.0.24, LLVM 21, the Visual Studio 2022 build tools, and Python with Pillow.
 
 ```powershell
 git clone https://github.com/tuancookiez-hub/bloodscreen
