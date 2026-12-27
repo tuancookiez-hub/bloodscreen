@@ -116,7 +116,7 @@ Tried: recordings and exports of ten minutes, the latter in 2560x1440. Films mad
 <h2 id="credits"><img src="docs/assets/credits.webp" width="100%" alt="Credits"></h2>
 
 After [OpenScreen](https://github.com/siddharthvaddem/openscreen) by Siddharth Vaddem: the idea, the behaviour and the project file are his. Captions use Whisper by OpenAI.
-MIT License, see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Copyright (C) 2026 tuancookiez-hub. Bloodscreen is free software under the GPL 3.0, see [LICENSE](LICENSE). What comes from others keeps its own licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Support
 
