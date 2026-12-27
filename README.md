@@ -9,8 +9,13 @@
 It is [OpenScreen](https://github.com/siddharthvaddem/openscreen) rewritten in [Blood](https://blood-lang.org): one program of 1.5 MB that talks straight to Windows,
 with no Electron, no ffmpeg and no C.
 
-**State: 0.1, early.** It has run on one PC so far, with Windows 11 and an NVIDIA card. There is no download yet: [build it](#build-it). An independent project, not
-affiliated with OpenScreen or the Blood team.
+**[Download Bloodscreen.zip](https://github.com/tuancookiez-hub/bloodscreen/releases/latest/download/Bloodscreen.zip)** (30 MB, Windows 11). Unpack it anywhere, keep its files together, and start `Bloodscreen.exe`.
+
+**Windows may warn you** about an unknown publisher, because the program is not signed: *More info*, then *Run anyway*. The checksum of the file is on the
+[release page](https://github.com/tuancookiez-hub/bloodscreen/releases/latest).
+
+Version 0.1.0, the first release. It was made on one PC with an NVIDIA card, so [some things are untried](#not-done-yet). An independent project, not affiliated with
+OpenScreen or the Blood team.
 
 [What it does](#what-it-does) · [How it is built](#how-it-is-built) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
 
@@ -80,30 +85,29 @@ expect less at 60 Hz. OBS also drew its preview and wrote a sound track.
 
 <h2 id="build-it"><img src="docs/assets/build.webp" width="100%" alt="Build it"></h2>
 
-You need Windows 11, Blood 0.0.24, LLVM 21, the Visual Studio 2022 build tools, and Python with Pillow.
+To use it you only need the [download](https://github.com/tuancookiez-hub/bloodscreen/releases/latest). To build it: Windows 11, Blood 0.0.24, LLVM 21, the Visual Studio 2022 build tools, and
+Python with Pillow and numpy.
 
 ```powershell
 git clone https://github.com/tuancookiez-hub/bloodscreen
 git clone --depth 1 --branch v1.5.0 https://github.com/siddharthvaddem/openscreen
 cd bloodscreen
-python tools/make_assets.py ../openscreen      # wallpapers and pointers, which are not in here
+python tools/make_assets.py ../openscreen      # its wallpapers and pointers, which are not in here
 
 $env:BLOOD_BIN = "C:\path\to\blood\bin"
 $env:LLVM_HOME = "C:\path\to\llvm"
 powershell -ExecutionPolicy Bypass -File b.ps1 test
-powershell -ExecutionPolicy Bypass -File b.ps1 build -o raw.exe
-mkdir dist
-.\raw.exe seal assets\bloodscreen.ico dist\Bloodscreen.exe
-Copy-Item -Recurse assets dist\assets          # belongs beside the program
+powershell -ExecutionPolicy Bypass -File b.ps1 dist     # dist\Bloodscreen, and the same as a zip
 ```
 
-Recordings go to `Videos/Bloodscreen`, settings to `%APPDATA%/bloodscreen`. Without a window: `raw.exe export FILE OUT.mp4`, `raw.exe still FILE MS WIDTH OUT.png`.
+Recordings go to `Videos/Bloodscreen`, settings to `%APPDATA%/bloodscreen`. Without a window: `Bloodscreen.exe export FILE OUT.mp4`,
+`Bloodscreen.exe still FILE MS WIDTH OUT.png`. The download has backgrounds of its own and the plain pointers; OpenScreen's others can be added with `make_assets.py`.
 
 <h2 id="not-done-yet"><img src="docs/assets/not-yet.webp" width="100%" alt="Not done yet"></h2>
 
 - [ ] **Microphone and webcam:** written, never tried with a real one. Make a short test first.
 - [ ] **Other graphics cards** than the NVIDIA one it was written on.
-- [ ] **An updater.**
+- [ ] **An updater.** New versions are on the [releases page](https://github.com/tuancookiez-hub/bloodscreen/releases).
 - [ ] **All texts in 12 other languages:** what OpenScreen has no translation for stays English.
 - [ ] **macOS and Linux:** not planned. OpenScreen runs there.
 

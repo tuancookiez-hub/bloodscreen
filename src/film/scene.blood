@@ -248,7 +248,12 @@ fn Scene.pointer(mut s: Scene, mut c: Card, l: Look, stage: Sheet, t: f64, scree
     if kind >= 0 || art < 0 {
         let name = KINDS[std.num.max(kind, 0i32).to_u64()]
         for theme in [l.theme.clone(), "default"] {
-            for p in POINTERS { if !found && p.0 == theme && p.1 == name { found = true; image = "${s.home}\\assets\\cursors\\${p.0}\\${p.1}.png"; pw = p.2; ph = p.3; hx = p.4; hy = p.5 } }
+            for p in POINTERS {
+                if found || p.0 != theme || p.1 != name { continue }
+                // A project may ask for a pointer that is not here.
+                let file = "${s.home}\\assets\\cursors\\${p.0}\\${p.1}.png"
+                if s.photo(mut c, file, 1024).w > 0.0 { found = true; image = file; pw = p.2; ph = p.3; hx = p.4; hy = p.5 }
+            }
         }
     }
     if !found && art >= 0 { let a = s.trail.arts[art.to_u64()].clone(); image = a.image; pw = a.w; ph = a.h; hx = a.hx; hy = a.hy }

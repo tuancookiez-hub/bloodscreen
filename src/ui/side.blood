@@ -129,12 +129,16 @@ fn Editor.side_pointer(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f6
     if u.switch("seen", box(x, y, w, 28.0), "Show the pointer", l.pointer) { e.s.project.look.pointer = !l.pointer; e.touch() }
     y = y + 40.0
     let s = (w - 18.0) / 4.0
+    // Only the pointers that are there: the download has the plain one alone.
+    let shown: u64 = 0
     for i in 0..18u64 {
         let id = if i == 0 { "default" } else { THEMES[i - 1].0.clone() }
-        let b = box(x + (i % 4).to_f64() * (s + 6.0), y + (i / 4).to_f64() * (s * 0.86 + 6.0), s, s * 0.86)
+        let p = e.s.scene.photo(mut u.c, "${e.s.scene.home}\\assets\\cursors\\$id\\arrow.png", 1024)
+        if i > 0 && p.w <= 0.0 { continue }
+        let b = box(x + (shown % 4).to_f64() * (s + 6.0), y + (shown / 4).to_f64() * (s * 0.86 + 6.0), s, s * 0.86)
+        shown += 1
         if u.press("theme$i", b) { e.s.project.look.theme = id.clone(); e.touch() }
         u.c.round(b, 12.0, if u.over(b) { mix(u.t.raised, 0xffffffffu32, 0.08) } else { u.t.raised })
-        let p = e.s.scene.photo(mut u.c, "${e.s.scene.home}\\assets\\cursors\\$id\\arrow.png", 1024)
         if p.w > 0.0 {
             // The plain arrow fills only the middle of its picture.
             let k = std.f64.min((b.w - 16.0) / p.w, (b.h - 14.0) / p.h) * (if i == 0 { 1.7 } else { 1.0 })
@@ -145,7 +149,7 @@ fn Editor.side_pointer(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f6
         if l.theme == id { u.ring(b, 12.0, 2.5, u.t.bright) }
         if u.over(b) { u.tip = if i == 0 { "Default" } else { THEMES[i - 1].1.clone() } }
     }
-    y = y + 5.0 * (s * 0.86 + 6.0) + 10.0
+    y = y + ((shown + 3) / 4).to_f64() * (s * 0.86 + 6.0) + 10.0
     if u.slider("psize", box(x, y, w, 42.0), "Size", times(l.pointer_size), l.pointer_size, 0.5, 10.0, 0.05) is .Some(v) { e.s.project.look.pointer_size = v; e.touch() }
     y = y + 52.0
     if u.slider("smooth", box(x, y, w, 42.0), "Smooth its way", percent(l.smooth), l.smooth, 0.0, 1.0, 0.01) is .Some(v) { e.s.project.look.smooth = v; e.touch() }
