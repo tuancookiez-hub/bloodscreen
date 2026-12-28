@@ -53,7 +53,7 @@ fn Mark.met(k: Mark, x: f64, y: f64, near: f64) -> bool {
 }
 
 /// `base` is the picture with all finished marks as large as it is on the screen, so that one stroke does not draw everything anew.
-struct Paper { bitmap: u64, w: f64, h: f64, small: Sheet, soft: Sheet, base: Sheet = Sheet {}, base_at: str = "", old: bool = true, zoom: f64 = 0.0, cx: f64 = 0.0, cy: f64 = 0.0, hold: bool = false, hx: f64 = 0.0, hy: f64 = 0.0, seen: Box = Box {}, fresh: bool = false, marks: Vec<Mark> = [], now: Vec<Mark> = [], past: Vec<Vec<Mark>> = [], ahead: Vec<Vec<Mark>> = [], tool: u64 = 0, ink: u64 = 0, thick: u64 = 1, name: str, said: str = "", said_at: f64 = 0.0, changed: bool = false, uncopied: bool = false, kept: str = "", list: bool = false, sharer: u64 = 0, faces: bool = false, face: u64 = 0, reading: bool = false, words: Vec<Word> = [], from: u64 = 0, to: u64 = 0, some: bool = false, since: f64 = 0.0 }
+struct Paper { bitmap: u64, w: f64, h: f64, small: Sheet = Sheet {}, soft: Sheet = Sheet {}, ready: bool = false, base: Sheet = Sheet {}, base_at: str = "", old: bool = true, zoom: f64 = 0.0, cx: f64 = 0.0, cy: f64 = 0.0, hold: bool = false, hx: f64 = 0.0, hy: f64 = 0.0, seen: Box = Box {}, fresh: bool = false, marks: Vec<Mark> = [], now: Vec<Mark> = [], past: Vec<Vec<Mark>> = [], ahead: Vec<Vec<Mark>> = [], tool: u64 = 0, ink: u64 = 0, thick: u64 = 1, name: str, said: str = "", said_at: f64 = 0.0, changed: bool = false, uncopied: bool = false, kept: str = "", list: bool = false, sharer: u64 = 0, faces: bool = false, face: u64 = 0, reading: bool = false, words: Vec<Word> = [], from: u64 = 0, to: u64 = 0, some: bool = false, since: f64 = 0.0 }
 /// What is left of the picture after cropping.
 fn Paper.whole(p: Paper) -> Box { let b = box(0.0, 0.0, p.w, p.h); for k in p.marks { if k.kind == CROP { b = k.place() } }; b }
 fn Paper.keep(mut p: Paper) { p.old = true; p.past.push(p.marks.clone()); p.ahead.clear(); p.changed = true; p.uncopied = true; p.since = 0.0 }
@@ -172,6 +172,12 @@ priv fn hidden_squares(from: Vec<u32>, wide: u64, high: u64, chance: Vec<u32>) -
     }
     out
 }
+/// Makes what the mosaic and the blur are painted with, once and only when one of them is used.
+fn Paper.hide_ready(mut p: Paper, mut c: Card) needs { Os, Com, std.Unsafe } {
+    if p.ready { return }
+    p.ready = true
+    if p.small.bitmap == 0 { let (small, soft) = hidden_looks(mut c, p.bitmap, p.w, p.h); p.small = small; p.soft = soft }
+}
 /// The finished picture: its size and its points.
 fn Paper.finish(p: Paper, mut c: Card) -> (u64, u64, Vec<u32>) needs { Os, Com, std.Unsafe } {
     let s = c.sheet(p.w.to_i32(), p.h.to_i32())
@@ -192,13 +198,10 @@ fn Paper.finish(p: Paper, mut c: Card) -> (u64, u64, Vec<u32>) needs { Os, Com, 
 }
 fn Paper.to_clip(mut p: Paper, mut c: Card, h: u64, loud: bool) needs { Os, Com, std.Unsafe } {
     let (w, high, data) = p.finish(mut c)
-    let room = Os.memory(w * high * 4)
-    let _ = Os.copy_words(room, data.view_of(), w * high * 4)
-    let good = clip_picture(h, w, high, room)
+    let good = clip_points(h, w, high, data)
     if good { p.uncopied = false }
     p.since = now_s(c.m)
     if loud { p.say(c.m, if good { "Copied" } else { "The clipboard is in use by another program." }) }
-    Os.memory_free(room)
 }
 /// What was drawn takes the place of the screenshot in the clipboard by itself: shortly after the last stroke, or at once with `now`,
 /// when the user goes to another program and may paste there.
@@ -378,8 +381,7 @@ priv fn run_preview(mut u: Ui, bitmap: u64, w: f64, h: f64, name: str, copied: b
 priv fn run_paper(mut u: Ui, bitmap: u64, w: f64, h: f64, name: str) needs { Os, Com, std.Unsafe } {
     let m = u.c.m
     if !window_open(mut u, PAPER, limit(w / u.k + 64.0, 1060.0, 1500.0), limit(h / u.k + 72.0 + FOOT + 40.0, 460.0, 960.0), false) { return }
-    let (small, soft) = hidden_looks(mut u.c, bitmap, w, h)
-    let p = Paper { bitmap, w, h, small, soft, name: name.clone() }
+    let p = Paper { bitmap, w, h, name: name.clone() }
     let _ = Os.show(u.h, 5i32)
     let _ = Os.to_front(u.h)
     u.close = false
@@ -445,13 +447,12 @@ fn Paper.next(mut p: Paper, mut u: Ui, at: u64) -> bool needs { Os, Com, std.Uns
     if place != 0 { let _ = Os.shared_end(place) }
     let _ = Os.close_handle(file)
     if look == 0 { return false }
-    let (small, soft) = hidden_looks(mut u.c, look, w.to_f64(), h.to_f64())
     let_go(p.bitmap)
     drop_sheet(mut p.small)
     drop_sheet(mut p.soft)
     drop_sheet(mut p.base)
     let (tool, ink, thick, sharer, face) = (p.tool, p.ink, p.thick, p.sharer, p.face)
-    p = Paper { bitmap: look, w: w.to_f64(), h: h.to_f64(), small, soft, name, tool, ink, thick, sharer, face }
+    p = Paper { bitmap: look, w: w.to_f64(), h: h.to_f64(), name, tool, ink, thick, sharer, face }
     u.active = ""
     true
 }
@@ -489,6 +490,7 @@ priv fn another(mut u: Ui) -> bool needs { Os, Com, std.Unsafe } {
 fn Paper.show(mut p: Paper, mut u: Ui) needs { Os, Com, std.Unsafe } {
     let m = u.c.m
     u.measure()
+    if p.tool == MOSAIC || p.tool == BLUR { p.hide_ready(mut u.c) }
     let ink = INKS[p.ink]
     if p.tool == PEN { u.tool_pointer(PEN_LOOK, ink, 0u32) }
     else if p.tool == LIGHT { u.tool_pointer(MARKER_LOOK, ink, 0u32) }
@@ -589,100 +591,6 @@ fn Paper.show(mut p: Paper, mut u: Ui) needs { Os, Com, std.Unsafe } {
     if save { p.done(); let to = p.own_name(); let _ = p.to_file(mut u.c, to); u.again = true }
     if wish > 0 { p.done(); p.wished(mut u, wish); u.again = true }
 }
-/// What can be done with the file, below the picture. Gives what was pressed, or 0.
-fn Paper.foot(mut p: Paper, mut u: Ui, ctrl: bool) -> u64 needs { Os, Com, std.Unsafe } {
-    if p.reading { return p.reading_foot(mut u, ctrl) }
-    let y = u.tall - 43.0
-    let wide = u.w > 860.0
-    let out: u64 = 0
-    let x: f64 = 16.0
-    for (i, sign, name, about, room) in [(1u64, 0xE838u32, "Open folder", "Show the file in its folder (Ctrl+O)", 128.0f64), (2, 0xE792u32, "Save as", "Choose where to save it (Ctrl+Shift+S)", 104.0), (3, 0xE8D2u32, "Copy text", "Select, copy or hide the text in the picture (Ctrl+Shift+C)", 116.0)] {
-        let b = box(x, y, if wide { room } else { 40.0 }, 34.0)
-        u.hint(b, about)
-        if u.button("foot$i", b, sign, if wide { name } else { "" }, 1) { out = i }
-        x = x + b.w + 6.0
-    }
-    let open = p.faces
-    let at = box(x, y, if wide { 92.0 } else { 40.0 }, 34.0)
-    u.hint(at, "Put an emoji on the picture")
-    if u.button("faces", at, 0xE76Eu32, if wide { "Emoji" } else { "" }, if open || p.tool == EMOJI { 3 } else { 1 }) { p.done(); p.faces = !open; p.list = false; p.said = ""; u.again = true }
-    if open && p.faces {
-        let all = box(x, y - 8.0 - 176.0, 256.0, 176.0)
-        u.c.round(all, 14.0, u.t.hole)
-        u.ring(all, 14.0, 1.0, u.t.edge)
-        for i in 0..24u64 {
-            let b = box(all.x + 8.0 + (i % 6).to_f64() * 40.0, all.y + 8.0 + (i / 6).to_f64() * 40.0, 40.0, 40.0)
-            if u.press("face$i", b) { p.face = i; p.tool = EMOJI; p.faces = false; u.again = true }
-            if u.over(b) { u.c.round(b, 9.0, u.t.raised) }
-            u.c.face(b.x + 20.0, b.y + 20.0, 22.0, FACES[i])
-        }
-        if u.key(27u32) || (u.hit && !u.over(all) && !u.over(at)) { p.faces = false; u.again = true }
-    }
-    x = x + at.w + 6.0
-    let was = p.list
-    if u.tool("more", box(x, y, 40.0, 34.0), 0xE712u32, "More", if was { 3 } else { 1 }) { p.list = !was; p.faces = false; p.said = ""; u.again = true }
-    if was && p.list {
-        let all = box(x, y - 8.0 - 228.0, 250.0, 228.0)
-        u.c.round(all, 14.0, u.t.hole)
-        u.ring(all, 14.0, 1.0, u.t.edge)
-        for (i, sign, name) in [(0u64, 0xE790u32, "Edit in Paint"), (1, 0xE749u32, "Print (Ctrl+P)"), (2, 0xE8A7u32, "Open with"), (3, 0xE72Du32, "Share"), (4, 0xE838u32, "Open the screenshots folder"), (5, 0xE70Fu32, "Change the screenshots folder")] {
-            let b = box(all.x + 6.0, all.y + 6.0 + i.to_f64() * 36.0, all.w - 12.0, 36.0)
-            if u.press("more$i", b) { out = [5u64, 6, 7, 9, 8, 10][i]; p.list = false }
-            if u.over(b) { u.c.round(b, 9.0, u.t.raised) }
-            u.c.sign(box(b.x + 10.0, b.y, 18.0, b.h), 14.0, u.t.ink, sign)
-            u.c.write(box(b.x + 40.0, b.y, b.w - 44.0, b.h), 13.0, 500i32, 0i32, u.t.ink, u.tr(name))
-        }
-        if u.key(27u32) || (u.hit && !u.over(all) && !u.over(box(x, y, 40.0, 34.0))) { p.list = false; u.again = true }
-    }
-    if ctrl && u.key(79u32) { out = 1 }
-    if ctrl && u.shift && u.key(83u32) { out = 2 }
-    if ctrl && u.shift && u.key(67u32) { out = 3 }
-    if ctrl && u.key(80u32) { out = 6 }
-    out
-}
-fn Paper.wished(mut p: Paper, mut u: Ui, wish: u64) needs { Os, Com, std.Unsafe } {
-    let m = u.c.m
-    if wish == 1 { let f = if p.kept != "" { p.kept.clone() } else { p.name.clone() }; if f != "" && file_exists(m, f) { reveal(m, f) } else { show_folder(m, shot_folder(m)) } }
-    if wish == 2 { if ask_file(m, u.h, true, "PNG|*.png|", name_of(if p.marks.len() > 0 { p.own_name() } else { p.name.clone() }), shot_folder(m), "png") is .Some(f) { let _ = p.to_file(mut u.c, f) } }
-    if wish == 9 {
-        // A copy in a folder of its own, always the same one, so that nothing piles up.
-        let f = "${data_folder(m)}\\share"
-        make_folder(m, f)
-        let (w, h, data) = p.finish(mut u.c)
-        let b = u.c.png(w, h, data)
-        if b.len() > 0 && write_file(m, "$f\\Screenshot.png", b.view_of()) { let r = share(m, u.h, p.sharer, f, "Screenshot"); if r != 0 { p.sharer = r } else { p.say(m, "Windows could not open its window for sharing.") } }
-        else { p.say(m, "The picture could not be saved.") }
-    }
-    if wish == 10 { if ask_folder(m, u.h, shot_folder(m)) is .Some(f) { keep_shot_folder(m, f); p.say(m, "New screenshots go to ${name_of(f)}") } }
-    if wish == 3 {
-        p.words.clear()
-        let (w, h, data) = p.finish(mut u.c)
-        match words_in(m, w, h, data) {
-            .Ok(all) => {
-                if all.len() == 0 { p.say(m, "There is no text in this picture.") }
-                else {
-                    // What was cropped away moves everything.
-                    let b = p.whole()
-                    for w in all { let q = w.place; p.words.push(Word { text: w.text.clone(), place: box(q.x + std.f64.floor(b.x), q.y + std.f64.floor(b.y), q.w, q.h), line: w.line }) }
-                    p.reading = true
-                    p.some = false
-                }
-            }
-            .Err(why) => { p.say(m, why) }
-        }
-    }
-    if wish == 8 { show_folder(m, shot_folder(m)) }
-    if wish >= 5 && wish <= 7 {
-        // Other programs need a file. What was drawn is saved for them, beside the screenshot.
-        let f = if p.changed { p.own_name() } else if p.kept != "" { p.kept.clone() } else { p.name.clone() }
-        if p.changed && !p.to_file(mut u.c, f) { return }
-        if f == "" { p.say(m, "The picture could not be saved."); return }
-        let _ = put_text(m + TEXT, TEXT_ROOM, if wish == 5 { "mspaint.exe" } else { f })
-        let _ = put_text(m + TEXT2, TEXT_ROOM, if wish == 5 { "\"$f\"" } else if wish == 6 { "print" } else { "openas" })
-        let r = if wish == 5 { Os.run_file(u.h, 0, m + TEXT, m + TEXT2, 0, 1i32) } else { Os.run_file(u.h, m + TEXT2, m + TEXT, 0, 0, 1i32) }
-        if r <= 32 { p.say(m, "Windows could not open it.") }
-    }
-}
 /// Below the picture, for a scroll bar and how large it is.
 priv const FOOT: f64 = 62.0
 /// Where the picture lies: in the middle, and when it is larger than the window, with no empty edge.
@@ -776,42 +684,6 @@ fn Paper.done(mut p: Paper) {
 }
 /// As thick on the screen as it is chosen, however large the picture is.
 fn Paper.width(p: Paper, k: f64) -> f64 { THICK[p.thick] / std.f64.max(k, 0.2) * (if p.tool == LIGHT { 4.0 } else if p.tool == MOSAIC || p.tool == BLUR { 8.0 } else { 1.0 }) }
-/// Selects words as in a text. What was selected is copied when the mouse is let go.
-fn Paper.read_with(mut p: Paper, mut u: Ui, area: Box, x: f64, y: f64) needs { Os, std.Unsafe } {
-    if u.key(27u32) { p.reading = false; u.again = true; return }
-    if !u.drag("paper", area, 32513) || p.words.len() == 0 { return }
-    let i = word_near(p.words, x, y)
-    if u.hit { p.from = i; p.to = i; p.some = p.words[i].place.shrink(-6.0).has(x, y); p.hx = u.x; p.hy = u.y }
-    if u.down && !u.hit && std.f64.abs(u.gx - (u.x - area.x)) + std.f64.abs(u.gy - (u.y - area.y)) > 4.0 { p.to = i; p.some = true }
-    if u.up && p.some { p.copy_words(u, std.num.min(p.from, p.to), std.num.max(p.from, p.to)) }
-}
-fn Paper.copy_words(mut p: Paper, u: Ui, a: u64, b: u64) needs { Os, std.Unsafe } { clip_put(u.c.m, u.h, text_of(p.words, a, b)); p.uncopied = false; p.say(u.c.m, "Text copied") }
-/// The row below while text is selected.
-fn Paper.reading_foot(mut p: Paper, mut u: Ui, ctrl: bool) -> u64 needs { Os, Com, std.Unsafe } {
-    let y = u.tall - 43.0
-    let all = p.words.len() - 1
-    if u.button("read-all", box(16.0, y, 124.0, 34.0), 0xE8C8u32, "Copy all text", 1) || (ctrl && u.key(65u32)) { p.from = 0; p.to = all; p.some = true; p.copy_words(u, 0, all); u.again = true }
-    let hide = u.button("read-hide", box(146.0, y, 268.0, 34.0), 0xED1Au32, "Hide emails and phone numbers", 1)
-    if u.button("read-done", box(420.0, y, 80.0, 34.0), 0u32, "Done", 2) { p.reading = false; u.again = true }
-    if hide {
-        let parts = private_parts(p.words)
-        if parts.len() == 0 { p.say(u.c.m, "No emails or phone numbers were found.") }
-        else {
-            p.keep()
-            for q in parts {
-                let b = p.words[q.0].place
-                for i in q.0..q.1 + 1 { let n = p.words[i].place; let (r, d) = (std.f64.max(b.x + b.w, n.x + n.w), std.f64.max(b.y + b.h, n.y + n.h)); let (l, t) = (std.f64.min(b.x, n.x), std.f64.min(b.y, n.y)); b = box(l, t, r - l, d - t) }
-                b = b.shrink(-4.0)
-                p.marks.push(Mark { kind: MOSAIC, points: [(b.x, b.y), (b.x + b.w, b.y + b.h)], boxed: true })
-            }
-            p.reading = false
-            // The file from before still shows them, and that must be said.
-            p.say(u.c.m, "Hidden here: ${parts.len()}. The saved screenshot still shows them.")
-        }
-        u.again = true
-    }
-    0
-}
 /// What the mouse and the keys do on the picture. `x` and `y` are in its points.
 fn Paper.draw_with(mut p: Paper, mut u: Ui, area: Box, x: f64, y: f64, k: f64) needs { Os, Com, std.Unsafe } {
     let writing = p.now.len() > 0 && p.now[0].kind == MARK_WORDS

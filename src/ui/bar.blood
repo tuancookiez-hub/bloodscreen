@@ -4,7 +4,7 @@ namespace bloodscreen
 struct Choice { window: bool = false, handle: u64 = 0, name: str = "", place: Box = Box {} }
 /// What the recorder can lose: its place on the board, how long it was missed, the warning, its name, and a word for the bar.
 priv const LOSSES: [(u64, u64, str, str, str); 2] = [(PC_GONE, PC_MISSED, "The computer's sound is not being recorded.", "The computer's sound", "Sound is missing"), (MIC_GONE, MIC_MISSED, "Your microphone is not being recorded.", "The microphone", "Microphone is missing")]
-struct Bar {
+struct Bar { folder: str = "", own_folder: bool = false,
     // What is chosen.
     sound: bool = true, mic: bool = false, cam: bool = false, mic_id: str = "", cam_id: str = "", pointer: bool = false
     shots: bool = false, kind: u64 = AREA, delay: u64 = 0, shot: ShotConf = ShotConf {}, asks: bool = false, auto: bool = false, pick: Choice = Choice {}
@@ -80,7 +80,7 @@ fn Bar.unfold(mut b: Bar, mut u: Ui, what: u64) needs { Os, Com, std.Unsafe } {
     }
     if what == MICS { b.mics = microphones(m) }
     if what == CAMS { b.cams = cameras(m) }
-    if what == SETTINGS { b.shot = shot_conf(m); b.auto = starts_with_windows(m) }
+    if what == SETTINGS { b.shot = shot_conf(m); b.auto = starts_with_windows(m); b.look_folder(m) }
     b.lay(mut u, p.0, p.1)
 }
 /// Begins or ends to wait for a new shortcut.
@@ -427,6 +427,7 @@ fn Bar.take_key(mut b: Bar, mut u: Ui) needs { Os, std.Unsafe } {
         return
     }
 }
+fn Bar.look_folder(mut b: Bar, m: u64) needs { Os, std.Unsafe } { b.folder = shot_folder(m); b.own_folder = own_shot_folder(m) }
 fn Bar.settings(mut b: Bar, mut u: Ui, area: Box) needs { Os, Com, std.Unsafe } {
     let (m, w) = (u.c.m, (area.w - 48.0) / 2.0)
     let (x, y) = (area.x, area.y)
@@ -457,12 +458,10 @@ fn Bar.settings(mut b: Bar, mut u: Ui, area: Box) needs { Os, Com, std.Unsafe } 
     if u.choice("sizes", box(x + 100.0, y + 60.0, w - 100.0, 28.0), ["Normal", "Compact"], 2, if b.small { "compact" } else { "normal" }, sizes) is .Some(i) { b.small = i == 1; u.conf.small = b.small; u.conf.keep(m) }
     if u.switch("count", box(x, y + 96.0, w, 28.0), "Count down before recording", u.conf.count) { u.conf.count = !u.conf.count; u.conf.keep(m) }
     u.title(box(x, y + 140.0, w, 18.0), "Screenshots folder")
-    let folder = shot_folder(m)
-    let own = own_shot_folder(m)
-    let name = u.c.fit(12.0, 400i32, w, folder)
+    let name = u.c.fit(12.0, 400i32, w, b.folder)
     u.c.write(box(x, y + 162.0, w, 18.0), 12.0, 400i32, 0i32, u.t.dim, name)
-    if u.button("folder-new", box(x, y + 188.0, 104.0, 28.0), 0u32, "Change", 1) { if ask_folder(m, u.h, folder) is .Some(f) { keep_shot_folder(m, f) }; u.again = true }
-    if own && u.button("folder-old", box(x + 110.0, y + 188.0, 140.0, 28.0), 0u32, "Use the usual one", 1) { keep_shot_folder(m, ""); u.again = true }
+    if u.button("folder-new", box(x, y + 188.0, 104.0, 28.0), 0u32, "Change", 1) { if ask_folder(m, u.h) is .Some(f) { keep_shot_folder(m, f); b.look_folder(m) }; u.again = true }
+    if b.own_folder && u.button("folder-old", box(x + 110.0, y + 188.0, 140.0, 28.0), 0u32, "Use the usual one", 1) { keep_shot_folder(m, ""); b.look_folder(m); u.again = true }
 }
 /// The screens and windows to record. True when one was chosen.
 fn Bar.sources(mut b: Bar, mut u: Ui, area: Box) -> bool needs { Os, Com, std.Unsafe } {

@@ -331,15 +331,35 @@ fn Snap.cut(s: Snap, to: Canvas, free: bool) needs { Os, std.Unsafe } {
 
 /// Puts a picture on the clipboard. `from` has `w` times `h` points, the upper row first. Empty points become white, because few programs read them.
 priv fn clip_picture(h: u64, w: u64, high: u64, from: u64) -> bool needs { Os, std.Unsafe } {
-    let g = Os.global(2u32, 40 + w * high * 4)
-    let p = Os.global_lock(g)
+    let (g, p) = clip_room(w, high)
     if p == 0 { return false }
-    wipe(p, 40)
-    put(p, 40u32); put(p + 4, w.to_u32()); put(p + 8, high.to_u32()); put_short(p + 12, 1u16); put_short(p + 14, 32u16); put(p + 20, (w * high * 4).to_u32())
     for y in 0..high {
         let (a, b) = (from + y * w * 4, p + 40 + (high - 1 - y) * w * 4)
         for x in 0..w { let v = get(a + x * 4); put(b + x * 4, if v == 0u32 { 0xffffffffu32 } else { v }) }
     }
+    clip_give(h, g)
+}
+/// The same for points that are at hand already.
+priv fn clip_points(h: u64, w: u64, high: u64, data: Vec<u32>) -> bool needs { Os, std.Unsafe } {
+    let (g, p) = clip_room(w, high)
+    if p == 0 { return false }
+    for y in 0..high {
+        let (row, to) = (data.slice(y * w, y * w + w), p + 40 + (high - 1 - y) * w * 4)
+        let _ = Os.copy_words(to, row.view_of(), w * 4)
+        for x in 0..w { if row[x] == 0u32 { put(to + x * 4, 0xffffffffu32) } }
+    }
+    clip_give(h, g)
+}
+/// Memory for a picture as the clipboard wants it, the last row first: its handle and where it is, or 0.
+priv fn clip_room(w: u64, high: u64) -> (u64, u64) needs { Os, std.Unsafe } {
+    let g = Os.global(2u32, 40 + w * high * 4)
+    let p = Os.global_lock(g)
+    if p == 0 { return (g, 0) }
+    wipe(p, 40)
+    put(p, 40u32); put(p + 4, w.to_u32()); put(p + 8, high.to_u32()); put_short(p + 12, 1u16); put_short(p + 14, 32u16); put(p + 20, (w * high * 4).to_u32())
+    (g, p)
+}
+priv fn clip_give(h: u64, g: u64) -> bool needs { Os, std.Unsafe } {
     let _ = Os.global_unlock(g)
     // Another program can hold the clipboard for a moment.
     for _ in 0..20u64 {

@@ -490,8 +490,7 @@ priv fn ask_file(m: u64, h: u64, save: bool, kinds: str, name: str, folder: str,
 priv const ID_FOLDER_ASK: (u64, u64) = (0x4DDEE88ADC1C5A9Cu64, 0xF7AE202AF860A1A5u64)
 priv const ID_FILE_ASK: (u64, u64) = (0x439CDB7E42F85136u64, 0xC85F135D07E4F185u64)
 /// Asks for a folder with Windows' own window for it.
-priv fn ask_folder(m: u64, h: u64, now: str) -> Option<str> needs { Os, Com, std.Unsafe } {
-    let _ = now
+priv fn ask_folder(m: u64, h: u64) -> Option<str> needs { Os, Com, std.Unsafe } {
     put_long(m + OUT, 0)
     if Os.com_make(put_id(m, ID_FOLDER_ASK), 0, 1u32, put_id(m + 16, ID_FILE_ASK), m + OUT) < 0i32 { return .None }
     let ask = get_long(m + OUT)

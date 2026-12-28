@@ -374,6 +374,10 @@ fn Ui.button(mut u: Ui, id: str, b: Box, icon: u32, label: str, kind: u64) -> bo
     }
     used
 }
+/// The ground of a small list above a button.
+fn Ui.panel(mut u: Ui, b: Box) needs { Com, std.Unsafe } { u.c.round(b, 14.0, u.t.hole); u.ring(b, 14.0, 1.0, u.t.edge) }
+/// Whether a panel shall close: Escape, or a press that is neither on it nor on the button it belongs to.
+fn Ui.left_panel(u: Ui, b: Box, button: Box) -> bool { u.key(27u32) || (u.hit && !u.over(b) && !u.over(button)) }
 /// A button with only a sign, explained when the pointer rests on it.
 fn Ui.tool(mut u: Ui, id: str, b: Box, icon: u32, about: str, kind: u64) -> bool needs { Com, std.Unsafe } { u.hint(b, about); u.button(id, b, icon, "", kind) }
 /// Explains a place while the pointer rests on it.
