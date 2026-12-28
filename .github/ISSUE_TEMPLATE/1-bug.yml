@@ -1,0 +1,47 @@
+name: Something is wrong
+description: Bloodscreen does something it should not, or stops
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling. Take passwords, keys and private things out of texts and pictures first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "Version of Bloodscreen"
+      placeholder: "0.2.1"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: "Version of Windows"
+      placeholder: "Windows 11 25H2"
+    validations:
+      required: true
+  - type: input
+    id: card
+    attributes:
+      label: "Graphics card"
+      placeholder: "NVIDIA RTX 3070"
+    validations:
+      required: true
+  - type: input
+    id: input
+    attributes:
+      label: "Microphone or webcam, if you used one"
+    validations:
+      required: false
+  - type: textarea
+    id: more
+    attributes:
+      label: "Pictures, a recording, or what it said"
+      description: You can drop files here.
