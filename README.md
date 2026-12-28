@@ -46,7 +46,7 @@ OpenScreen or the Blood team.
   in the same window. It asks first when a drawing is not saved.
 - **Can take over `PrtSc`.** That is a switch behind the gear on the bar, off at first. Windows' own switch for Snipping Tool is then off for as long as Bloodscreen waits, and is put
   back afterwards. It holds back no other key and notes none.
-- **Waits lightly.** A small copy of the program stays beside the clock for the key, without the graphics card.
+- **Stays beside the clock when closed,** ready for the keys and without the graphics card. *Quit* there ends all of it. A switch in the settings makes closing the end of it at once.
 
 | Keys | |
 |---|---|

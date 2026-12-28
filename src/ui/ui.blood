@@ -34,10 +34,8 @@ struct Ui {
     bar: bool = false, composer: u64 = 0, composed: u64 = 0, visual: u64 = 0
 }
 
-/// The small window of a `quiet` program never takes the keyboard.
-/// `bar` makes the small window without a frame that stays above the others.
-priv fn window_open(mut u: Ui, title: str, w: f64, h: f64, bar: bool) -> bool needs { Os, Com, std.Unsafe } {
-    let m = u.c.m
+/// Tells Windows what kind of windows the program has, and leaves the name of that kind in `TEXT`.
+priv fn class_ready(m: u64) needs { Os, std.Unsafe } {
     let module = Os.module(0)
     let _ = put_text(m + TEXT, 100, "BloodscreenWindow")
     wipe(m, 80)
@@ -50,6 +48,13 @@ priv fn window_open(mut u: Ui, title: str, w: f64, h: f64, bar: bool) -> bool ne
     put_long(m + 64, m + TEXT)
     put_long(m + 72, Os.icon(module, 1, 1u32, 16i32, 16i32, 0x8000u32))
     let _ = Os.class(m)
+}
+/// The small window of a `quiet` program never takes the keyboard.
+/// `bar` makes the small window without a frame that stays above the others.
+priv fn window_open(mut u: Ui, title: str, w: f64, h: f64, bar: bool) -> bool needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    let module = Os.module(0)
+    class_ready(m)
     let _ = put_text(m + TEXT2, 200, title)
     // On the screen where the pointer is.
     let _ = Os.pointer(m + OUT)

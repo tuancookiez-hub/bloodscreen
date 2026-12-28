@@ -1,4 +1,5 @@
-/// The small copy of the program that waits beside the clock for the screenshot key. It never starts the graphics card.
+/// The part of the program that takes the screenshot keys, a small copy of it that never starts the graphics card. It is there for as long as the
+/// program is open, and afterwards beside the clock until it is quit there, unless the user wants closing to be the end of it.
 /// The picture is saved and shown by another copy that ends afterwards, so that all its memory goes back to Windows.
 namespace bloodscreen
 
@@ -13,9 +14,14 @@ priv const SNAPPED: u32 = 0x8006u32
 priv const GIVEN: u32 = 0x8007u32
 
 /// PrtSc alone takes a screenshot, and so does `key`, which the user chooses; it is opened for drawing at once, or shown as a small preview;
-/// and the keys stay ready when the program is closed.
+/// and with `stay` the program goes on beside the clock when its window is closed.
 @derive(Copy) struct ShotConf { print: bool = false, stay: bool = true, open: bool = true, key: Bind = Bind { key: 44u32, with: 1u32 } }
-priv fn shot_conf(m: u64) -> ShotConf needs { Os, std.Unsafe } { shot_parse(read_words(m, "${data_folder(m)}\\screenshots.txt") ?? "") }
+priv fn shot_conf(m: u64) -> ShotConf needs { Os, std.Unsafe } {
+    let c = shot_parse(read_words(m, "${data_folder(m)}\\screenshots.txt") ?? "")
+    // What starts with Windows is meant to go on in the background.
+    if !c.stay && starts_with_windows(m) { c.stay = true }
+    c
+}
 priv fn shot_parse(s: str) -> ShotConf {
     let c = ShotConf { print: s.contains("print=on"), stay: !s.contains("stay=off"), open: !s.contains("after=preview") }
     for l in s.split("\n") {
@@ -33,8 +39,12 @@ fn ShotConf.keep(c: ShotConf, m: u64) needs { Os, std.Unsafe } { let _ = write_w
 priv fn tray_read(m: u64, rest: bool) needs { Os, std.Unsafe } { let h = tray_there(m); if h != 0 { let _ = Os.post(h, ASK_READ, if rest { 1 } else { 0 }, 0i64) } }
 /// Starts the copy that waits, when there is none.
 priv fn tray_ready(m: u64) needs { Os, std.Unsafe } { if tray_there(m) == 0 { let p = start_copy(m, "tray"); if p != 0 { let _ = Os.close_handle(p) } } }
-/// Ends it with the program, when the user wants that.
-priv fn tray_leave(m: u64) needs { Os, std.Unsafe } { if !shot_conf(m).stay { let h = tray_there(m); if h != 0 { let _ = Os.post(h, ASK_END, 0, 0i64) } } }
+/// Is one of the program's windows open, the bar, the editor or one for drawing?
+priv fn program_open(m: u64) -> bool needs { Os, std.Unsafe } {
+    window_named(m, "Bloodscreen") != 0 || window_named(m, PAPER) != 0
+}
+/// Ends it with the last window of the program, unless the user wants it to go on in the background.
+priv fn tray_leave(m: u64) needs { Os, std.Unsafe } { if !shot_conf(m).stay && !program_open(m) { let h = tray_there(m); if h != 0 { let _ = Os.post(h, ASK_END, 0, 0i64) } } }
 /// Asks for a screenshot of this kind. The window `from`, when there is one, is told how it ended.
 priv fn ask_snap(m: u64, kind: u64, from: u64) -> bool needs { Os, std.Unsafe } {
     tray_ready(m)
@@ -51,7 +61,7 @@ priv fn ask_snap(m: u64, kind: u64, from: u64) -> bool needs { Os, std.Unsafe } 
     false
 }
 
-struct Tray { m: u64, h: u64 = 0, hook: u64 = 0, icon: u64 = 0, conf: ShotConf = ShotConf {}, asked: u64 = 0, job: u64 = 0, file: u64 = 0, picture: Canvas = Canvas {}, count: u64 = 0 }
+struct Tray { m: u64, h: u64 = 0, hook: u64 = 0, icon: u64 = 0, conf: ShotConf = ShotConf {}, asked: u64 = 0, job: u64 = 0, file: u64 = 0, picture: Canvas = Canvas {}, count: u64 = 0, ending: u64 = 0, told: u64 = 0 }
 
 /// The window of the copy that waits, or 0.
 priv fn tray_there(m: u64) -> u64 needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, 100, "BloodscreenTray"); let _ = put_text(m + TEXT2, 100, "Bloodscreen Tray"); Os.find(m + TEXT, m + TEXT2) }
@@ -80,12 +90,19 @@ priv fn tray(snap: bool) -> u8 needs { Os, std.Unsafe } {
     t.keys()
     if snap { let _ = t.snap(0u32, AREA) }
     let msg = m + LIST + 1024
+    // Whether a window of the program was there, and how often it was missing since.
+    let (seen, missed) = (snap, 0u64)
     loop {
         // Sleeps until something happens, or until the copy that shows the picture has ended.
         put_long(m + LIST, t.job)
-        let woke = Os.wait(if t.job != 0 { 1u32 } else { 0u32 }, m + LIST, if t.asked < 4 { 3000u32 } else { 0xFFFFFFFFu32 }, 0x1CFFu32, 4u32)
+        let woke = Os.wait(if t.job != 0 { 1u32 } else { 0u32 }, m + LIST, if t.ending > 0 { 200u32 } else if t.asked < 4 { 3000u32 } else if !t.conf.stay { 5000u32 } else { 0xFFFFFFFFu32 }, 0x1CFFu32, 4u32)
         // A taskbar that was busy, or one that took the place of Windows' own, may have missed the sign.
-        if woke == 258u32 { t.asked = t.asked + 1; t.sign(1u32) }
+        if t.ending > 0 && t.ended() { t.leave(); return 0u8 }
+        if woke == 258u32 && t.ending == 0 && t.asked < 4 { t.asked = t.asked + 1; t.sign(1u32) }
+        // A program that broke off could not say goodbye. Nothing of it stays behind.
+        if woke == 258u32 && t.ending == 0 && !t.conf.stay && t.job == 0 {
+            if program_open(m) { seen = true; missed = 0 } else if seen { missed = missed + 1; if missed > 2 { t.leave(); return 0u8 } }
+        }
         if t.job != 0 && woke == 0u32 { t.forget() }
         while Os.peek(msg, 0, 0u32, 0u32, 1u32) != 0i32 {
             let (what, wp, lp) = (get(msg + 8), get_long(msg + 16), get_long(msg + 24).to_i64())
@@ -209,6 +226,20 @@ fn Tray.program(t: Tray) needs { Os, std.Unsafe } {
     let open = Os.find(m + TEXT, m + TEXT2)
     if open != 0 { let _ = Os.show(open, if Os.minimised(open) != 0i32 { 9i32 } else { 5i32 }); let _ = Os.to_front(open) } else { let p = start_copy(m, "--bar"); if p != 0 { let _ = Os.close_handle(p) } }
 }
+/// Goes on with quitting: every window is asked to close, and one with something unsaved asks the user. True when all are gone.
+/// A window that stays although nothing is asked any more was kept by the user, and then the program goes on.
+fn Tray.ended(mut t: Tray) -> bool needs { Os, std.Unsafe } {
+    let m = t.m
+    let first = window_named(m, "Bloodscreen")
+    let h = if first != 0 { first } else { window_named(m, PAPER) }
+    if h == 0 { return true }
+    if h != t.told { t.told = h; t.ending = 1; let _ = Os.window_process(h, m + OUT); let _ = Os.may_come(get(m + OUT)); let _ = Os.post(h, 0x10u32, 0, 0i64) }
+    else if window_named(m, "Bloodscreen Question") != 0 { t.ending = 1 }
+    else { t.ending = t.ending + 1; if t.ending > 40 { t.ending = 0; t.told = 0 } }
+    false
+}
+/// The program's window with this title, or 0.
+priv fn window_named(m: u64, title: str) -> u64 needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, 100, "BloodscreenWindow"); let _ = put_text(m + TEXT2, 200, title); Os.find(m + TEXT, m + TEXT2) }
 /// False when the program shall end.
 fn Tray.menu(mut t: Tray) -> bool needs { Os, std.Unsafe } {
     let m = t.m
@@ -228,8 +259,10 @@ fn Tray.menu(mut t: Tray) -> bool needs { Os, std.Unsafe } {
     if n == 4i32 { t.program() }
     if n == 5i32 { let _ = put_text(m + TEXT, TEXT_ROOM, shot_folder(m)); let _ = Os.run_file(0, 0, m + TEXT, 0, 0, 1i32) }
     if n == 6i32 { let c = shot_conf(m); c.print = !t.conf.print; c.keep(m) }
-    if n == 7i32 { start_with_windows(m, !auto) }
-    n != 8i32
+    if n == 7i32 { start_with_windows(m, !auto); t.conf = shot_conf(m) }
+    // Quit means all of it, also the windows that are open.
+    if n == 8i32 { t.told = 0; t.ending = 1; return !t.ended() }
+    true
 }
 
 /// True when a picture was taken.

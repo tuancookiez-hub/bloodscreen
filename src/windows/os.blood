@@ -27,11 +27,12 @@ pub shareable extern service Os {
     priv fn local_time(out: u64) = "GetLocalTime";
     priv fn finer_time(ms: u32) -> u32 = "timeBeginPeriod";
     priv fn sleep(ms: u32) = "Sleep";
-    priv fn say(h: u64, text: u64, title: u64, how: u32) -> i32 = "MessageBoxW";
 
     priv fn class(c: u64) -> u16 = "RegisterClassExW";
     priv fn window(ex: u32, class: u64, title: u64, style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, module: u64, extra: u64) -> u64 = "CreateWindowExW";
     priv fn destroy(h: u64) -> i32 = "DestroyWindow";
+    priv fn enable(h: u64, on: i32) -> i32 = "EnableWindow";
+    priv fn on_screen(h: u64, point: u64) -> i32 = "ClientToScreen";
     priv fn show(h: u64, how: i32) -> i32 = "ShowWindow";
     priv fn place(h: u64, after: i64, x: i32, y: i32, w: i32, t: i32, how: u32) -> i32 = "SetWindowPos";
     priv fn layered(h: u64, to: u64, place: u64, size: u64, from: u64, at: u64, key: u32, how: u64, what: u32) -> i32 = "UpdateLayeredWindow";
@@ -436,8 +437,6 @@ fn Board.set(b: Board, n: u64, v: i64) needs { std.Unsafe } { std.ffi.MutPtr.fro
 fn Board.words(b: Board) -> str needs { std.Unsafe } { get_text(b.place + 1024, 4000) }
 fn Board.say(b: Board, s: str) needs { std.Unsafe } { let _ = put_text(b.place + 1024, 4000, s) }
 
-/// A message box. `kind` is Windows' number for its buttons and sign.
-priv fn tell(m: u64, h: u64, s: str, kind: u32) -> i32 needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, 2000, s); let _ = put_text(m + TEXT2, 100, "Bloodscreen"); Os.say(h, m + TEXT, m + TEXT2, kind) }
 
 priv fn clip_text(m: u64, h: u64) -> str needs { Os, std.Unsafe } {
     if Os.clip_open(h) == 0i32 { return "" }

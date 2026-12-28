@@ -16,7 +16,7 @@ priv fn app(file: str) -> u8 needs { Os, Com, std.Unsafe } {
     let u = Ui { c, shown: file == "--shown" }
     u.conf = conf_read(u.c.m)
     u.t = theme_of(u.conf.glass)
-    // The copy that waits for the screenshot key stays when this one ends.
+    // It takes the screenshot keys for as long as the program is open.
     tray_ready(m)
     let _ = Os.finer_time(1u32)
     while next != "quit" {
@@ -30,7 +30,7 @@ priv fn app(file: str) -> u8 needs { Os, Com, std.Unsafe } {
         if u.c.light { u.c.close(); match card_open(false, m) { .Ok(c) => { u.c = c }, .Err(_) => { return 1u8 } } }
         match session_open(mut u.c, next) {
             .Ok(s) => { next = run_editor(mut u, editor_new(move s)) }
-            .Err(e) => { let _ = tell(m, 0, e, 0x30u32); next = "" }
+            .Err(e) => { let _ = u.ask("This could not be opened", e, ["OK"]); next = "" }
         }
     }
     tray_leave(m)
@@ -125,11 +125,11 @@ priv fn run_editor(mut u: Ui, move e: Editor) -> str needs { Os, Com, std.Unsafe
         }
         if u.c.lost {
             let kept = write_words(m, "${data_folder(m)}\\rescued.openscreen", write_project(e.s.project))
-            let _ = tell(m, 0, if kept { "The graphics card was reset. The project is saved as far as it was; please open it again." } else { "The graphics card was reset, and the project could not be saved." }, 0x30u32)
+            let _ = u.ask("The graphics card was reset", if kept { "The project is saved as far as it was. Please open it again." } else { "The project could not be saved." }, ["OK"])
             out = "quit"
             break
         }
-        if first && u.note != "" { let said = u.note.clone(); u.note = ""; let _ = tell(m, u.h, said, 0x30u32) }
+        if first && u.note != "" { let said = u.note.clone(); u.note = ""; let _ = u.ask("About this recording", said, ["OK"]) }
         if first { first = false; e.listen(m); u.stale = true; continue }
         if u.close { u.close = false; if e.leave(mut u) { out = "quit"; break } }
         if e.player.on { u.again = false }

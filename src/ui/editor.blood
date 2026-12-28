@@ -272,8 +272,8 @@ fn Editor.hearing(mut e: Editor, m: u64, c: Conf) -> bool needs { Os, std.Unsafe
 fn Editor.leave(mut e: Editor, mut u: Ui) -> bool needs { Os, Com, std.Unsafe } {
     if e.player.on { e.player.stop() }
     if !e.changed() { return true }
-    let r = tell(u.c.m, u.h, "Save the changes to this project?", 0x23u32)
-    if r == 6i32 { e.save(mut u, false) } else { r == 7i32 }
+    let r = u.ask("Save your changes?", "This project has changes that are not saved yet.", ["Save", "Don't save", "Cancel"])
+    if r == 1 { e.save(mut u, false) } else { r == 2 }
 }
 fn Editor.export(mut e: Editor, mut u: Ui) needs { Os, Com, std.Unsafe } {
     let m = u.c.m

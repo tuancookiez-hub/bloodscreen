@@ -234,6 +234,7 @@ priv fn shown(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
     // One still picture needs no graphics card: its driver alone would take more memory than all the rest.
     if look == 0 { return 1u8 }
     run_paper(mut small, look, wide, high, name)
+    tray_leave(small.c.m)
     0u8
 }
 priv const PAPER: str = "Bloodscreen \u{2022} Screenshot"
@@ -368,7 +369,7 @@ priv fn run_paper(mut u: Ui, bitmap: u64, w: f64, h: f64, name: str) needs { Os,
     u.x = -1.0
     loop {
         if u.stale || u.again || p.said != "" { p.show(mut u) }
-        if u.c.lost { let _ = tell(m, u.h, "The graphics card was reset. The screenshot itself is saved.", 0x30u32); break }
+        if u.c.lost { let _ = u.ask("The graphics card was reset", "The screenshot itself is saved.", ["OK"]); break }
         if u.close {
             u.close = false
             if p.may_go(mut u) { break }
@@ -433,10 +434,9 @@ fn Paper.next(mut p: Paper, mut u: Ui, at: u64) -> bool needs { Os, Com, std.Uns
 /// Asks about what was drawn and not saved. False when the window shall stay.
 fn Paper.may_go(mut p: Paper, mut u: Ui) -> bool needs { Os, Com, std.Unsafe } {
     if !p.changed { return true }
-    // 6 is yes and 7 no.
-    let r = tell(u.c.m, u.h, u.tr("Save the picture with what was drawn on it?"), 0x23u32)
-    if r == 6i32 { let to = p.own_name(); return p.to_file(mut u.c, to) }
-    r == 7i32
+    let r = u.ask("Save your drawing?", "The screenshot itself is saved already. What you drew on it is not.", ["Save", "Don't save", "Cancel"])
+    if r == 1 { let to = p.own_name(); return p.to_file(mut u.c, to) }
+    r == 2
 }
 /// Takes the next screenshot while this window is out of sight. True when there is one, and then it is in `given`. When it was left, this
 /// window comes back as it was.

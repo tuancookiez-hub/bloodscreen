@@ -119,6 +119,7 @@ test "the bar goes to the middle only when it is almost there" {
     assert(pulled(3850i32, 1120i32, screen, 12.0) == 3840i32 && pulled(3829i32, 1120i32, screen, 12.0) == 3840i32)
     assert(pulled(3853i32, 1120i32, screen, 12.0) == 3853i32 && pulled(3000i32, 1120i32, screen, 12.0) == 3000i32)
 }
+test "closing leaves the program beside the clock unless that is switched off" { assert(shot_parse("").stay && !shot_parse(ShotConf { stay: false }.text()).stay) }
 test "the screenshot shortcut is kept, and keys one types with are not taken" {
     let c = shot_parse("print=on\nstay=on\nafter=preview\nkey=83 3\n")
     assert(c.print && !c.open && bind_text(c.key) == "Ctrl+Shift+S" && shot_parse(c.text()).key.with == 3u32)

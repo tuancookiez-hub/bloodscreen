@@ -8,6 +8,7 @@ pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.
     // Before anything of Windows' larger parts is started: this copy only waits.
     if a.len() == 1 && (a[0] == "tray" || a[0] == "snap") { return tray(a[0] == "snap") }
     if a.len() == 1 && a[0] == "menu-test" { return menu_test() }
+    if a.len() == 3 && a[0] == "ask-test" { return ask_test(a) }
     if a.len() == 3 && a[0] == "snap-test" { return snap_test(a) }
     if a.len() == 5 && a[0] == "shown" { return shown(a) }
     if a.len() == 3 && a[0] == "model-test" { return model_test(a) }

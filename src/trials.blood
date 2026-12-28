@@ -265,3 +265,22 @@ priv fn menu_test() -> u8 needs { Os, Com, std.Unsafe } {
     let _ = t.menu()
     0u8
 }
+
+/// ask-test OUT THEME: saves how the questions look, and shows nothing.
+priv fn ask_test(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe } {
+    let m = Os.memory(BIG)
+    let _ = Os.com_start(0, 0u32)
+    let good = true
+    let t = theme_of(a[2] != "blood")
+    let three: Vec<str> = ["Save", "Don't save", "Cancel"]
+    for (i, k, title, words, names) in [(0u64, 1.0f64, "Save your changes?", "This project has changes that are not saved yet.", three.clone()), (1, 1.5, "Save your drawing?", "The screenshot itself is saved already. What you drew on it is not.", three), (2, 1.0, "This could not be opened", "The recording is gone: C:\\Videos\\Bloodscreen\\a recording with quite a long name 2026-12-28 at 14.20.mp4", ["OK"])] {
+        let q = ask_new(m, k, t, title, words, names)
+        if i == 1 { q.over = 1i64 }
+        let c = q.draw()
+        // On a ground as it could lie behind it.
+        for n in 0..(c.w * c.h).to_u64() { let v = get(c.bits + n * 4); let l = 255u32 - (v >> 24u32); put(c.bits + n * 4, 0xff000000u32 | ((((v >> 16u32) & 255u32) + 70u32 * l / 255u32) << 16u32) | ((((v >> 8u32) & 255u32) + 76u32 * l / 255u32) << 8u32) | ((v & 255u32) + 84u32 * l / 255u32)) }
+        good = save_picture(m, c.bits, c.w.to_u64(), c.h.to_u64(), "${a[1]}-$i.png") && good
+        c.drop()
+    }
+    if good { 0u8 } else { 1u8 }
+}

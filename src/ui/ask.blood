@@ -1,0 +1,150 @@
+/// Questions and bad news, in the program's own look and not in Windows' old boxes. They are drawn without the graphics card, so that they also come
+/// when that was lost.
+namespace bloodscreen
+
+struct Ask { m: u64, k: f64, t: Theme, title: str, words: str, names: Vec<str>, w: i32, h: i32, body: i32, at: u64 = 0, over: i64 = -1i64, held: i64 = -1i64 }
+/// Without the graphics card Windows has no half-bold of the usual font, but it has this one.
+priv const ASK_BOLD: str = "Segoe UI Semibold"
+priv const ASK_WIDE: f64 = 400.0
+/// Around the card there is room for its shadow.
+priv const ASK_ROOM: f64 = 28.0
+
+/// Where button `i` is in the window.
+fn Ask.spot(a: Ask, i: u64) -> Spot {
+    let n = std.num.max(a.names.len(), 2).to_f64()
+    let (gap, side) = (8.0f64, ASK_ROOM + 24.0f64)
+    let wide = (ASK_WIDE - 48.0 - gap * (n - 1.0)) / n
+    // A single one stands at the right.
+    let x = side + (if a.names.len() == 1 { 1.0 } else { i.to_f64() }) * (wide + gap)
+    Spot { x: (x * a.k).to_i32(), y: a.h - ((ASK_ROOM + 20.0 + 36.0) * a.k).to_i32(), w: (wide * a.k).to_i32(), h: (36.0 * a.k).to_i32() }
+}
+fn Ask.found(a: Ask, x: i32, y: i32) -> i64 { for i in 0..a.names.len() { if a.spot(i).has(x, y) { return i.to_i64() } }; -1i64 }
+fn Ask.draw(a: Ask) -> Canvas needs { Os, std.Unsafe } {
+    let c = canvas(a.m, a.w, a.h, 0)
+    if c.dc == 0 { return c }
+    let (k, t) = (a.k, a.t)
+    let edge = (ASK_ROOM * k).to_i32()
+    let card = Spot { x: edge, y: edge, w: a.w - edge * 2i32, h: a.h - edge * 2i32 }
+    // Its shadow, a little below it.
+    for i in 0..7u64 { let n = (i.to_f64() * 3.4 * k).to_i32(); c.round(Spot { x: card.x - n, y: card.y - n + (5.0 * k).to_i32(), w: card.w + n * 2i32, h: card.h + n * 2i32 }, 14.0 * k + n.to_f64(), 0x12000000u32) }
+    c.round(card, 14.0 * k, mix(t.floor, t.bright, 0.3))
+    c.round(card.wider(-1i32), 13.0 * k, mix(t.floor, 0xffffffffu32, if t.glass { 0.055 } else { 0.03 }))
+    let (x, w) = (edge + (24.0 * k).to_i32(), card.w - (48.0 * k).to_i32())
+    c.write_as(a.m, Spot { x, y: edge + (22.0 * k).to_i32(), w, h: (26.0 * k).to_i32() }, 17.0 * k, ASK_BOLD, t.ink, a.title, 600u32, 0x824u32)
+    c.write_as(a.m, Spot { x, y: edge + (54.0 * k).to_i32(), w, h: a.body }, 13.5 * k, UI_FONT, t.dim, a.words, 400u32, 0x2810u32)
+    for i in 0..a.names.len() {
+        let s = a.spot(i)
+        let (first, near, down) = (i == 0, a.over == i.to_i64(), a.held == i.to_i64())
+        let ground = if first { t.main } else { mix(t.floor, 0xffffffffu32, 0.12) }
+        // The one that Enter presses has a ring.
+        if a.at == i && a.names.len() > 1 { c.round(s.wider((2.0 * k).to_i32()), 11.0 * k, t.ink); c.round(s.wider((1.0 * k).to_i32()), 10.0 * k, t.floor) }
+        c.round(s, 9.0 * k, mix(ground, 0xffffffffu32, if down { 0.2 } else if near { 0.1 } else { 0.0 }))
+        c.write_as(a.m, s, 13.5 * k, ASK_BOLD, if first { 0xffffffffu32 } else { t.ink }, a.names[i], 600u32, 0x925u32)
+    }
+    // Windows' letters leave the ground see-through where they stand.
+    for y in card.y + 2i32..card.y + card.h - 2i32 { for x in card.x + 16i32..card.x + card.w - 16i32 { let p = c.bits + (y.to_u64() * c.w.to_u64() + x.to_u64()) * 4; put(p, get(p) | 0xff000000u32) } }
+    c
+}
+fn Ask.show(a: Ask, h: u64, x: i32, y: i32) needs { Os, std.Unsafe } { let c = a.draw(); if c.dc != 0 { lay_over(a.m, h, c, x, y, 255u32); c.drop() } }
+/// Puts a picture with see-through places on the screen as this window.
+priv fn lay_over(m: u64, h: u64, c: Canvas, x: i32, y: i32, how: u32) needs { Os, std.Unsafe } {
+    put_i(m, x); put_i(m + 4, y); put_i(m + 8, c.w); put_i(m + 12, c.h); put_long(m + 16, 0); put(m + 24, 0x01000000u32 | (how << 16u32))
+    let _ = Os.layered(h, 0, m, m + 8, c.dc, m + 16, 0u32, m + 24, 2u32)
+}
+/// Prepares one: how high it is depends on its words.
+priv fn ask_new(m: u64, k: f64, t: Theme, title: str, words: str, names: Vec<str>) -> Ask needs { Os, std.Unsafe } {
+    let a = Ask { m, k, t, title: title.clone(), words: words.clone(), names: names.clone(), w: ((ASK_WIDE + ASK_ROOM * 2.0) * k).to_i32(), h: 0i32, body: 0i32 }
+    let c = canvas(m, 8i32, 8i32, 0)
+    let s = Spot { x: 0i32, y: 0i32, w: ((ASK_WIDE - 48.0) * k).to_i32(), h: 10i32 }
+    // With this sign it only measures, and leaves the size in `m`.
+    c.write_as(m, s, 13.5 * k, UI_FONT, 0u32, words, 400u32, 0x2C10u32)
+    a.body = std.num.max(get_i(m + 12), (18.0 * k).to_i32())
+    c.drop()
+    a.h = ((ASK_ROOM * 2.0 + 54.0 + 24.0 + 36.0 + 20.0) * k).to_i32() + a.body
+    a
+}
+/// Asks and waits. Gives the number of the button from 1 on, or 0 when it was closed. The first button is the one that Enter presses.
+/// `owner` is the window it belongs to, or 0.
+priv fn ask(m: u64, owner: u64, t: Theme, title: str, words: str, names: Vec<str>) -> u64 needs { Os, std.Unsafe } {
+    class_ready(m)
+    let screen = if owner != 0 { Os.monitor_of(owner, 2u32) } else { let _ = Os.pointer(m + OUT); Os.monitor_at(get_long(m + OUT), 1u32) }
+    let _ = Os.monitor_dpi(screen, 0i32, m + OUT, m + OUT + 4)
+    let a = ask_new(m, std.f64.max(get(m + OUT).to_f64(), 96.0) / 96.0, t, title, words, names)
+    let area = spot_of(bounds_of(m, screen, false))
+    let home = area
+    if owner != 0 && Os.minimised(owner) == 0i32 { let _ = Os.outer(owner, m + LIST); home = Spot { x: get_i(m + LIST), y: get_i(m + LIST + 4), w: get_i(m + LIST + 8) - get_i(m + LIST), h: get_i(m + LIST + 12) - get_i(m + LIST + 4) } }
+    // The window behind it goes dark and does not answer meanwhile.
+    let _ = put_text(m + TEXT, 100, "BloodscreenWindow")
+    let _ = put_text(m + TEXT2, 100, "Bloodscreen Shade")
+    let shade: u64 = 0
+    if owner != 0 && home != area {
+        let _ = Os.client(owner, m + LIST)
+        let (cw, ch) = (get_i(m + LIST + 8), get_i(m + LIST + 12))
+        put(m + OUT, 0u32); put(m + OUT + 4, 0u32)
+        let _ = Os.on_screen(owner, m + OUT)
+        let (sx, sy) = (get_i(m + OUT), get_i(m + OUT + 4))
+        let c = if cw > 0i32 && ch > 0i32 { canvas(m, cw, ch, 0) } else { Canvas {} }
+        if c.dc != 0 {
+            for i in 0..cw.to_u64() * ch.to_u64() { put(c.bits + i * 4, 0x96000000u32) }
+            let _ = put_text(m + TEXT, 100, "BloodscreenWindow")
+            let _ = put_text(m + TEXT2, 100, "Bloodscreen Shade")
+            shade = Os.window(0x080800A0u32, m + TEXT, m + TEXT2, 0x80000000u32, sx, sy, cw, ch, owner, 0, Os.module(0), 0)
+            lay_over(m, shade, c, sx, sy, 255u32)
+            let _ = Os.show(shade, 8i32)
+            c.drop()
+        }
+    }
+    let x = inside_of(home.x + (home.w - a.w) / 2i32, area.x, area.w - a.w)
+    let y = inside_of(home.y + (home.h - a.h) / 2i32, area.y, area.h - a.h)
+    let _ = put_text(m + TEXT, 100, "BloodscreenWindow")
+    let _ = put_text(m + TEXT2, 100, "Bloodscreen Question")
+    let h = Os.window(if owner == 0 { 0x00080008u32 } else { 0x00080000u32 }, m + TEXT, m + TEXT2, 0x80000000u32, x, y, a.w, a.h, owner, 0, Os.module(0), 0)
+    if h == 0 { if shade != 0 { let _ = Os.destroy(shade) }; return 0 }
+    if owner != 0 { let _ = Os.enable(owner, 0i32) }
+    a.show(h, x, y)
+    let _ = Os.show(h, 5i32)
+    let _ = Os.to_front(h)
+    let msg = m + LIST + 1024
+    let n = a.names.len()
+    let out: Option<u64> = .None
+    while out is .None {
+        // Now and then it looks whether the pointer has left.
+        let _ = Os.wait(0u32, 0, if a.over >= 0i64 { 150u32 } else { 0xFFFFFFFFu32 }, 0x1CFFu32, 4u32)
+        let (was_over, was_held, was_at) = (a.over, a.held, a.at)
+        while out is .None && Os.peek(msg, 0, 0u32, 0u32, 1u32) != 0i32 {
+            let (to, what, wp, lp) = (get_long(msg), get(msg + 8), get_long(msg + 16), get_long(msg + 24).to_i64())
+            let (px, py) = (short_of(lp).to_i32(), short_of(lp >> 16).to_i32())
+            if what == 0x12u32 || (what == TOLD && (wp & 0xFFFF) == 0x10) { out = .Some(0) }
+            else if to != h { let _ = Os.dispatch(msg) }
+            else if what == 0x200u32 { a.over = a.found(px, py) }
+            else if what == 0x201u32 || what == 0x203u32 { a.over = a.found(px, py); a.held = a.over }
+            else if what == 0x202u32 { let i = a.found(px, py); if i >= 0i64 && i == a.held { out = .Some(i.to_u64() + 1) }; a.held = -1i64 }
+            // A key that was held down already when it came says nothing here.
+            else if what == 0x100u32 && (lp & 0x40000000i64) == 0i64 {
+                if wp == 27 { out = .Some(0) }
+                if wp == 13 || wp == 32 { out = .Some(a.at + 1) }
+                if wp == 9 || wp == 39 || wp == 40 { a.at = (a.at + (if wp == 9 && Os.key(16i32) < 0i16 { n - 1 } else { 1 })) % n }
+                if wp == 37 || wp == 38 { a.at = (a.at + n - 1) % n }
+            }
+            else { let _ = Os.dispatch(msg) }
+        }
+        if a.over >= 0i64 { let _ = Os.pointer(m + OUT); if a.found(get_i(m + OUT) - x, get_i(m + OUT + 4) - y) < 0i64 && a.held < 0i64 && was_over == a.over { a.over = -1i64 } }
+        let _ = Os.pointer_set(Os.pointer_load(0, if a.over >= 0i64 { 32649 } else { 32512 }))
+        if out is .None && (a.over != was_over || a.held != was_held || a.at != was_at) { a.show(h, x, y) }
+    }
+    // The window behind it is woken first, or Windows would bring another program to the front.
+    if owner != 0 { let _ = Os.enable(owner, 1i32) }
+    let _ = Os.destroy(h)
+    if shade != 0 { let _ = Os.destroy(shade) }
+    if owner != 0 { let _ = Os.to_front(owner) }
+    out ?? 0
+}
+fn Ui.ask(mut u: Ui, title: str, words: str, names: Vec<str>) -> u64 needs { Os, std.Unsafe } {
+    let r = ask(u.c.m, u.h, u.t, u.tr(title), u.tr(words), [u.tr(n) for n in names])
+    // What was held down when it came was let go meanwhile.
+    u.down = false; u.hit = false; u.up = false; u.mid = false; u.pan = false; u.ctrl = false; u.shift = false
+    u.active = ""
+    u.keys.clear()
+    u.again = true
+    r
+}

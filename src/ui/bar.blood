@@ -440,12 +440,12 @@ fn Bar.settings(mut b: Bar, mut u: Ui, area: Box) needs { Os, Com, std.Unsafe } 
     u.label(box(x, y + 58.0, w - 160.0, 28.0), "Your own shortcut")
     if b.asks { b.take_key(mut u) }
     if u.button("shortcut", box(x + w - 150.0, y + 58.0, 150.0, 28.0), 0u32, if b.asks { "Press a key\u{2026}" } else { bind_text(b.shot.key) }, if b.asks { 3 } else { 1 }) { b.said = ""; b.ask_key(u, !b.asks) }
-    if u.switch("stay", box(x, y + 92.0, w, 28.0), "Keep the key ready after closing Bloodscreen", b.shot.stay) { b.shot.stay = !b.shot.stay; b.shot.keep(m) }
+    if u.switch("stay", box(x, y + 92.0, w, 28.0), "Stay beside the clock when closed", b.shot.stay) { b.shot.stay = !b.shot.stay; if !b.shot.stay && b.auto { start_with_windows(m, false); b.auto = false }; b.shot.keep(m) }
     if u.switch("auto", box(x, y + 124.0, w, 28.0), "Start with Windows", b.auto) { start_with_windows(m, !b.auto); b.auto = starts_with_windows(m); if b.auto && !b.shot.stay { b.shot.stay = true; b.shot.keep(m) } }
     u.label(box(x, y + 158.0, 140.0, 28.0), "After a screenshot")
     let ways: Vec<str> = ["markup", "preview"]
     if u.choice("after", box(x + 150.0, y + 158.0, w - 150.0, 28.0), ["Open markup", "Small preview"], 2, if b.shot.open { "markup" } else { "preview" }, ways) is .Some(i) { b.shot.open = i == 0; b.shot.keep(m) }
-    u.label(box(x, y + 194.0, w, 18.0), if b.said != "" { b.said.clone() } else { "The shortcut works in every program." })
+    u.label(box(x, y + 194.0, w, 18.0), if b.said != "" { b.said.clone() } else { "The shortcut works in every program, while Bloodscreen runs." })
     u.label(box(x, y + 212.0, w, 18.0), "The sign may be behind the small arrow beside the clock.")
     let x = x + w + 48.0
     u.title(box(x, y, w, 18.0), "Look")

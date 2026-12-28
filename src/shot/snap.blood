@@ -83,10 +83,12 @@ fn Canvas.stroke(c: Canvas, x0: f64, y0: f64, x1: f64, y1: f64, r: f64, colour: 
     }
 }
 /// One line of text in the middle of a place. `size` is its height in points of the screen.
-fn Canvas.write(c: Canvas, m: u64, s: Spot, size: f64, font: str, colour: u32, text: str) needs { Os, std.Unsafe } {
+fn Canvas.write(c: Canvas, m: u64, s: Spot, size: f64, font: str, colour: u32, text: str) needs { Os, std.Unsafe } { c.write_as(m, s, size, font, colour, text, 400u32, 0x925u32) }
+/// `how` is what Windows' `DrawText` takes. Afterwards the place that was used stands in `m`.
+fn Canvas.write_as(c: Canvas, m: u64, s: Spot, size: f64, font: str, colour: u32, text: str, weight: u32, how: u32) needs { Os, std.Unsafe } {
     wipe(m, 96)
     put_i(m, 0i32 - std.f64.round(size).to_i32())
-    put(m + 16, 400u32)
+    put(m + 16, weight)
     // Smooth in grey, as coloured edges only suit what is not copied any further.
     put(m + 24, 0x00040000u32)
     let _ = put_text(m + 28, 32, font)
@@ -95,8 +97,8 @@ fn Canvas.write(c: Canvas, m: u64, s: Spot, size: f64, font: str, colour: u32, t
     let _ = Os.text_ground(c.dc, 1i32)
     let _ = Os.text_colour(c.dc, ((colour & 255u32) << 16u32) | (colour & 0xFF00u32) | ((colour >> 16u32) & 255u32))
     put_i(m, s.x); put_i(m + 4, s.y); put_i(m + 8, s.x + s.w); put_i(m + 12, s.y + s.h)
-    let n = put_text(m + TEXT, 200, text)
-    let _ = Os.text_draw(c.dc, m + TEXT, n.to_i32(), m, 0x925u32)
+    let n = put_text(m + TEXT, 2000, text)
+    let _ = Os.text_draw(c.dc, m + TEXT, n.to_i32(), m, how)
     let _ = Os.choose(c.dc, old)
     let _ = Os.delete(f)
     let _ = Os.draw_now()
