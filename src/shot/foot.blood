@@ -63,6 +63,7 @@ fn Paper.wished(mut p: Paper, mut u: Ui, wish: u64) needs { Os, Com, std.Unsafe 
         if b.len() > 0 && write_file(m, "$f\\Screenshot.png", b.view_of()) { let r = share(m, u.h, p.sharer, f, "Screenshot"); if r != 0 { p.sharer = r } else { p.say(m, "Windows could not open its window for sharing.") } }
         else { p.say(m, "The picture could not be saved.") }
     }
+    if wish == 11 { p.hide_private(mut u) }
     if wish == 10 { if ask_folder(m, u.h) is .Some(f) { keep_shot_folder(m, f); p.say(m, "New screenshots go to ${name_of(f)}") } }
     if wish == 3 {
         p.words.clear()
@@ -103,6 +104,25 @@ fn Paper.read_with(mut p: Paper, mut u: Ui, area: Box, x: f64, y: f64) needs { O
     if u.up && p.some { p.copy_words(u, std.num.min(p.from, p.to), std.num.max(p.from, p.to)) }
 }
 fn Paper.copy_words(mut p: Paper, u: Ui, a: u64, b: u64) needs { Os, std.Unsafe } { clip_put(u.c.m, u.h, text_of(p.words, a, b)); p.uncopied = false; p.say(u.c.m, "Text copied") }
+/// Covers what looks like an address for mail or a telephone number. Not while the window is being drawn: the mosaic is a picture of its own.
+fn Paper.hide_private(mut p: Paper, mut u: Ui) needs { Os, Com, std.Unsafe } {
+    let parts = private_parts(p.words)
+    if parts.len() == 0 { p.say(u.c.m, "No emails or phone numbers were found.") }
+    else {
+        p.hide_ready(mut u.c)
+        p.keep()
+        for q in parts {
+            let b = p.words[q.0].place
+            for i in q.0..q.1 + 1 { let n = p.words[i].place; let (r, d) = (std.f64.max(b.x + b.w, n.x + n.w), std.f64.max(b.y + b.h, n.y + n.h)); let (l, t) = (std.f64.min(b.x, n.x), std.f64.min(b.y, n.y)); b = box(l, t, r - l, d - t) }
+            b = b.shrink(-4.0)
+            p.marks.push(Mark { kind: MOSAIC, points: [(b.x, b.y), (b.x + b.w, b.y + b.h)], boxed: true })
+        }
+        p.reading = false
+        // The file from before still shows them, and that must be said.
+        p.say(u.c.m, "Hidden here: ${parts.len()}. The saved screenshot still shows them.")
+    }
+    u.again = true
+}
 /// The row below while text is selected.
 fn Paper.reading_foot(mut p: Paper, mut u: Ui, ctrl: bool) -> u64 needs { Os, Com, std.Unsafe } {
     let y = u.tall - 43.0
@@ -110,23 +130,5 @@ fn Paper.reading_foot(mut p: Paper, mut u: Ui, ctrl: bool) -> u64 needs { Os, Co
     if u.button("read-all", box(16.0, y, 124.0, 34.0), 0xE8C8u32, "Copy all text", 1) || (ctrl && u.key(65u32)) { p.from = 0; p.to = all; p.some = true; p.copy_words(u, 0, all); u.again = true }
     let hide = u.button("read-hide", box(146.0, y, 268.0, 34.0), 0xED1Au32, "Hide emails and phone numbers", 1)
     if u.button("read-done", box(420.0, y, 80.0, 34.0), 0u32, "Done", 2) { p.reading = false; u.again = true }
-    if hide {
-        let parts = private_parts(p.words)
-        if parts.len() == 0 { p.say(u.c.m, "No emails or phone numbers were found.") }
-        else {
-            p.hide_ready(mut u.c)
-            p.keep()
-            for q in parts {
-                let b = p.words[q.0].place
-                for i in q.0..q.1 + 1 { let n = p.words[i].place; let (r, d) = (std.f64.max(b.x + b.w, n.x + n.w), std.f64.max(b.y + b.h, n.y + n.h)); let (l, t) = (std.f64.min(b.x, n.x), std.f64.min(b.y, n.y)); b = box(l, t, r - l, d - t) }
-                b = b.shrink(-4.0)
-                p.marks.push(Mark { kind: MOSAIC, points: [(b.x, b.y), (b.x + b.w, b.y + b.h)], boxed: true })
-            }
-            p.reading = false
-            // The file from before still shows them, and that must be said.
-            p.say(u.c.m, "Hidden here: ${parts.len()}. The saved screenshot still shows them.")
-        }
-        u.again = true
-    }
-    0
+    if hide { 11 } else { 0 }
 }

@@ -451,7 +451,7 @@ fn Editor.side_conf(mut e: Editor, mut u: Ui, x: f64, top: f64, w: f64) -> f64 n
     y = y + 38.0
     if u.button("facts", box(x, y, w, 30.0), 0u32, "Save Diagnostics", 1) {
         if ask_file(m, u.h, true, "Text|*.txt|", "bloodscreen-diagnostics.txt", "", "txt") is .Some(f) {
-            let s = "Bloodscreen 0.2.0\nfilm ${e.s.film.w} x ${e.s.film.h}, ${whole(e.s.length)} ms\ngraphics trouble ${u.c.trouble}, lost ${u.c.lost}\nwindow ${u.w_px()} x ${u.h_px()} at ${num(u.k)}\nzooms ${e.s.project.look.zooms.len()} cuts ${e.s.project.look.cuts.len()} speeds ${e.s.project.look.paces.len()} notes ${e.s.project.look.notes.len()}\n\n${conf_text(u.conf)}"
+            let s = "Bloodscreen 0.2.1\nfilm ${e.s.film.w} x ${e.s.film.h}, ${whole(e.s.length)} ms\ngraphics trouble ${u.c.trouble}, lost ${u.c.lost}\nwindow ${u.w_px()} x ${u.h_px()} at ${num(u.k)}\nzooms ${e.s.project.look.zooms.len()} cuts ${e.s.project.look.cuts.len()} speeds ${e.s.project.look.paces.len()} notes ${e.s.project.look.notes.len()}\n\n${conf_text(u.conf)}"
             e.say(m, if write_words(m, f, s) { "Saved." } else { "The project could not be saved there." })
         }
     }
