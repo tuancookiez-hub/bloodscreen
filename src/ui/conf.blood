@@ -1,7 +1,7 @@
 /// What was chosen in the settings: look, language, keys and fonts. Kept in %APPDATA%\bloodscreen\preferences.txt.
 namespace bloodscreen
 
-struct Conf { glass: bool = true, count: bool = true, small: bool = false, language: str = "en", words: Vec<(str, str)> = [], keys: Vec<Bind> = usual_keys(), least: f64 = 2.0, most: f64 = 7.0, fonts: Vec<str> = [] }
+struct Conf { glass: bool = true, count: bool = true, small: bool = false, wand: bool = true, language: str = "en", words: Vec<(str, str)> = [], keys: Vec<Bind> = usual_keys(), least: f64 = 2.0, most: f64 = 7.0, fonts: Vec<str> = [] }
 /// A key with what is held: 1 Ctrl, 2 Shift, 4 Alt.
 @derive(Copy) struct Bind { key: u32, with: u32 = 0u32 }
 priv const ACTIONS: [str; 9] = ["Open App", "Add Zoom", "Add Trim", "Add Speed", "Add Annotation", "Add Blur", "Add Keyframe", "Delete Selected", "Play / Pause"]
@@ -39,6 +39,7 @@ priv fn conf_parse(text: str) -> Conf {
         if k == "theme" { c.glass = v != "blood" }
         else if k == "countdown" { c.count = v != "off" }
         else if k == "size" { c.small = v == "compact" }
+        else if k == "auto zoom" { c.wand = v != "off" }
         else if k == "language" { for l in LANGUAGES { if l.0 == v { c.language = v.clone() } } }
         else if k == "caption words" { let p = v.split(" "); if p.len() == 2 { c.least = limit(std.num.parse_f64(p[0]) ?? 2.0, 1.0, 12.0); c.most = limit(std.num.parse_f64(p[1]) ?? 7.0, c.least, 12.0) } }
         else if k == "font" { if v != "" { c.fonts.push(v) } }
@@ -47,7 +48,7 @@ priv fn conf_parse(text: str) -> Conf {
     c
 }
 priv fn conf_text(c: Conf) -> str {
-    let s = "theme=${if c.glass { "glass" } else { "blood" }}\ncountdown=${if c.count { "on" } else { "off" }}\nsize=${if c.small { "compact" } else { "normal" }}\nlanguage=${c.language}\ncaption words=${num(c.least)} ${num(c.most)}\n"
+    let s = "theme=${if c.glass { "glass" } else { "blood" }}\ncountdown=${if c.count { "on" } else { "off" }}\nsize=${if c.small { "compact" } else { "normal" }}\nauto zoom=${if c.wand { "on" } else { "off" }}\nlanguage=${c.language}\ncaption words=${num(c.least)} ${num(c.most)}\n"
     for i in 0..9u64 { s.push("key ${ACTIONS[i]}=${c.keys[i].key} ${c.keys[i].with}\n") }
     for f in c.fonts { s.push("font=$f\n") }
     s

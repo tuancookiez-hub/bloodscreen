@@ -181,3 +181,22 @@ test "selected words keep their lines and spaces" {
     let a = said([("one", 0u64), ("two", 0), ("three", 1), ("你", 2), ("好", 2)])
     assert(text_of(a, 0, 2) == "one two\r\nthree" && text_of(a, 1, 1) == "two" && text_of(a, 3, 4) == "你好")
 }
+test "the eraser changes nothing where nothing is, and one pull comes back together" {
+    let p = Paper { bitmap: 0, w: 100.0, h: 100.0, name: "" }
+    for x in [10.0f64, 30.0, 50.0] { p.keep(); p.marks.push(Mark { kind: LINE, points: [(x, 10.0), (x, 20.0)], wide: 2.0 }) }
+    p.back()
+    p.changed = false
+    p.erase(90.0, 90.0, 3.0, true)
+    p.erase(80.0, 90.0, 3.0, false)
+    assert(p.marks.len() == 2 && p.ahead.len() == 1 && p.past.len() == 2 && !p.changed)
+    // It begins beside them and then meets both.
+    p.erase(90.0, 15.0, 3.0, true)
+    p.erase(30.0, 15.0, 3.0, false)
+    p.erase(10.0, 15.0, 3.0, false)
+    assert(p.marks.len() == 0 && p.changed && p.ahead.len() == 0)
+    p.back()
+    assert(p.marks.len() == 2)
+}
+test "whether new recordings zoom by themselves is remembered" {
+    assert(conf_parse("").wand && !conf_parse(conf_text(Conf { wand: false })).wand && conf_parse(conf_text(Conf {})).wand)
+}

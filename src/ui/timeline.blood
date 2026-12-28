@@ -203,12 +203,22 @@ fn Editor.timeline(mut e: Editor, mut u: Ui) needs { Os, Com, std.Unsafe } {
         }
         right = right - 70.0
     }
-    if u.tool("wand", box(right - 30.0, y + 10.0, 30.0, 30.0), 0xE945u32, "Zooms by themselves where the pointer rested", if e.s.project.look.wand { 3 } else { 0 }) {
-        let on = !e.s.project.look.wand
-        e.s.project.look.wand = on
-        if on { e.s.add_zooms() } else { e.s.project.look.zooms = [z.clone() for z in e.s.project.look.zooms if !z.wand]; if e.chosen.starts_with("zoom") { e.chosen = "" } }
+    // Its name and its state are written out, so that one finds how to get a plain recording.
+    let wand = e.s.project.look.wand
+    let named = all > 520.0
+    let word = if !named { "" } else if wand { "Auto zoom: on" } else { "Auto zoom: off" }
+    let room = if named { std.f64.max(u.c.width(13.0, 500i32, u.tr("Auto zoom: on")), u.c.width(13.0, 500i32, u.tr("Auto zoom: off"))) + 40.0 } else { 30.0 }
+    let zooms = box(right - room, y + 10.0, room, 30.0)
+    u.hint(zooms, if wand { "Zooms in by itself where the pointer rested. Press for a plain recording" } else { "Zooms by themselves where the pointer rested" })
+    if u.button("wand", zooms, 0xE945u32, word, if wand { 3 } else { 1 }) {
+        e.s.project.look.wand = !wand
+        if !wand { e.s.add_zooms() } else { e.s.project.look.zooms = [z.clone() for z in e.s.project.look.zooms if !z.wand]; if e.chosen.starts_with("zoom") { e.chosen = "" } }
         e.touch()
+        // The next recording begins the same way.
+        u.conf.wand = !wand
+        u.conf.keep(m)
     }
+    right = right - room + 30.0
     if u.tool("chase", box(right - 63.0, y + 10.0, 30.0, 30.0), 0xE8B0u32, "Let all zooms follow the pointer", if e.s.project.look.follow_all { 3 } else { 0 }) {
         let on = !e.s.project.look.follow_all
         e.s.project.look.follow_all = on

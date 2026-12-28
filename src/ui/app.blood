@@ -29,7 +29,11 @@ priv fn app(file: str) -> u8 needs { Os, Com, std.Unsafe } {
         }
         if u.c.light { u.c.close(); match card_open(false, m) { .Ok(c) => { u.c = c }, .Err(_) => { return 1u8 } } }
         match session_open(mut u.c, next) {
-            .Ok(s) => { next = run_editor(mut u, editor_new(move s)) }
+            .Ok(s) => {
+                let one = s
+                one.as_wished(u.conf)
+                next = run_editor(mut u, editor_new(move one))
+            }
             .Err(e) => { let _ = u.ask("This could not be opened", e, ["OK"]); next = "" }
         }
     }

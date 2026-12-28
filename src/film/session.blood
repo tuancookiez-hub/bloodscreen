@@ -40,6 +40,8 @@ priv fn session_open(mut c: Card, name: str) -> Result<Session, str> needs { Os,
     .Ok(s)
 }
 fn Session.close(mut s: Session) needs { Com, std.Unsafe } { s.scene.close(); s.film.close(); if s.cam.len() > 0 { s.cam[0].close(); s.cam.clear() } }
+/// A new recording stays plain when the user has switched the zooms off.
+fn Session.as_wished(mut s: Session, c: Conf) { if s.file == "" && !c.wand { s.project.look.wand = false; s.project.look.zooms.clear() } }
 fn Session.add_zooms(mut s: Session) {
     let found = suggest(s.scene.trail, s.length, s.project.look.zooms)
     for (a, b, x, y) in found {

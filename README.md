@@ -15,7 +15,7 @@ with no Electron, no ffmpeg and no C.
 **Windows may warn you** about an unknown publisher, because the program is not signed: *More info*, then *Run anyway*. The checksum of the file is on the
 [release page](https://github.com/tuancookiez-hub/bloodscreen/releases/latest).
 
-Version 0.2.1. It was made on one PC with an NVIDIA card, so [some things are untried](#not-done-yet). An independent project, not affiliated with
+Version 0.2.2. It was made on one PC with an NVIDIA card, so [some things are untried](#not-done-yet). An independent project, not affiliated with
 OpenScreen or the Blood team.
 
 [What it does](#what-it-does) · [How it is built](#how-it-is-built) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
@@ -26,6 +26,7 @@ OpenScreen or the Blood team.
 
 - **Records** a screen or a window at 60 pictures a second, with the PC's sound. Countdown, pause, restart, and a sign beside the clock that turns red.
 - **Zooms by itself** where the pointer rested. It picked the same moments as OpenScreen on the six recordings that were compared.
+  Want a plain recording? Press *Auto zoom: on* above the time line. It stays off for the next ones too, until you press it again.
 - **Writes captions** with Whisper, on the processor. Nothing is uploaded. The first time it downloads the speech model, 41 MB, and keeps it.
 - **Cuts to the frame.** Each cut is a red piece on a line of its own, below a strip of the film's pictures. While you drag an end, the preview shows the frame that stays
   beside it. Hold `Shift` for ten times finer.

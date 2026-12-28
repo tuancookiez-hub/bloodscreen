@@ -134,6 +134,25 @@ fn Film.show(mut f: Film, mut c: Card, t: i64) -> bool needs { Os, Com, std.Unsa
     true
 }
 
+/// What turns pictures of this size from one kind of colours into another on the graphics card, or zeros when it cannot. The kinds are written as in `Film.look`,
+/// and 0 is red, green and blue from 0 to 255.
+fn Card.turner(c: Card, w: u32, h: u32, from: u32, to: u32) -> (u64, u64) needs { Com, std.Unsafe } {
+    if c.video == 0 { return (0, 0) }
+    let (m, out) = (c.m, c.m + OUT)
+    let shape: Vec<u32> = [0u32, 60u32, 1u32, w, h, 60u32, 1u32, w, h, 0u32]
+    for i in 0..10u64 { put(m + i * 4, shape[i]) }
+    if Com.c2(at(c.video, VD_KINDS), c.video, m, out) < 0i32 { return (0, 0) }
+    let kinds = get_long(out)
+    if Com.c3(at(c.video, VD_TURNER), c.video, kinds, 0, out) < 0i32 { let_go(kinds); return (0, 0) }
+    let turner = get_long(out)
+    // Nothing is made sharper, smoother or more colourful by the driver.
+    let _ = Com.c3(at(c.video_context, VC_AUTO), c.video_context, turner, 0, 0)
+    put(m, from)
+    let _ = Com.c3(at(c.video_context, VC_COLOURS), c.video_context, turner, 0, m)
+    put(m, to)
+    let _ = Com.c2(at(c.video_context, VC_COLOURS_TO), c.video_context, turner, m)
+    (kinds, turner)
+}
 /// Gets ready to turn the decoder's pictures. False when they are not on the graphics card.
 fn Film.can_turn(mut f: Film, mut c: Card) -> bool needs { Com, std.Unsafe } {
     let (m, out) = (c.m, c.m + OUT)
@@ -144,22 +163,14 @@ fn Film.can_turn(mut f: Film, mut c: Card) -> bool needs { Com, std.Unsafe } {
     if d == 0 { return false }
     let_go(d)
     let (w, h) = (f.w.to_u32(), f.h.to_u32())
-    let shape: Vec<u32> = [0u32, 60u32, 1u32, w, h, 60u32, 1u32, w, h, 0u32]
-    for i in 0..10u64 { put(m + i * 4, shape[i]) }
-    if Com.c2(at(c.video, VD_KINDS), c.video, m, out) < 0i32 { return false }
-    f.kinds = get_long(out)
-    if Com.c3(at(c.video, VD_TURNER), c.video, f.kinds, 0, out) < 0i32 { return false }
-    f.turner = get_long(out)
+    let (kinds, turner) = c.turner(w, h, f.look, 0u32)
+    if turner == 0 { return false }
+    f.kinds = kinds
+    f.turner = turner
     wipe(m, 16)
     put(m, 1u32)
     if Com.c4(at(c.video, VD_TO), c.video, f.picture.texture, f.kinds, m, out) < 0i32 { let_go(f.turner); f.turner = 0; return false }
     f.turned = get_long(out)
-    // Nothing is made sharper, smoother or more colourful by the driver.
-    let _ = Com.c3(at(c.video_context, VC_AUTO), c.video_context, f.turner, 0, 0)
-    put(m, f.look)
-    let _ = Com.c3(at(c.video_context, VC_COLOURS), c.video_context, f.turner, 0, m)
-    put(m, 0u32)
-    let _ = Com.c2(at(c.video_context, VC_COLOURS_TO), c.video_context, f.turner, m)
     // The decoder's pictures may be some lines higher than the film.
     put(m, 0u32); put(m + 4, 0u32); put(m + 8, w); put(m + 12, h)
     let _ = Com.c4(at(c.video_context, VC_PART), c.video_context, f.turner, 0, 1, m)
@@ -228,13 +239,17 @@ fn Card.stamp(c: Card, to: u64, from: u64, part: u64, w: i32, h: i32) needs { Co
 }
 
 /// A film that is being written.
-struct Tape { writer: u64, allocator: u64, w: i32, h: i32, video: u64 = 0, audio: u64 = 0, sound: bool = false, trouble: i32 = 0i32, step: u64 = 0 }
+struct Tape { writer: u64, allocator: u64, w: i32, h: i32, video: u64 = 0, audio: u64 = 0, sound: bool = false, trouble: i32 = 0i32, step: u64 = 0, kinds: u64 = 0, turner: u64 = 0 }
 fn Tape.ok(mut t: Tape, r: i32, step: u64) -> bool { if r < 0i32 && t.trouble == 0i32 { t.trouble = r; t.step = step }; r >= 0i32 }
 
+/// The colours of high definition, black at 16 and white at 235.
+priv const FILM_COLOURS: u32 = 20u32
 /// `safe` writes the film in pieces that are each complete, so that it can be played even when the program is stopped halfway.
 priv fn tape_open(mut c: Card, name: str, w: i32, h: i32, rate: u32, bits: u32, sound: bool, safe: bool) -> Tape needs { Os, Com, std.Unsafe } {
     let m = c.m
-    let t = Tape { writer: 0, allocator: 0, w, h, sound }
+    // Windows' own turning of colours before the encoder sometimes puts a later picture in the place of this one. So it is done here, as for reading.
+    let (kinds, turner) = c.turner(w.to_u32(), h.to_u32(), 0u32, FILM_COLOURS)
+    let t = Tape { writer: 0, allocator: 0, w, h, sound, kinds, turner }
     let how = attributes(m, 4u32)
     if safe { set_id(m, how, MO_BOX, BOX_PIECES) }
     set_object(m, how, MO_WRITER_MANAGER, c.manager)
@@ -254,7 +269,7 @@ priv fn tape_open(mut c: Card, name: str, w: i32, h: i32, rate: u32, bits: u32, 
     defer let_go(into)
     for (k, a) in [(0u64, out), (1u64, into)] {
         set_id(m, a, MT_MAJOR, MF_VIDEO)
-        set_id(m, a, MT_SUB, if k == 0 { MF_H264 } else { MF_ARGB32 })
+        set_id(m, a, MT_SUB, if k == 0 { MF_H264 } else if t.turner != 0 { MF_NV12 } else { MF_ARGB32 })
         set_pair(m, a, MT_SIZE, w.to_u32(), h.to_u32())
         set_pair(m, a, MT_RATE, rate, 1u32)
         set_pair(m, a, MT_ASPECT, 1u32, 1u32)
@@ -262,7 +277,7 @@ priv fn tape_open(mut c: Card, name: str, w: i32, h: i32, rate: u32, bits: u32, 
         set_number(m, a, MT_PRIMARIES, 2u32)
         set_number(m, a, MT_CURVE, 5u32)
         set_number(m, a, MT_MATRIX, 1u32)
-        set_number(m, a, MT_RANGE, if k == 0 { 2u32 } else { 1u32 })
+        set_number(m, a, MT_RANGE, if k == 0 || t.turner != 0 { 2u32 } else { 1u32 })
     }
     set_number(m, out, MT_BITRATE, bits)
     set_number(m, out, MT_PROFILE, 100u32)
@@ -300,12 +315,31 @@ priv fn tape_open(mut c: Card, name: str, w: i32, h: i32, rate: u32, bits: u32, 
     t.allocator = get_long(m + OUT)
     let _ = Com.c1(at(t.allocator, AL_MANAGER), t.allocator, c.manager)
     let kind = attributes(m, 1u32)
-    set_number(m, kind, MO_BIND, 0x28u32)
+    set_number(m, kind, MO_BIND, if t.turner != 0 { 0x20u32 } else { 0x28u32 })
     let made = Com.c4(at(t.allocator, AL_START), t.allocator, 4, 24, kind, into)
     let_go(kind)
     if !t.ok(made, 9) { return t }
     let _ = t.ok(Com.c0(at(t.writer, MW_BEGIN), t.writer), 10)
     t
+}
+
+/// Puts what is on a sheet into a picture of the encoder.
+fn Tape.turn(t: Tape, c: Card, from: u64, to: u64) -> bool needs { Com, std.Unsafe } {
+    let (m, out) = (c.m, c.m + OUT)
+    wipe(m, 16)
+    put(m, 1u32)
+    if Com.c4(at(c.video, VD_TO), c.video, to, t.kinds, m, out) < 0i32 { return false }
+    let into = get_long(out)
+    defer let_go(into)
+    wipe(m, 16)
+    put(m + 4, 1u32)
+    if Com.c4(at(c.video, VD_FROM), c.video, from, t.kinds, m, out) < 0i32 { return false }
+    let look = get_long(out)
+    defer let_go(look)
+    wipe(m, 72)
+    put(m, 1u32)
+    put_long(m + 32, look)
+    Com.c5(at(c.video_context, VC_TURN), c.video_context, t.turner, into, 0, 1, m) >= 0i32
 }
 
 /// Writes what is on a sheet. Waits when the encoder has enough to do, at most `patience` milliseconds.
@@ -332,8 +366,10 @@ fn Tape.picture(mut t: Tape, c: Card, texture: u64, time: i64, length: i64, pati
     let_go(d)
     if !got { return false }
     let to = get_long(m + OUT)
-    c.stamp(to, texture, 0, t.w, t.h)
+    let good = t.turner == 0 || t.turn(c, texture, to)
+    if t.turner == 0 { c.stamp(to, texture, 0, t.w, t.h) }
     let_go(to)
+    if !good { return t.ok(-1i32, 21) }
     let _ = Com.c1(at(buffer, MB_MAX), buffer, m + OUT)
     let _ = Com.c1(at(buffer, MB_SET_LENGTH), buffer, get(m + OUT).to_u64())
     let _ = Com.c1(at(sample, MS_SET_TIME), sample, time.to_u64())
@@ -363,5 +399,7 @@ fn Tape.finish(mut t: Tape) -> bool needs { Com, std.Unsafe } {
     let good = t.trouble == 0i32
     if t.writer != 0 { if good { good = t.ok(Com.c0(at(t.writer, MW_FINISH), t.writer), 20) }; let_go(t.writer); t.writer = 0 }
     if t.allocator != 0 { let _ = Com.c0(at(t.allocator, AL_CLOSE), t.allocator); let_go(t.allocator); t.allocator = 0 }
+    let_go(t.turner); let_go(t.kinds)
+    t.turner = 0; t.kinds = 0
     good
 }

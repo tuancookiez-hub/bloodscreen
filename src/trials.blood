@@ -194,6 +194,8 @@ priv fn edit_test(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio 
     let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
     let u = Ui { c, quiet: true }
     let s = match session_open(mut u.c, a[1]) { .Ok(s) => s, .Err(e) => { say(e); return 1u8 } }
+    u.conf = conf_read(u.c.m)
+    s.as_wished(u.conf)
     let e = editor_new(move s)
     if !window_open(mut u, "Bloodscreen Trial", 1440.0, 900.0, false) { return 1u8 }
     let m = u.c.m
