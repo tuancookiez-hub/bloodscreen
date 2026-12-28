@@ -26,7 +26,7 @@ priv fn fist_read(m: u64) -> u64 needs { Os, std.Unsafe } {
 }
 
 struct Ui {
-    c: Card, t: Theme = theme_of(true), conf: Conf = Conf {}, alt: bool = false, was: [i32; 4] = [0i32; 4], was_style: i64 = 0i64, full: bool = false, taping: bool = false, quiet: bool = false, curve: f64 = 99.0, fist: u64 = 0, own: u64 = 0, drawn: Vec<Drawn> = [], mid: bool = false, note: str = "", snapped: u64 = 0, given: u64 = 0, away: bool = false, pan: bool = false, sway: f64 = 0.0, tray_hit: u64 = 0, icon: u64 = 0, h: u64 = 0, chain: u64 = 0, face: Sheet = Sheet {}, w: f64 = 0.0, tall: f64 = 0.0, k: f64 = 1.0
+    c: Card, t: Theme = theme_of(true), conf: Conf = Conf {}, alt: bool = false, was: [i32; 4] = [0i32; 4], was_style: i64 = 0i64, full: bool = false, taping: bool = false, quiet: bool = false, curve: f64 = 99.0, fist: u64 = 0, own: u64 = 0, drawn: Vec<Drawn> = [], mid: bool = false, note: str = "", snapped: u64 = 0, given: u64 = 0, away: bool = false, half: u32 = 0u32, pan: bool = false, sway: f64 = 0.0, tray_hit: u64 = 0, icon: u64 = 0, h: u64 = 0, chain: u64 = 0, face: Sheet = Sheet {}, w: f64 = 0.0, tall: f64 = 0.0, k: f64 = 1.0
     x: f64 = -1.0, y: f64 = -1.0, down: bool = false, hit: bool = false, up: bool = false, twice: bool = false, wheel: f64 = 0.0, ctrl: bool = false, shift: bool = false
     keys: Vec<u32> = [], typed: str = "", files: Vec<str> = [], close: bool = false, hotkey: bool = false
     active: str = "", focus: str = "", caret: u64 = 0, all: bool = false, gx: f64 = 0.0, gy: f64 = 0.0
@@ -230,7 +230,11 @@ fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
             let _ = Os.translate(msg)
             if what == 0x104u32 { let _ = Os.dispatch(msg) }
         }
-        else if what == 0x102u32 { if wp >= 32 && wp != 127 && wp < 0xD800 { u.typed.push_scalar(wp.to_u32()) } else if wp == 13 { u.typed.push("\n") } }
+        else if what == 0x102u32 {
+            // An emoji comes in two halves.
+            if wp >= 0xD800 && wp < 0xDC00 { u.half = wp.to_u32() }
+            else if wp >= 0xDC00 && wp < 0xE000 { if u.half != 0u32 { u.typed.push_scalar(0x10000u32 + ((u.half - 0xD800u32) << 10u32) + (wp.to_u32() - 0xDC00u32)); u.half = 0u32 } }
+            else if wp >= 32 && wp != 127 && wp < 0x10000 { u.typed.push_scalar(wp.to_u32()) } else if wp == 13 { u.typed.push("\n") } }
         else if what == 0x233u32 {
             let n = Os.dropped(wp, 0xFFFFFFFFu32, 0, 0u32)
             for i in 0..n.to_u64() { let _ = Os.dropped(wp, i.to_u32(), m + TEXT, 4000u32); u.files.push(get_text(m + TEXT, 4000)) }

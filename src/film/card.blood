@@ -312,12 +312,16 @@ fn Card.style(mut c: Card, size: f64, weight: i32, slant: bool, family: str, ali
     c.styles.push(Style { size, weight, slant, family: family.clone(), align, wrap, format: f })
     f
 }
-fn Card.letters(mut c: Card, f: u64, b: Box, colour: u32, text: str) needs { Com, std.Unsafe } {
+fn Card.letters(mut c: Card, f: u64, b: Box, colour: u32, text: str) needs { Com, std.Unsafe } { c.letters_how(f, b, colour, text, 2) }
+/// An emoji in its own colours, with its middle here.
+fn Card.face(mut c: Card, x: f64, y: f64, size: f64, text: str) needs { Com, std.Unsafe } { let f = c.style(size, 400i32, false, "Segoe UI Emoji", 1i32, false); c.letters_how(f, box(x - size * 2.0, y - size, size * 4.0, size * 2.0), 0xff000000u32, text, 4) }
+/// `how`: 2 cuts at the box, 4 draws coloured letters in their colours.
+fn Card.letters_how(mut c: Card, f: u64, b: Box, colour: u32, text: str, how: u64) needs { Com, std.Unsafe } {
     if f == 0 || text.len() == 0 { return }
     c.colour(colour)
     let n = put_text(c.m + TEXT, TEXT_ROOM, text)
     put_box(c.m, b)
-    let _ = Com.c7(at(c.pen, DC_TEXT), c.pen, c.m + TEXT, n, f, c.m, c.ink, 2, 0)
+    let _ = Com.c7(at(c.pen, DC_TEXT), c.pen, c.m + TEXT, n, f, c.m, c.ink, how, 0)
 }
 /// Text: `align` 0 begins at the left, 1 is in the middle, 2 ends at the right.
 fn Card.write(mut c: Card, b: Box, size: f64, weight: i32, align: i32, colour: u32, text: str) needs { Com, std.Unsafe } { let f = c.style(size, weight, false, UI_FONT, align, false); c.letters(f, b, colour, text) }

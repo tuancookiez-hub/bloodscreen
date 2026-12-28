@@ -211,13 +211,20 @@ priv fn start_with_windows(m: u64, on: bool) needs { Os, std.Unsafe } {
     if on { let n = put_text(m + 65536, 4000, line); let _ = Os.setting_put(USER_KEY, m + TEXT, m + TEXT2, 1u32, m + 65536, (n * 2 + 2).to_u32()) }
     else { let _ = Os.setting_drop(USER_KEY, m + TEXT, m + TEXT2) }
 }
+/// The folder the user chose, as long as it is there, or Windows' own.
 priv fn shot_folder(m: u64) -> str needs { Os, std.Unsafe } {
+    let own = (read_words(m, "${data_folder(m)}\\folder.txt") ?? "").trim()
+    if own != "" && folder_exists(m, own) { return own }
     let f = known_folder(m, (0x46764E1E33E28130u64, 0xBBC33B5C39985A83u64))
     if f == "" { return data_folder(m) }
     f = "$f\\Screenshots"
     make_folder(m, f)
     f
 }
+/// Empty for Windows' own.
+priv fn keep_shot_folder(m: u64, f: str) needs { Os, std.Unsafe } { if f == "" { delete_file(m, "${data_folder(m)}\\folder.txt") } else { let _ = write_words(m, "${data_folder(m)}\\folder.txt", f) } }
+priv fn own_shot_folder(m: u64) -> bool needs { Os, std.Unsafe } { file_exists(m, "${data_folder(m)}\\folder.txt") }
+priv fn saved_in(m: u64) -> str needs { Os, std.Unsafe } { if own_shot_folder(m) { "Saved in ${name_of(shot_folder(m))}" } else { "Saved in Pictures, Screenshots" } }
 /// Brings the program to the front, or starts it.
 fn Tray.program(t: Tray) needs { Os, std.Unsafe } {
     let m = t.m

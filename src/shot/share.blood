@@ -1,0 +1,96 @@
+/// Windows' own window for sharing. Windows asks back for what shall be shared, through a small object that is made here by hand.
+namespace bloodscreen
+
+priv const ID_SHARE_WINDOW: (u64, u64) = (0x43DC3EAB3A3DCD6Cu64, 0xC800E81C6745DEBCu64)
+priv const ID_SHARE: (u64, u64) = (0x49D18708A5CAEE9Bu64, 0x0CA08D5AD267368Du64)
+priv const ID_SHARE_CALL: (u64, u64) = (0x5E0E46D0EC6F9CC8u64, 0xA037AE73777DD2B4u64)
+priv const ID_FOLDERS: (u64, u64) = (0x48B985D508F327FFu64, 0x9F9F331E5128E9AEu64)
+priv const ID_ITEMS: (u64, u64) = (0x544B65D1BB8B8418u64, 0x738C562F176D83B0u64)
+priv const ID_UNKNOWN: (u64, u64) = (0x0000000000000000u64, 0x46000000000000C0u64)
+priv const ID_AGILE: (u64, u64) = (0x49E0E9CC94EA2B94u64, 0x905B8FCA64EEFFC0u64)
+/// Where the object keeps its methods, the files and the title.
+priv const CALL_TABLE: u64 = 64
+priv const CALL_ITEMS: u64 = 128
+priv const CALL_TITLE: u64 = 136
+
+@c_fn("bs_share_ask")
+pub fn share_ask(me: u64, id: u64, out: u64) -> i32 {
+    provide { std.Unsafe } {
+        let is = (get_long(id), get_long(id + 8))
+        if is == ID_UNKNOWN || is == ID_AGILE || is == ID_SHARE_CALL { put_long(out, me); return 0i32 }
+        put_long(out, 0)
+        // There is no such side to it.
+        -2147467262i32
+    }
+}
+/// It is there as long as the program, so nobody has to count who holds it.
+@c_fn("bs_share_hold")
+pub fn share_hold(_me: u64) -> u32 { 2u32 }
+@c_fn("bs_share_give")
+pub fn share_give(me: u64, _from: u64, asked: u64) -> i32 {
+    provide { std.Unsafe } { provide { Com } {
+        let room = me + 256
+        put_long(room, 0)
+        if Com.c1(at(asked, 6), asked, room) < 0i32 { return 0i32 }
+        let wish = get_long(room)
+        put_long(room, 0)
+        if Com.c1(at(wish, 6), wish, room) >= 0i32 {
+            let pack = get_long(room)
+            put_long(room, 0)
+            if Com.c1(at(pack, 7), pack, room) >= 0i32 { let about = get_long(room); let _ = Com.c1(at(about, 7), about, get_long(me + CALL_TITLE)); let_go(about) }
+            let _ = Com.c1(at(pack, 22), pack, get_long(me + CALL_ITEMS))
+            let_go(pack)
+        }
+        let_go(wish)
+        0i32
+    } }
+}
+
+priv fn letters_of(m: u64, s: str) -> u64 needs { Os, std.Unsafe } { let n = put_text(m + TEXT, TEXT_ROOM, s); put_long(m + OUT, 0); if Os.letters_new(m + TEXT, n.to_u32(), m + OUT) < 0i32 { 0 } else { get_long(m + OUT) } }
+/// What a job of Windows gives in the end, or 0.
+priv fn outcome(m: u64, job: u64) -> u64 needs { Os, Com, std.Unsafe } { if job == 0 { return 0 }; let r = if ended_well(m, job) { inside(m, job, 8) } else { 0 }; let_go(job); r }
+/// All files of a folder, the way Windows shares them.
+priv fn items_of(m: u64, folder: str) -> u64 needs { Os, Com, std.Unsafe } {
+    let folders = factory_of(m, "Windows.Storage.StorageFolder", ID_FOLDERS)
+    if folders == 0 { return 0 }
+    let s = letters_of(m, folder)
+    put_long(m + OUT, 0)
+    let job = if Com.c2(at(folders, 6), folders, s, m + OUT) >= 0i32 { get_long(m + OUT) } else { 0 }
+    let _ = Os.letters_free(s)
+    let_go(folders)
+    let f = outcome(m, job)
+    if f == 0 { return 0 }
+    let list = outcome(m, inside(m, f, 15))
+    let_go(f)
+    if list == 0 { return 0 }
+    let out = as_kind(m, list, ID_ITEMS)
+    let_go(list)
+    out
+}
+/// Opens the window for sharing with all that lies in this folder. `call` is the object from the last time, or 0; gives it back, or 0 when it did not work.
+priv fn share(m: u64, h: u64, call: u64, folder: str, title: str) -> u64 needs { Os, Com, std.Unsafe } {
+    let items = items_of(m, folder)
+    if items == 0 { return 0 }
+    let windows = factory_of(m, "Windows.ApplicationModel.DataTransfer.DataTransferManager", ID_SHARE_WINDOW)
+    if windows == 0 { let_go(items); return 0 }
+    let me = call
+    if me == 0 {
+        me = Os.memory(512)
+        wipe(me, 512)
+        put_long(me, me + CALL_TABLE)
+        put_long(me + CALL_TABLE, Os.share_ask().raw())
+        put_long(me + CALL_TABLE + 8, Os.share_hold().raw())
+        put_long(me + CALL_TABLE + 16, Os.share_hold().raw())
+        put_long(me + CALL_TABLE + 24, Os.share_give().raw())
+        put_long(m + OUT, 0)
+        let mine = if Com.c3(at(windows, 3), windows, h, put_id(m, ID_SHARE), m + OUT) >= 0i32 { get_long(m + OUT) } else { 0 }
+        // It is kept, because the window asks it each time.
+        if mine == 0 || Com.c2(at(mine, 6), mine, me, m + OUT) < 0i32 { let_go(windows); let_go(items); return 0 }
+    }
+    let_go(get_long(me + CALL_ITEMS))
+    put_long(me + CALL_ITEMS, items)
+    if get_long(me + CALL_TITLE) == 0 { put_long(me + CALL_TITLE, letters_of(m, title)) }
+    let r = Com.c1(at(windows, 4), windows, h)
+    let_go(windows)
+    if r < 0i32 { 0 } else { me }
+}

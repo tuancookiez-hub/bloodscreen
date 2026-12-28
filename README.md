@@ -43,7 +43,8 @@ OpenScreen or the Blood team.
 - **Takes screenshots.** Press `Ctrl+PrtSc`, or a shortcut of your own. The screen freezes, and you choose an area, a window, a whole screen or a free shape. The picture is
   copied and saved at once.
 - **Draws on them:** pen, highlighter, lines, arrows, shapes, words, crop, and a mosaic or blur to paint over what is private. What you draw goes to the clipboard by itself, so pasting gives the marked picture. The saved screenshot stays as it was; `Ctrl+S` saves the marked one beside it.
-- **Copies the text in a picture,** read by Windows on your PC. From the drawing window you also open the folder, save somewhere else, go on in Paint, or print.
+- **Reads the text in a picture,** with Windows on your PC. Select words to copy them, copy all, or hide the emails and phone numbers it finds. Look over the result: it can miss some.
+- **Goes on from there:** put emoji on it, share it, open the folder, save somewhere else, open it in Paint, or print. The screenshots folder can be changed.
 - **Keeps one window.** The next screenshot takes the place of the last one
   in the same window. It asks first when a drawing is not saved.
 - **Can take over `PrtSc`.** That is a switch behind the gear on the bar, off at first. Windows' own switch for Snipping Tool is then off for as long as Bloodscreen waits, and is put
@@ -136,7 +137,6 @@ Recordings go to `Videos/Bloodscreen`, settings to `%APPDATA%/bloodscreen`. With
 
 - [ ] **Microphone and webcam:** written, never tried with a real one. Make a short test first.
 - [ ] **Other graphics cards** than the NVIDIA one it was written on.
-- [ ] **Emoji and Share** in the drawing window, which Snipping Tool has.
 - [ ] **An updater.** New versions are on the [releases page](https://github.com/tuancookiez-hub/bloodscreen/releases).
 - [ ] **All texts in 12 other languages:** what OpenScreen has no translation for stays English.
 - [ ] **macOS and Linux:** not planned. OpenScreen runs there.

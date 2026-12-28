@@ -171,3 +171,13 @@ test "clicks of every button come back, and one is held until it is let go" {
     assert(r.click(60.0, 2.5) != 1.0 && r.click(130.0 + 260.0, 2.5) != 1.0)
 }
 test "sound from before the beginning is left out" { assert(too_early(0i64) == 0 && too_early(50000i64) == 0 && too_early(-213333i64) == 2048 && too_early(-10000000i64) == 96000) }
+priv fn said(words: Vec<(str, u64)>) -> Vec<Word> { [Word { text: w.0.clone(), place: box(0.0, 0.0, 1.0, 1.0), line: w.1 } for w in words] }
+test "addresses and telephone numbers are found, dates and prices are not" {
+    let a = said([("Write", 0u64), ("to", 0), ("ann@example.com", 0), ("or", 0), ("+1", 1), ("(555)", 1), ("010-4477", 1), ("by", 1), ("2026-12-28", 1), ("for", 1), ("1200", 1), ("28.12.2026", 2), ("joe", 3), ("@example.org", 3)])
+    let p = private_parts(a)
+    assert(p.len() == 3 && p[0].0 == 2 && p[0].1 == 2 && p[1].0 == 4 && p[1].1 == 6 && p[2].0 == 12 && p[2].1 == 13)
+}
+test "selected words keep their lines and spaces" {
+    let a = said([("one", 0u64), ("two", 0), ("three", 1), ("你", 2), ("好", 2)])
+    assert(text_of(a, 0, 2) == "one two\r\nthree" && text_of(a, 1, 1) == "two" && text_of(a, 3, 4) == "你好")
+}

@@ -456,6 +456,13 @@ fn Bar.settings(mut b: Bar, mut u: Ui, area: Box) needs { Os, Com, std.Unsafe } 
     let sizes: Vec<str> = ["normal", "compact"]
     if u.choice("sizes", box(x + 100.0, y + 60.0, w - 100.0, 28.0), ["Normal", "Compact"], 2, if b.small { "compact" } else { "normal" }, sizes) is .Some(i) { b.small = i == 1; u.conf.small = b.small; u.conf.keep(m) }
     if u.switch("count", box(x, y + 96.0, w, 28.0), "Count down before recording", u.conf.count) { u.conf.count = !u.conf.count; u.conf.keep(m) }
+    u.title(box(x, y + 140.0, w, 18.0), "Screenshots folder")
+    let folder = shot_folder(m)
+    let own = own_shot_folder(m)
+    let name = u.c.fit(12.0, 400i32, w, folder)
+    u.c.write(box(x, y + 162.0, w, 18.0), 12.0, 400i32, 0i32, u.t.dim, name)
+    if u.button("folder-new", box(x, y + 188.0, 104.0, 28.0), 0u32, "Change", 1) { if ask_folder(m, u.h, folder) is .Some(f) { keep_shot_folder(m, f) }; u.again = true }
+    if own && u.button("folder-old", box(x + 110.0, y + 188.0, 140.0, 28.0), 0u32, "Use the usual one", 1) { keep_shot_folder(m, ""); u.again = true }
 }
 /// The screens and windows to record. True when one was chosen.
 fn Bar.sources(mut b: Bar, mut u: Ui, area: Box) -> bool needs { Os, Com, std.Unsafe } {

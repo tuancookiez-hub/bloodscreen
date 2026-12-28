@@ -187,6 +187,9 @@ pub shareable extern service Os {
     priv fn hook(kind: i32, call: u64, module: u64, thread: u32) -> u64 = "SetWindowsHookExW";
     priv fn unhook(h: u64) -> i32 = "UnhookWindowsHookEx";
     @c_symbol("bs_keys") priv fn key_procedure() -> std.ffi.CFn<fn(i32, u64, i64) -> i64>;
+    @c_symbol("bs_share_ask") priv fn share_ask() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>;
+    @c_symbol("bs_share_hold") priv fn share_hold() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_share_give") priv fn share_give() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>;
     @c_symbol("bs_window") priv fn procedure() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>;
     @c_symbol("bs_monitor") priv fn monitor_call() -> std.ffi.CFn<fn(u64, u64, u64, i64) -> i32>;
 }
@@ -378,6 +381,7 @@ priv fn write_file(m: u64, name: str, data: [u8]) -> bool needs { Os, std.Unsafe
     good && Os.file_move(m + TEXT, m + TEXT2, 9u32) != 0i32
 }
 priv fn file_exists(m: u64, name: str) -> bool needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, name); let a = Os.file_about(m + TEXT); a != 0xFFFFFFFFu32 && (a & 16u32) == 0u32 }
+priv fn folder_exists(m: u64, name: str) -> bool needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, name); let a = Os.file_about(m + TEXT); a != 0xFFFFFFFFu32 && (a & 16u32) != 0u32 }
 priv fn make_folder(m: u64, name: str) needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, name); let _ = Os.folder(m + TEXT, 0) }
 priv fn delete_file(m: u64, name: str) needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, name); let _ = Os.file_delete(m + TEXT) }
 /// The folder for settings and what is only needed for a moment.
@@ -481,6 +485,30 @@ priv fn ask_file(m: u64, h: u64, save: bool, kinds: str, name: str, folder: str,
     put_long(m + 104, end)
     let good = if save { Os.ask_save(m) } else { Os.ask_open(m) }
     if good == 0i32 { .None } else { .Some(get_text(file, 4000)) }
+}
+
+priv const ID_FOLDER_ASK: (u64, u64) = (0x4DDEE88ADC1C5A9Cu64, 0xF7AE202AF860A1A5u64)
+priv const ID_FILE_ASK: (u64, u64) = (0x439CDB7E42F85136u64, 0xC85F135D07E4F185u64)
+/// Asks for a folder with Windows' own window for it.
+priv fn ask_folder(m: u64, h: u64, now: str) -> Option<str> needs { Os, Com, std.Unsafe } {
+    let _ = now
+    put_long(m + OUT, 0)
+    if Os.com_make(put_id(m, ID_FOLDER_ASK), 0, 1u32, put_id(m + 16, ID_FILE_ASK), m + OUT) < 0i32 { return .None }
+    let ask = get_long(m + OUT)
+    // Folders only, and only such that are files on a disk.
+    let _ = Com.c1(at(ask, 9), ask, 0x60)
+    let out: Option<str> = .None
+    if Com.c1(at(ask, 3), ask, h) >= 0i32 {
+        put_long(m + OUT, 0)
+        if Com.c1(at(ask, 20), ask, m + OUT) >= 0i32 {
+            let item = get_long(m + OUT)
+            put_long(m + OUT, 0)
+            if Com.c2(at(item, 5), item, 0x80058000, m + OUT) >= 0i32 { let p = get_long(m + OUT); out = .Some(get_text(p, 4000)); Os.memory_free(p) }
+            let_go(item)
+        }
+    }
+    let_go(ask)
+    out
 }
 
 /// Asks for any colour, starting from this one.

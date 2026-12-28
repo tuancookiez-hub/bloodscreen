@@ -27,6 +27,8 @@ priv fn paper_test(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio
     p.marks.push(Mark { kind: FRAME, points: [(400.0, 160.0), (600.0, 280.0)], ink: INKS[3], wide: 6.0 })
     p.marks.push(Mark { kind: RING, points: [(650.0, 160.0), (840.0, 280.0)], ink: INKS[5], wide: 6.0 })
     p.marks.push(Mark { kind: MARK_WORDS, points: [(400.0, 330.0)], ink: INKS[0], wide: 8.0, text: "Look here" })
+    p.marks.push(Mark { kind: EMOJI, points: [(480.0, 60.0)], wide: 60.0, text: FACES[5] })
+    p.marks.push(Mark { kind: EMOJI, points: [(520.0, 110.0)], wide: 34.0, text: FACES[6] })
     p.marks.push(Mark { kind: MOSAIC, points: [(570.0, 60.0), (860.0, 112.0)], boxed: true })
     // Painted: over the arrow's words and over lines that are easy to read.
     let sweep: Vec<(f64, f64)> = []
@@ -296,5 +298,5 @@ priv fn words_test() -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
     let data = Vec.filled<u32>(270000, 0u32)
     let _ = Os.copy_words_out(mut data.slice_mut(0, 270000), c.bits, 270000 * 4)
     let t = now_s(m)
-    match words_in(m, 900, 300, data) { .Ok(s) => { say("read: $s, ${(now_s(m) - t) * 1000.0} ms"); 0u8 }, .Err(e) => { say(e); 1u8 } }
+    match words_in(m, 900, 300, data) { .Ok(all) => { let s = text_of(all, 0, all.len()); say("read: $s, ${(now_s(m) - t) * 1000.0} ms"); 0u8 }, .Err(e) => { say(e); 1u8 } }
 }
