@@ -1,0 +1,92 @@
+/// Reads the text in a picture with the text recognition of Windows, which works on this PC and asks nobody.
+namespace bloodscreen
+
+priv const ID_READER: (u64, u64) = (0x354033845BFFA85Au64, 0xA828D42091694099u64)
+priv const ID_SOFT_PICTURE: (u64, u64) = (0x4A9D672FDF0385DBu64, 0x863E342F44C26E80u64)
+priv const ID_BYTES: (u64, u64) = (0x4CDF3CB0320B7E22u64, 0xEB650091281D6386u64)
+priv const ID_WAITING: (u64, u64) = (0x0000000000000036u64, 0x46000000000000C0u64)
+/// How Windows calls blue, green, red and alpha.
+priv const BGRA: u64 = 87
+
+/// The text line by line, empty when there is none; or why it could not be read.
+priv fn words_in(m: u64, w: u64, h: u64, data: Vec<u32>) -> Result<str, str> needs { Os, Com, std.Unsafe } {
+    let none = "Windows has no text recognition for your languages."
+    let readers = factory_of(m, "Windows.Media.Ocr.OcrEngine", ID_READER)
+    if readers == 0 { return .Err(none) }
+    put_long(m + OUT, 0)
+    let most = if Com.c1(at(readers, 6), readers, m + OUT) >= 0i32 { get(m + OUT).to_u64() } else { 0 }
+    put_long(m + OUT, 0)
+    let reader = if Com.c1(at(readers, 10), readers, m + OUT) >= 0i32 { get_long(m + OUT) } else { 0 }
+    let_go(readers)
+    if reader == 0 { return .Err(none) }
+    if w > most || h > most { let_go(reader); return .Err("The picture is too large to be read. Crop it first.") }
+    let picture = soft_picture(m, w, h, data)
+    let out: Result<str, str> = .Err("The text could not be read.")
+    if picture != 0 {
+        put_long(m + OUT, 0)
+        if Com.c2(at(reader, 6), reader, picture, m + OUT) >= 0i32 {
+            let job = get_long(m + OUT)
+            if ended_well(m, job) { put_long(m + OUT, 0); if Com.c1(at(job, 8), job, m + OUT) >= 0i32 { let found = get_long(m + OUT); if found != 0 { out = .Ok(read_lines(m, found)); let_go(found) } } }
+            let_go(job)
+        }
+        let_go(picture)
+    }
+    let_go(reader)
+    out
+}
+priv fn soft_picture(m: u64, w: u64, h: u64, data: Vec<u32>) -> u64 needs { Os, Com, std.Unsafe } {
+    let size = w * h * 4
+    let room = Os.memory(size)
+    if room == 0 { return 0 }
+    let _ = Os.copy_words(room, data.view_of(), size)
+    let bytes = factory_of(m, "Windows.Security.Cryptography.CryptographicBuffer", ID_BYTES)
+    put_long(m + OUT, 0)
+    let held = if bytes != 0 && Com.c3(at(bytes, 9), bytes, size, room, m + OUT) >= 0i32 { get_long(m + OUT) } else { 0 }
+    let_go(bytes)
+    Os.memory_free(room)
+    if held == 0 { return 0 }
+    let pictures = factory_of(m, "Windows.Graphics.Imaging.SoftwareBitmap", ID_SOFT_PICTURE)
+    put_long(m + OUT, 0)
+    let out = if pictures != 0 && Com.c5(at(pictures, 9), pictures, held, BGRA, w, h, m + OUT) >= 0i32 { get_long(m + OUT) } else { 0 }
+    let_go(pictures)
+    let_go(held)
+    out
+}
+/// Waits for something Windows does on the side, at most 20 seconds.
+priv fn ended_well(m: u64, job: u64) -> bool needs { Os, Com, std.Unsafe } {
+    let state = as_kind(m, job, ID_WAITING)
+    if state == 0 { return false }
+    let now = 0u32
+    for _ in 0..2000u64 {
+        put(m + OUT, 0u32)
+        let _ = Com.c1(at(state, 7), state, m + OUT)
+        now = get(m + OUT)
+        if now != 0u32 { break }
+        Os.sleep(10u32)
+    }
+    let_go(state)
+    now == 1u32
+}
+priv fn read_lines(m: u64, found: u64) -> str needs { Os, Com, std.Unsafe } {
+    put_long(m + OUT, 0)
+    if Com.c1(at(found, 6), found, m + OUT) < 0i32 { return "" }
+    let list = get_long(m + OUT)
+    put(m + OUT, 0u32)
+    let _ = Com.c1(at(list, 7), list, m + OUT)
+    let (n, out) = (get(m + OUT).to_u64(), "")
+    for i in 0..n {
+        put_long(m + OUT, 0)
+        if Com.c2(at(list, 6), list, i, m + OUT) < 0i32 { continue }
+        let line = get_long(m + OUT)
+        put_long(m + OUT, 0)
+        if Com.c1(at(line, 7), line, m + OUT) >= 0i32 {
+            let s = get_long(m + OUT)
+            if out != "" { out.push("\r\n") }
+            out.push(get_text(Os.letters(s, 0), 20000))
+            let _ = Os.letters_free(s)
+        }
+        let_go(line)
+    }
+    let_go(list)
+    out
+}

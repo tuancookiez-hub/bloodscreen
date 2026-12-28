@@ -166,6 +166,7 @@ pub shareable extern service Os {
     priv fn graphics_for_capture(dxgi: u64, out: u64) -> i32 = "CreateDirect3D11DeviceFromDXGIDevice";
     priv fn letters_new(from: u64, n: u32, out: u64) -> i32 = "WindowsCreateString";
     priv fn letters_free(h: u64) -> i32 = "WindowsDeleteString";
+    priv fn letters(h: u64, n: u64) -> u64 = "WindowsGetStringRawBuffer";
     priv fn factory(name: u64, id: u64, out: u64) -> i32 = "RoGetActivationFactory";
 
     priv fn media_start(version: u32, how: u32) -> i32 = "MFStartup";

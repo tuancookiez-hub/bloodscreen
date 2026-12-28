@@ -49,12 +49,12 @@ fn Mark.met(k: Mark, x: f64, y: f64, near: f64) -> bool {
 }
 
 /// `base` is the picture with all finished marks as large as it is on the screen, so that one stroke does not draw everything anew.
-struct Paper { bitmap: u64, w: f64, h: f64, small: Sheet, soft: Sheet, base: Sheet = Sheet {}, base_at: str = "", old: bool = true, zoom: f64 = 0.0, cx: f64 = 0.0, cy: f64 = 0.0, hold: bool = false, hx: f64 = 0.0, hy: f64 = 0.0, seen: Box = Box {}, fresh: bool = false, marks: Vec<Mark> = [], now: Vec<Mark> = [], past: Vec<Vec<Mark>> = [], ahead: Vec<Vec<Mark>> = [], tool: u64 = 0, ink: u64 = 0, thick: u64 = 1, name: str, said: str = "", said_at: f64 = 0.0, changed: bool = false }
+struct Paper { bitmap: u64, w: f64, h: f64, small: Sheet, soft: Sheet, base: Sheet = Sheet {}, base_at: str = "", old: bool = true, zoom: f64 = 0.0, cx: f64 = 0.0, cy: f64 = 0.0, hold: bool = false, hx: f64 = 0.0, hy: f64 = 0.0, seen: Box = Box {}, fresh: bool = false, marks: Vec<Mark> = [], now: Vec<Mark> = [], past: Vec<Vec<Mark>> = [], ahead: Vec<Vec<Mark>> = [], tool: u64 = 0, ink: u64 = 0, thick: u64 = 1, name: str, said: str = "", said_at: f64 = 0.0, changed: bool = false, uncopied: bool = false, kept: str = "", list: bool = false, since: f64 = 0.0 }
 /// What is left of the picture after cropping.
 fn Paper.whole(p: Paper) -> Box { let b = box(0.0, 0.0, p.w, p.h); for k in p.marks { if k.kind == CROP { b = k.place() } }; b }
-fn Paper.keep(mut p: Paper) { p.old = true; p.past.push(p.marks.clone()); p.ahead.clear(); p.changed = true }
-fn Paper.back(mut p: Paper) { p.old = true; if p.past.len() > 0 { p.ahead.push(p.marks.clone()); p.marks = p.past[p.past.len() - 1].clone(); p.past.truncate(p.past.len() - 1); p.changed = true } }
-fn Paper.again(mut p: Paper) { p.old = true; if p.ahead.len() > 0 { p.past.push(p.marks.clone()); p.marks = p.ahead[p.ahead.len() - 1].clone(); p.ahead.truncate(p.ahead.len() - 1); p.changed = true } }
+fn Paper.keep(mut p: Paper) { p.old = true; p.past.push(p.marks.clone()); p.ahead.clear(); p.changed = true; p.uncopied = true; p.since = 0.0 }
+fn Paper.back(mut p: Paper) { p.old = true; if p.past.len() > 0 { p.ahead.push(p.marks.clone()); p.marks = p.past[p.past.len() - 1].clone(); p.past.truncate(p.past.len() - 1); p.changed = true; p.uncopied = true; p.since = 0.0 } }
+fn Paper.again(mut p: Paper) { p.old = true; if p.ahead.len() > 0 { p.past.push(p.marks.clone()); p.marks = p.ahead[p.ahead.len() - 1].clone(); p.ahead.truncate(p.ahead.len() - 1); p.changed = true; p.uncopied = true; p.since = 0.0 } }
 
 fn Card.mark(mut c: Card, p: Paper, k: Mark) needs { Com, std.Unsafe } {
     let b = k.place()
@@ -184,18 +184,30 @@ fn Paper.finish(p: Paper, mut c: Card) -> (u64, u64, Vec<u32>) needs { Os, Com, 
     for j in y..y + h { out.append_move(all.slice(j * wide + x, j * wide + x + w)) }
     (w, h, out)
 }
-fn Paper.to_clip(mut p: Paper, mut c: Card, h: u64) needs { Os, Com, std.Unsafe } {
+fn Paper.to_clip(mut p: Paper, mut c: Card, h: u64, loud: bool) needs { Os, Com, std.Unsafe } {
     let (w, high, data) = p.finish(mut c)
     let room = Os.memory(w * high * 4)
     let _ = Os.copy_words(room, data.view_of(), w * high * 4)
-    p.say(c.m, if clip_picture(h, w, high, room) { "Copied" } else { "The clipboard is in use by another program." })
+    let good = clip_picture(h, w, high, room)
+    if good { p.uncopied = false }
+    p.since = now_s(c.m)
+    if loud { p.say(c.m, if good { "Copied" } else { "The clipboard is in use by another program." }) }
     Os.memory_free(room)
+}
+/// What was drawn takes the place of the screenshot in the clipboard by itself: shortly after the last stroke, or at once with `now`,
+/// when the user goes to another program and may paste there.
+fn Paper.follow(mut p: Paper, mut u: Ui, now: bool) needs { Os, Com, std.Unsafe } {
+    if u.down { return }
+    if now { p.done() }
+    if !p.uncopied || u.c.lost { return }
+    if p.since == 0.0 { p.since = now_s(u.c.m) }
+    if now || now_s(u.c.m) - p.since > 0.6 { p.to_clip(mut u.c, u.h, false) }
 }
 fn Paper.to_file(mut p: Paper, mut c: Card, name: str) -> bool needs { Os, Com, std.Unsafe } {
     let (w, h, data) = p.finish(mut c)
     let b = c.png(w, h, data)
     let good = b.len() > 0 && write_file(c.m, name, b.view_of())
-    if good { p.changed = false }
+    if good { p.changed = false; p.kept = name.clone() }
     p.say(c.m, if good { "Saved as ${name_of(name)}" } else { "The picture could not be saved." })
     good
 }
@@ -370,6 +382,9 @@ priv fn run_paper(mut u: Ui, bitmap: u64, w: f64, h: f64, name: str) needs { Os,
     loop {
         if u.stale || u.again || p.said != "" { p.show(mut u) }
         if u.c.lost { let _ = u.ask("The graphics card was reset", "The screenshot itself is saved.", ["OK"]); break }
+        // Not when the next screenshot is here: that one is in the clipboard already.
+        if u.given == 0 { p.follow(mut u, u.away || u.close || p.fresh) }
+        u.away = false
         if u.close {
             u.close = false
             if p.may_go(mut u) { break }
@@ -382,7 +397,7 @@ priv fn run_paper(mut u: Ui, bitmap: u64, w: f64, h: f64, name: str) needs { Os,
             u.again = true
         }
         if u.given != 0 { let from = u.given; u.given = 0; p.take(mut u, from); u.again = true; continue }
-        u.news(if p.said != "" { 100u32 } else { 1000u32 })
+        u.news(if p.said != "" || p.uncopied { 100u32 } else { 1000u32 })
     }
     drop_sheet(mut p.small)
     drop_sheet(mut p.soft)
@@ -404,6 +419,9 @@ fn Paper.take(mut p: Paper, mut u: Ui, from: u64) needs { Os, Com, std.Unsafe } 
         // Left as it is, it keeps its drawing. The new picture is saved and copied all the same.
         if !p.may_go(mut u) { put(at, HAND_DONE); p.say(m, "Saved in Pictures, Screenshots") }
         else { put(at, if p.next(mut u, at) { HAND_DONE } else { HAND_FAILED }) }
+        // The newest screenshot stays in the clipboard until something is drawn again.
+        p.uncopied = false
+        u.away = false
     }
     if at != 0 { let _ = Os.shared_end(at) }
     if board != 0 { let _ = Os.close_handle(board) }
@@ -434,7 +452,7 @@ fn Paper.next(mut p: Paper, mut u: Ui, at: u64) -> bool needs { Os, Com, std.Uns
 /// Asks about what was drawn and not saved. False when the window shall stay.
 fn Paper.may_go(mut p: Paper, mut u: Ui) -> bool needs { Os, Com, std.Unsafe } {
     if !p.changed { return true }
-    let r = u.ask("Save your drawing?", "The screenshot itself is saved already. What you drew on it is not.", ["Save", "Don't save", "Cancel"])
+    let r = u.ask("Save your drawing?", "The screenshot itself is saved already. What you drew on it is only in the clipboard.", ["Save", "Don't save", "Cancel"])
     if r == 1 { let to = p.own_name(); return p.to_file(mut u.c, to) }
     r == 2
 }
@@ -482,7 +500,7 @@ fn Paper.show(mut p: Paper, mut u: Ui) needs { Os, Com, std.Unsafe } {
     let k = if p.zoom > 0.0 { p.zoom } else { whole }
     let v = p.view(area, all, k)
     let (x, y) = (limit((u.x - v.x) / k + all.x, all.x, all.x + all.w), limit((u.y - v.y) / k + all.y, all.y, all.y + all.h))
-    if !p.hold { p.draw_with(mut u, area, x, y, k) }
+    if !p.hold && !p.list { p.draw_with(mut u, area, x, y, k) }
     p.draw_base(mut u, v, k)
     // What is larger than the window ends at the bars.
     let (left, top) = (std.f64.max(v.x, area.x), std.f64.max(v.y, area.y))
@@ -544,15 +562,73 @@ fn Paper.show(mut p: Paper, mut u: Ui) needs { Os, Com, std.Unsafe } {
     let right = bar.x + bar.w - 6.0
     if u.tool("back", box(right - 166.0, bar.y + 6.0, 40.0, 40.0), 0xE7A7u32, "Undo (Ctrl+Z)", 0) || (ctrl && !u.shift && u.key(90u32)) { p.done(); p.back(); u.again = true }
     if u.tool("again", box(right - 124.0, bar.y + 6.0, 40.0, 40.0), 0xE7A6u32, "Redo (Ctrl+Y)", 0) || (ctrl && (u.key(89u32) || (u.shift && u.key(90u32)))) { p.done(); p.again(); u.again = true }
-    let clip = u.tool("clip", box(right - 82.0, bar.y + 6.0, 40.0, 40.0), 0xE8C8u32, "Copy (Ctrl+C)", 1) || (ctrl && u.key(67u32))
-    let save = u.tool("save", box(right - 40.0, bar.y + 6.0, 40.0, 40.0), 0xE74Eu32, "Save (Ctrl+S)", 2) || (ctrl && u.key(83u32))
+    let clip = u.tool("clip", box(right - 82.0, bar.y + 6.0, 40.0, 40.0), 0xE8C8u32, "Copy (Ctrl+C)", 1) || (ctrl && !u.shift && u.key(67u32))
+    let save = u.tool("save", box(right - 40.0, bar.y + 6.0, 40.0, 40.0), 0xE74Eu32, "Save (Ctrl+S)", 2) || (ctrl && !u.shift && u.key(83u32))
+    let wish = p.foot(mut u, ctrl)
     if p.said != "" {
         if now_s(m) - p.said_at > 2.5 { p.said = ""; u.again = true }
-        else { let s = u.tr(p.said); let n = std.f64.min(u.c.width(13.0, 500i32, s) + 32.0, u.w - 40.0); let b = box((u.w - n) / 2.0, u.tall - 52.0, n, 34.0); u.c.round(b, 12.0, u.t.hole); u.ring(b, 12.0, 1.0, u.t.edge); u.c.write(b, 13.0, 500i32, 1i32, u.t.ink, s) }
+        else { let s = u.tr(p.said); let n = std.f64.min(u.c.width(13.0, 500i32, s) + 32.0, u.w - 40.0); let b = box((u.w - n) / 2.0, u.tall - FOOT - 42.0, n, 34.0); u.c.round(b, 12.0, u.t.hole); u.ring(b, 12.0, 1.0, u.t.edge); u.c.write(b, 13.0, 500i32, 1i32, u.t.ink, s) }
     }
     u.end()
-    if clip { p.done(); p.to_clip(mut u.c, u.h); u.again = true }
+    if clip { p.done(); p.to_clip(mut u.c, u.h, true); u.again = true }
     if save { p.done(); let to = p.own_name(); let _ = p.to_file(mut u.c, to); u.again = true }
+    if wish > 0 { p.done(); p.wished(mut u, wish); u.again = true }
+}
+/// What can be done with the file, below the picture. Gives what was pressed, or 0.
+fn Paper.foot(mut p: Paper, mut u: Ui, ctrl: bool) -> u64 needs { Os, Com, std.Unsafe } {
+    let y = u.tall - 43.0
+    let wide = u.w > 860.0
+    let out: u64 = 0
+    let x: f64 = 16.0
+    for (i, sign, name, about, room) in [(1u64, 0xE838u32, "Open folder", "Show the file in its folder (Ctrl+O)", 128.0f64), (2, 0xE792u32, "Save as", "Choose where to save it (Ctrl+Shift+S)", 104.0), (3, 0xE8D2u32, "Copy text", "Copy the text in the picture (Ctrl+Shift+C)", 116.0)] {
+        let b = box(x, y, if wide { room } else { 40.0 }, 34.0)
+        u.hint(b, about)
+        if u.button("foot$i", b, sign, if wide { name } else { "" }, 1) { out = i }
+        x = x + b.w + 6.0
+    }
+    let was = p.list
+    if u.tool("more", box(x, y, 40.0, 34.0), 0xE712u32, "More", if was { 3 } else { 1 }) { p.list = !was; p.said = ""; u.again = true }
+    if was && p.list {
+        let all = box(x, y - 8.0 - 156.0, 250.0, 156.0)
+        u.c.round(all, 14.0, u.t.hole)
+        u.ring(all, 14.0, 1.0, u.t.edge)
+        for (i, sign, name) in [(0u64, 0xE790u32, "Edit in Paint"), (1, 0xE749u32, "Print (Ctrl+P)"), (2, 0xE8A7u32, "Open with"), (3, 0xE838u32, "Open the screenshots folder")] {
+            let b = box(all.x + 6.0, all.y + 6.0 + i.to_f64() * 36.0, all.w - 12.0, 36.0)
+            if u.press("more$i", b) { out = i + 5; p.list = false }
+            if u.over(b) { u.c.round(b, 9.0, u.t.raised) }
+            u.c.sign(box(b.x + 10.0, b.y, 18.0, b.h), 14.0, u.t.ink, sign)
+            u.c.write(box(b.x + 40.0, b.y, b.w - 44.0, b.h), 13.0, 500i32, 0i32, u.t.ink, u.tr(name))
+        }
+        if u.key(27u32) || (u.hit && !u.over(all) && !u.over(box(x, y, 40.0, 34.0))) { p.list = false; u.again = true }
+    }
+    if ctrl && u.key(79u32) { out = 1 }
+    if ctrl && u.shift && u.key(83u32) { out = 2 }
+    if ctrl && u.shift && u.key(67u32) { out = 3 }
+    if ctrl && u.key(80u32) { out = 6 }
+    out
+}
+fn Paper.wished(mut p: Paper, mut u: Ui, wish: u64) needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    if wish == 1 { let f = if p.kept != "" { p.kept.clone() } else { p.name.clone() }; if f != "" && file_exists(m, f) { reveal(m, f) } else { show_folder(m, shot_folder(m)) } }
+    if wish == 2 { if ask_file(m, u.h, true, "PNG|*.png|", name_of(if p.marks.len() > 0 { p.own_name() } else { p.name.clone() }), shot_folder(m), "png") is .Some(f) { let _ = p.to_file(mut u.c, f) } }
+    if wish == 3 {
+        let (w, h, data) = p.finish(mut u.c)
+        match words_in(m, w, h, data) {
+            .Ok(s) => { if s == "" { p.say(m, "There is no text in this picture.") } else { clip_put(m, u.h, s); p.uncopied = false; p.say(m, "Text copied") } }
+            .Err(why) => { p.say(m, why) }
+        }
+    }
+    if wish == 8 { show_folder(m, shot_folder(m)) }
+    if wish >= 5 && wish <= 7 {
+        // Other programs need a file. What was drawn is saved for them, beside the screenshot.
+        let f = if p.changed { p.own_name() } else if p.kept != "" { p.kept.clone() } else { p.name.clone() }
+        if p.changed && !p.to_file(mut u.c, f) { return }
+        if f == "" { p.say(m, "The picture could not be saved."); return }
+        let _ = put_text(m + TEXT, TEXT_ROOM, if wish == 5 { "mspaint.exe" } else { f })
+        let _ = put_text(m + TEXT2, TEXT_ROOM, if wish == 5 { "\"$f\"" } else if wish == 6 { "print" } else { "openas" })
+        let r = if wish == 5 { Os.run_file(u.h, 0, m + TEXT, m + TEXT2, 0, 1i32) } else { Os.run_file(u.h, m + TEXT2, m + TEXT, 0, 0, 1i32) }
+        if r <= 32 { p.say(m, "Windows could not open it.") }
+    }
 }
 /// Below the picture, for a scroll bar and how large it is.
 priv const FOOT: f64 = 62.0

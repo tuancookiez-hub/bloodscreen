@@ -22,7 +22,7 @@ Package {
             "QueryPerformanceFrequency", "ReadFile", "RegisterClassExW", "RegisterHotKey", "ReleaseCapture", "ReleaseDC", "RoGetActivationFactory", "SHGetKnownFolderPath",
             "SelectObject", "SendMessageW", "SetCapture", "SetClipboardData", "SetCursor", "SetForegroundWindow", "SetProcessDpiAwarenessContext", "SetStretchBltMode",
             "SetWindowDisplayAffinity", "SetWindowLongPtrW", "SetWindowPos", "ShellExecuteW", "Shell_NotifyIconW", "ShowWindow", "Sleep", "StretchBlt", "TrackPopupMenu",
-            "TranslateMessage", "UpdateLayeredWindow", "URLDownloadToFileW", "UnmapViewOfFile", "UnregisterHotKey", "UpdateResourceW", "UrlMkSetSessionOption", "WaitForSingleObject", "WindowsCreateString", "WindowsDeleteString", "WriteFile", "bs_monitor", "bs_window", "bs_keys",
+            "TranslateMessage", "UpdateLayeredWindow", "URLDownloadToFileW", "UnmapViewOfFile", "UnregisterHotKey", "UpdateResourceW", "UrlMkSetSessionOption", "WaitForSingleObject", "WindowsCreateString", "WindowsDeleteString", "WindowsGetStringRawBuffer", "WriteFile", "bs_monitor", "bs_window", "bs_keys",
             "AllowSetForegroundWindow", "BitBlt", "CreateFontIndirectW", "DestroyCursor", "DrawTextW", "FindWindowW", "FindWindowExW", "EnableWindow", "ClientToScreen", "GdiAlphaBlend", "GdiFlush", "GetLocalTime", "GetSystemMetrics", "GlobalFree", "PostMessageW", "RegDeleteKeyValueW", "RegGetValueW", "RegSetKeyValueW", "SetBkMode", "SetTextColor",
             "memmove", "timeBeginPeriod",
         ]
