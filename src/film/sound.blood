@@ -47,6 +47,8 @@ fn Source.jump(mut s: Source, m: u64, pair: u64) needs { Os, Com, std.Unsafe } {
     s.data.clear(); s.wait.clear()
     s.base = pair * 2; s.hole = 0; s.ended = false; s.placed = false
 }
+/// How many numbers of a piece that begins at this time, in ten millionths of a second, lie before the film.
+priv fn too_early(t: i64) -> u64 { if t >= 0i64 { 0 } else { ((0i64 - std.num.max(t, -100000000000i64)).to_u64() * RATE + 5000000) / 10000000 * 2 } }
 /// Reads one more piece.
 fn Source.more(mut s: Source, m: u64) needs { Os, Com, std.Unsafe } {
     if s.hole > 0 {
@@ -80,6 +82,13 @@ fn Source.more(mut s: Source, m: u64) needs { Os, Com, std.Unsafe } {
             piece.push(own[p])
             piece.push(own[p + if s.channels > 1 { 1 } else { 0 }])
         }
+    }
+    // Some films have a little sound from before their beginning, which nobody is meant to hear.
+    let soon = too_early(time.to_i64())
+    if soon > 0 {
+        if soon >= piece.len() { return }
+        piece = piece.slice(soon, piece.len())
+        time = 0
     }
     // Where this piece belongs. A hole is filled with silence.
     let start = time * RATE / 10000000 * 2

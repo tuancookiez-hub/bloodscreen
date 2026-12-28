@@ -1,14 +1,14 @@
 /// What was chosen in the settings: look, language, keys and fonts. Kept in %APPDATA%\bloodscreen\preferences.txt.
 namespace bloodscreen
 
-struct Conf { glass: bool = true, count: bool = true, tall: bool = false, language: str = "en", words: Vec<(str, str)> = [], keys: Vec<Bind> = usual_keys(), least: f64 = 2.0, most: f64 = 7.0, fonts: Vec<str> = [] }
+struct Conf { glass: bool = true, count: bool = true, small: bool = false, language: str = "en", words: Vec<(str, str)> = [], keys: Vec<Bind> = usual_keys(), least: f64 = 2.0, most: f64 = 7.0, fonts: Vec<str> = [] }
 /// A key with what is held: 1 Ctrl, 2 Shift, 4 Alt.
 @derive(Copy) struct Bind { key: u32, with: u32 = 0u32 }
 priv const ACTIONS: [str; 9] = ["Open App", "Add Zoom", "Add Trim", "Add Speed", "Add Annotation", "Add Blur", "Add Keyframe", "Delete Selected", "Play / Pause"]
 priv fn usual_keys() -> Vec<Bind> { [Bind { key: 79u32, with: 3u32 }, Bind { key: 90u32 }, Bind { key: 84u32 }, Bind { key: 83u32 }, Bind { key: 65u32 }, Bind { key: 66u32 }, Bind { key: 70u32 }, Bind { key: 68u32, with: 1u32 }, Bind { key: 32u32 }] }
 /// Keys that always do the same.
 priv fn is_fixed(b: Bind) -> bool {
-    if b.with == 0u32 { return b.key == 9u32 || b.key == 46u32 || b.key == 8u32 || b.key == 27u32 || (b.key >= 35u32 && b.key <= 39u32) || b.key == 122u32 }
+    if b.with == 0u32 { return b.key == 9u32 || b.key == 46u32 || b.key == 8u32 || b.key == 27u32 || (b.key >= 35u32 && b.key <= 40u32) || b.key == 219u32 || b.key == 221u32 || b.key == 122u32 }
     if b.with == 1u32 { return b.key == 90u32 || b.key == 89u32 || b.key == 83u32 || b.key == 69u32 }
     (b.with == 3u32 && (b.key == 90u32 || b.key == 83u32 || b.key == 120u32)) || (b.with == 2u32 && b.key == 9u32)
 }
@@ -19,12 +19,16 @@ priv fn bind_text(b: Bind) -> str {
     if (b.with & 4u32) != 0u32 { s.push("Alt+") }
     let k = b.key
     if (k >= 48u32 && k <= 57u32) || (k >= 65u32 && k <= 90u32) { s.push_scalar(k) }
-    else if k >= 112u32 && k <= 123u32 { s.push("F${k - 111u32}") }
+    else if k >= 112u32 && k <= 135u32 { s.push("F${k - 111u32}") }
     else if k >= 96u32 && k <= 105u32 { s.push("Num ${k - 96u32}") }
-    else if k == 32u32 { s.push("Space") } else if k == 13u32 { s.push("Enter") } else if k == 38u32 { s.push("Up") } else if k == 40u32 { s.push("Down") } else if k == 33u32 { s.push("Page Up") } else if k == 34u32 { s.push("Page Down") } else if k == 45u32 { s.push("Insert") }
+    else if k == 32u32 { s.push("Space") } else if k == 13u32 { s.push("Enter") } else if k == 38u32 { s.push("Up") } else if k == 40u32 { s.push("Down") } else if k == 33u32 { s.push("Page Up") } else if k == 34u32 { s.push("Page Down") } else if k == 45u32 { s.push("Insert") } else if k == 44u32 { s.push("PrtSc") } else if k == 19u32 { s.push("Pause") } else if k == 145u32 { s.push("Scroll Lock") }
     else { s.push("Key $k") }
     s
 }
+/// How Windows wants to know what is held: it calls Alt 1, Ctrl 2 and Shift 4. Held down the key counts once.
+fn Bind.held(b: Bind) -> u32 { 0x4000u32 | (if (b.with & 1u32) != 0u32 { 2u32 } else { 0u32 }) | (if (b.with & 2u32) != 0u32 { 4u32 } else { 0u32 }) | (if (b.with & 4u32) != 0u32 { 1u32 } else { 0u32 }) }
+/// Whether a key may be taken from all other programs: what one types with needs Ctrl or Alt.
+priv fn is_shortcut(b: Bind) -> bool { (b.with & 5u32) != 0u32 || (b.key >= 112u32 && b.key <= 135u32) || b.key == 44u32 || b.key == 19u32 || b.key == 145u32 }
 priv const LANGUAGES: [(str, str); 13] = [("en", "English"), ("es", "Espa\u{f1}ol"), ("fr", "Fran\u{e7}ais"), ("it", "Italiano"), ("pt-BR", "Portugu\u{ea}s"), ("ru", "\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}"), ("tr", "T\u{fc}rk\u{e7}e"), ("vi", "Ti\u{1ebf}ng Vi\u{1ec7}t"), ("ar", "\u{627}\u{644}\u{639}\u{631}\u{628}\u{64a}\u{629}"), ("ja-JP", "\u{65e5}\u{672c}\u{8a9e}"), ("ko-KR", "\u{d55c}\u{ad6d}\u{c5b4}"), ("zh-CN", "\u{7b80}\u{4f53}\u{4e2d}\u{6587}"), ("zh-TW", "\u{7e41}\u{9ad4}\u{4e2d}\u{6587}")]
 
 priv fn conf_parse(text: str) -> Conf {
@@ -34,7 +38,7 @@ priv fn conf_parse(text: str) -> Conf {
         let (k, v) = (line[0..i].trim().clone(), line[i + 1..line.len()].trim().clone())
         if k == "theme" { c.glass = v != "blood" }
         else if k == "countdown" { c.count = v != "off" }
-        else if k == "bar" { c.tall = v == "tall" }
+        else if k == "size" { c.small = v == "compact" }
         else if k == "language" { for l in LANGUAGES { if l.0 == v { c.language = v.clone() } } }
         else if k == "caption words" { let p = v.split(" "); if p.len() == 2 { c.least = limit(std.num.parse_f64(p[0]) ?? 2.0, 1.0, 12.0); c.most = limit(std.num.parse_f64(p[1]) ?? 7.0, c.least, 12.0) } }
         else if k == "font" { if v != "" { c.fonts.push(v) } }
@@ -43,7 +47,7 @@ priv fn conf_parse(text: str) -> Conf {
     c
 }
 priv fn conf_text(c: Conf) -> str {
-    let s = "theme=${if c.glass { "glass" } else { "blood" }}\ncountdown=${if c.count { "on" } else { "off" }}\nbar=${if c.tall { "tall" } else { "wide" }}\nlanguage=${c.language}\ncaption words=${num(c.least)} ${num(c.most)}\n"
+    let s = "theme=${if c.glass { "glass" } else { "blood" }}\ncountdown=${if c.count { "on" } else { "off" }}\nsize=${if c.small { "compact" } else { "normal" }}\nlanguage=${c.language}\ncaption words=${num(c.least)} ${num(c.most)}\n"
     for i in 0..9u64 { s.push("key ${ACTIONS[i]}=${c.keys[i].key} ${c.keys[i].with}\n") }
     for f in c.fonts { s.push("font=$f\n") }
     s

@@ -45,10 +45,11 @@ test "a project comes back as it was" {
     p.look.cuts.push(Cut { id: "trim-1", start: 1.0, end: 9.0 })
     p.look.notes.push(Note { id: "annotation-1", start: 0.0, end: 5.0, content: "Zwei\nZeilen é", kind: "blur", points: [(1.0, 2.5), (3.0, 4.0), (5.0, 6.0)] })
     p.look.cam_at = .Some((0.5, 0.25))
+    p.look.clicks = "spot"
     let text = write_project(p)
     let .Some(q) = read_project(text) else { assert(false); return }
     assert(write_project(q) == text)
-    assert(q.video == p.video && q.look.zooms[0].scale == 2.25 && q.look.notes[0].points.len() == 3)
+    assert(q.video == p.video && q.look.zooms[0].scale == 2.25 && q.look.notes[0].points.len() == 3 && q.look.clicks == "spot")
 }
 test "colours as web pages write them" {
     assert(css_colour("#34B27B") == 0xff34b27bu32)
@@ -94,3 +95,78 @@ test "rests are found however often the pointer was noted" {
 }
 
 test "a broken colour is black and does not stop the program" { assert(css_colour("# 12zz!") == 0xff000000u32 && css_colour("#C1121F") == 0xffc1121fu32 && hex_colour(0xffc1121fu32) == "#c1121f") }
+
+test "a free shape holds what is inside of its lines, also where it bends inwards" {
+    // A U: two legs with a gap between them.
+    let u: Vec<(i32, i32)> = [(0i32, 0i32), (10i32, 0i32), (10i32, 20i32), (20i32, 20i32), (20i32, 0i32), (30i32, 0i32), (30i32, 30i32), (0i32, 30i32)]
+    let (legs, foot) = (crossings(u, 5i32), crossings(u, 25i32))
+    assert(legs.len() == 4 && legs[0] == 0.0 && legs[1] == 10.0 && legs[2] == 20.0 && legs[3] == 30.0)
+    assert(foot.len() == 2 && foot[0] == 0.0 && foot[1] == 30.0 && crossings(u, 40i32).len() == 0)
+}
+test "an area can be pulled in any direction" { assert(between(50i32, 60i32, 10i32, 20i32) == between(10i32, 20i32, 50i32, 60i32) && between(5i32, 5i32, 5i32, 5i32).empty()) }
+test "cropping again and undoing it gives the picture before" {
+    let p = Paper { bitmap: 0, w: 100.0, h: 80.0, small: Sheet {}, soft: Sheet {}, name: "C:\\a.b\\x.png" }
+    p.keep(); p.marks.push(Mark { kind: CROP, points: [(60.0, 50.0), (10.0, 20.0)] })
+    assert(p.whole().x == 10.0 && p.whole().w == 50.0 && p.whole().h == 30.0)
+    p.back()
+    assert(p.whole().w == 100.0)
+    p.again()
+    assert(p.whole().w == 50.0 && p.own_name() == "C:\\a.b\\x marked.png")
+}
+test "the bar goes to the middle only when it is almost there" {
+    let screen = Spot { x: 3440i32, y: 0i32, w: 1920i32, h: 1080i32 }
+    // The middle is at 3840.
+    assert(pulled(3850i32, 1120i32, screen, 12.0) == 3840i32 && pulled(3829i32, 1120i32, screen, 12.0) == 3840i32)
+    assert(pulled(3853i32, 1120i32, screen, 12.0) == 3853i32 && pulled(3000i32, 1120i32, screen, 12.0) == 3000i32)
+}
+test "the screenshot shortcut is kept, and keys one types with are not taken" {
+    let c = shot_parse("print=on\nstay=on\nafter=preview\nkey=83 3\n")
+    assert(c.print && !c.open && bind_text(c.key) == "Ctrl+Shift+S" && shot_parse(c.text()).key.with == 3u32)
+    // A plain letter, nonsense and an old file all give the usual one.
+    for s in ["key=83 0\n", "key=83 2\n", "key=x 1\n", "print=on\n"] { assert(bind_text(shot_parse(s).key) == "Ctrl+PrtSc") }
+    assert(is_shortcut(Bind { key: 119u32 }) && is_shortcut(Bind { key: 19u32 }) && !is_shortcut(Bind { key: 32u32, with: 2u32 }))
+    assert(Bind { key: 83u32, with: 7u32 }.held() == 0x4007u32)
+}
+
+test "the eraser meets a painted mosaic where the brush was" {
+    let k = Mark { kind: MOSAIC, points: [(10.0, 50.0), (90.0, 50.0)], wide: 40.0 }
+    assert(k.met(50.0, 66.0, 2.0) && !k.met(50.0, 80.0, 2.0) && !k.met(130.0, 50.0, 2.0))
+    let b = Mark { kind: BLUR, points: [(10.0, 10.0), (60.0, 40.0)], boxed: true }
+    assert(b.met(30.0, 30.0, 2.0) && !b.met(70.0, 30.0, 2.0))
+    // One press paints one dot.
+    assert(Mark { kind: MOSAIC, points: [(10.0, 10.0)], wide: 40.0 }.met(20.0, 10.0, 2.0))
+}
+test "no square of the mosaic shows the true colour under it" {
+    let chance = Vec.filled<u32>(400, 0x80808080u32)
+    let one = Vec.filled<u32>(400, 0xffffffffu32)
+    one[210] = 0xff000000u32
+    let a = hidden_squares(one, 20, 20, chance)
+    assert(a.len() == 400 && a[210] == a[211] && a[210] == a[190])
+}
+test "beside a cut the picture that stays is shown" {
+    let every = 20.0
+    assert(beside(1000.0, 2000.0, true, every, 9000.0) == 2000.0 && beside(1000.0, 2000.0, false, every, 9000.0) == 980.0)
+    // At the ends of the recording only one side is left.
+    assert(beside(0.0, 2000.0, false, every, 9000.0) == 2000.0 && beside(1000.0, 9000.0, true, every, 9000.0) == 980.0)
+}
+test "closer up the film keeps its middle" {
+    let f = film_box(box(0.0, 0.0, 100.0, 50.0), 400.0, 200.0, 0.5, 0.25)
+    assert(f.x == -150.0 && f.y == -25.0 && f.w == 400.0)
+}
+test "times fall on the beginning of a picture" {
+    let every = 1000.0 / 60.0
+    for n in 0..200u64 {
+        let t = on_picture(n.to_f64() * every + 3.0, every)
+        assert(t >= n.to_f64() * every - 0.02 && t < (n + 1).to_f64() * every && on_picture(t, every) == t)
+    }
+    assert(clock_fine(63257.0) == "1:03.25")
+}
+test "clicks of every button come back, and one is held until it is let go" {
+    let r = Trail {}
+    for i in 0..20u64 { r.t.push(i.to_f64() * 16.0); r.x.push(0.5); r.y.push(0.5); r.seen.push(true); r.kind.push(0i32); r.art.push(-1i32); r.press.push(if i == 3 { press_of("right-click") } else if i == 8 { press_of("mouseup") } else if i == 15 { press_of("click") } else { press_of("move") }) }
+    assert(!r.held(20.0) && r.held(80.0) && !r.held(140.0))
+    // Without its end nobody knows how long it was held.
+    assert(!r.held(300.0))
+    assert(r.click(60.0, 2.5) != 1.0 && r.click(130.0 + 260.0, 2.5) != 1.0)
+}
+test "sound from before the beginning is left out" { assert(too_early(0i64) == 0 && too_early(50000i64) == 0 && too_early(-213333i64) == 2048 && too_early(-10000000i64) == 96000) }

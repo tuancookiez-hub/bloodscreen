@@ -29,6 +29,7 @@ priv fn session_open(mut c: Card, name: str) -> Result<Session, str> needs { Os,
     } else { project = project_for(c.m, name) }
     if !file_exists(c.m, project.video) { return .Err("The recording is gone: ${project.video}") }
     let .Some(film) = film_open(mut c, project.video) else { return .Err("Windows cannot read this film: ${project.video}") }
+    film.from_zero()
     let trail = trail_for(c.m, project.video)
     let cam: Vec<Film> = []
     if project.webcam != "" && file_exists(c.m, project.webcam) { if film_open(mut c, project.webcam) is .Some(k) { cam.push(k) } }

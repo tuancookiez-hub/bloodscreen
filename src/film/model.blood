@@ -1,0 +1,52 @@
+/// The speech model of the captions. It is most of what the program would weigh, so it is fetched when captions are first asked for, and kept.
+namespace bloodscreen
+
+/// The file as it was in this very state of the repository, so that later changes there cannot change it.
+priv const MODEL_ADDRESS: str = "https://raw.githubusercontent.com/tuancookiez-hub/bloodscreen/4df6ac6a16ca39481046175fa4733fb545f502d9/assets/speech/whisper-tiny.bin"
+priv const MODEL_SIZE: u64 = 40567814
+priv const MODEL_PRINT: str = "05cabf5758cf0d49fa12e9df048a6f71ecaad02b9f5b447a070d543fc5e555f3"
+priv const NO_MODEL: str = "The speech model could not be downloaded. Check the internet connection and try again."
+
+/// Where the model is: beside the program, or in the folder for settings.
+priv fn model_place(m: u64) -> Option<str> needs { Os, std.Unsafe } {
+    for f in ["${folder_of(own_path(m))}\\assets\\speech\\whisper-tiny.bin", "${data_folder(m)}\\whisper-tiny.bin"] { if file_exists(m, f) { return .Some(f.clone()) } }
+    .None
+}
+/// Fetches the model to `file`, and tells the board how far it is. What is not exactly the model is not kept.
+priv fn model_fetch(m: u64, address: str, file: str, b: Board) -> bool needs { Os, std.Unsafe } {
+    let room = Os.memory(MODEL_SIZE + 65536)
+    if room == 0 { return false }
+    defer { Os.memory_free(room) }
+    b.set(JOB_DONE, 0)
+    b.set(JOB_ALL, MODEL_SIZE.to_i64())
+    b.set(JOB_FETCH, 1)
+    defer { b.set(JOB_FETCH, 0); b.set(JOB_DONE, 0) }
+    let _ = put_text(m + TEXT, 100, "bloodscreen")
+    let net = Os.net(m + TEXT, 0u32, 0, 0, 0u32)
+    if net == 0 { return false }
+    defer { let _ = Os.net_end(net) }
+    let _ = put_text(m + TEXT, TEXT_ROOM, address)
+    // Straight from there, kept nowhere else, without cookies and questions.
+    let page = Os.net_open(net, m + TEXT, 0, 0u32, 0x84080200u32, 0)
+    if page == 0 { return false }
+    defer { let _ = Os.net_end(page) }
+    let n = 0u64
+    while n <= MODEL_SIZE {
+        if b.get(JOB_HALT) == 1 || Os.net_read(page, room + n, 65536u32, m + OUT) == 0i32 { return false }
+        let more = get(m + OUT).to_u64()
+        if more == 0 { break }
+        n = n + more
+        b.set(JOB_DONE, n.to_i64())
+    }
+    if n != MODEL_SIZE || print_of(m, room, n) != MODEL_PRINT { return false }
+    let data = Vec.filled<u8>(n, 0u8)
+    let _ = Os.copy_out(mut data.slice_mut(0, n), room, n)
+    write_file(m, file, data.view_of())
+}
+/// The SHA-256 of `n` bytes.
+priv fn print_of(m: u64, from: u64, n: u64) -> str needs { Os, std.Unsafe } {
+    if Os.fingerprint(0x41, 0, 0u32, from, n.to_u32(), m + OUT, 32u32) != 0i32 { return "" }
+    let s = ""
+    for i in 0..32u64 { let v = (get(m + OUT + i / 4 * 4) >> ((i % 4) * 8).to_u32()) & 255u32; for d in [v >> 4u32, v & 15u32] { s.push_scalar(if d < 10u32 { 48u32 + d } else { 87u32 + d }) } }
+    s
+}

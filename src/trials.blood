@@ -1,0 +1,267 @@
+/// Trials for the developer: they save how things look, and show no window.
+namespace bloodscreen
+
+/// paper-test OUT THEME: draws every kind of mark on a made picture, saves the window's look and the finished picture. No window is shown.
+priv fn paper_test(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let _ = Os.com_start(0, 2u32)
+    let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
+    let u = Ui { c, quiet: true, t: theme_of(a[2] != "blood") }
+    let (w, h) = (900u64, 500u64)
+    let made = canvas(u.c.m, 900i32, 500i32, 0)
+    for y in 0..h { for x in 0..w { put(made.bits + (y * w + x) * 4, 0xffe8ecf0u32 - (if (x / 30 + y / 30) % 2 == 0 { 0x101010u32 } else { 0u32 })) } }
+    made.write(u.c.m, Spot { x: 560i32, y: 60i32, w: 300i32, h: 50i32 }, 30.0, UI_FONT, 0xff101010u32, "secret 1234 5678")
+    made.write(u.c.m, Spot { x: 640i32, y: 325i32, w: 240i32, h: 40i32 }, 26.0, UI_FONT, 0xffc01020u32, "painted mosaic")
+    made.write(u.c.m, Spot { x: 640i32, y: 410i32, w: 240i32, h: 40i32 }, 26.0, UI_FONT, 0xff1040c0u32, "painted blur")
+    // Letters leave the picture see-through where they stand, which `solid` puts right, as a real screenshot is.
+    if a[2] == "solid" { for i in 0..w * h { put(made.bits + i * 4, get(made.bits + i * 4) | 0xff000000u32) } }
+    let bitmap = u.c.bitmap_at(w, h, made.bits)
+    if !window_open(mut u, "Bloodscreen \u{2022} Screenshot", 1000.0, 640.0, false) { return 1u8 }
+    let (small, soft) = hidden_looks(mut u.c, bitmap, 900.0, 500.0)
+    let p = Paper { bitmap, w: 900.0, h: 500.0, small, soft, name: "${a[1]}.png" }
+    let wave: Vec<(f64, f64)> = []
+    for i in 0..200u64 { let t = i.to_f64(); wave.push((60.0 + t * 1.5, 80.0 + std.f64.sin(t / 12.0) * 30.0)) }
+    p.marks.push(Mark { kind: PEN, points: wave, ink: INKS[0], wide: 6.0 })
+    p.marks.push(Mark { kind: LIGHT, points: [(60.0, 180.0), (340.0, 180.0)], ink: faint(INKS[1], 0.4), wide: 24.0 })
+    p.marks.push(Mark { kind: LINE, points: [(60.0, 240.0), (340.0, 260.0)], ink: INKS[2], wide: 6.0 })
+    p.marks.push(Mark { kind: ARROW, points: [(60.0, 420.0), (330.0, 320.0)], ink: INKS[0], wide: 6.0 })
+    p.marks.push(Mark { kind: FRAME, points: [(400.0, 160.0), (600.0, 280.0)], ink: INKS[3], wide: 6.0 })
+    p.marks.push(Mark { kind: RING, points: [(650.0, 160.0), (840.0, 280.0)], ink: INKS[5], wide: 6.0 })
+    p.marks.push(Mark { kind: MARK_WORDS, points: [(400.0, 330.0)], ink: INKS[0], wide: 8.0, text: "Look here" })
+    p.marks.push(Mark { kind: MOSAIC, points: [(570.0, 60.0), (860.0, 112.0)], boxed: true })
+    // Painted: over the arrow's words and over lines that are easy to read.
+    let sweep: Vec<(f64, f64)> = []
+    for i in 0..60u64 { let t = i.to_f64(); sweep.push((655.0 + t * 3.0, 345.0 + std.f64.sin(t / 7.0) * 9.0)) }
+    p.marks.push(Mark { kind: MOSAIC, points: sweep, wide: 48.0 })
+    p.marks.push(Mark { kind: BLUR, points: [(655.0, 430.0), (832.0, 430.0)], wide: 48.0 })
+    p.tool = MOSAIC
+    p.show(mut u)
+    p.show(mut u)
+    // The window's own picture cannot be read, so it is drawn once more on a sheet.
+    let face = u.face
+    let copy = u.c.sheet(u.face.w, u.face.h)
+    u.face = copy
+    p.show(mut u)
+    let good = u.c.save(copy, "${a[1]}-window.png")
+    // Closer around one place, which has to stay below the mouse; then pulled aside, and a line drawn there.
+    u.x = 700.0; u.y = 300.0; u.wheel = 5.0; u.ctrl = true
+    let area = box(16.0, 72.0, u.w - 32.0, u.tall - 72.0 - FOOT)
+    let k0 = std.f64.min(std.f64.min(area.w / 900.0, area.h / 500.0), 1.0 / u.k)
+    let v0 = p.view(area, p.whole(), k0)
+    let (x0, y0) = ((u.x - v0.x) / k0, (u.y - v0.y) / k0)
+    p.show(mut u)
+    let v1 = p.view(area, p.whole(), p.zoom)
+    say("zoom ${p.zoom / k0}: place $x0 $y0 is now ${(u.x - v1.x) / p.zoom} ${(u.y - v1.y) / p.zoom}")
+    u.wheel = 0.0; u.ctrl = false
+    u.mid = true; p.show(mut u); u.x = 640.0; u.y = 330.0; p.show(mut u); u.mid = false; p.show(mut u)
+    let v2 = p.view(area, p.whole(), p.zoom)
+    say("pulled by ${v2.x - v1.x} ${v2.y - v1.y}")
+    p.tool = LINE
+    u.hit = true; u.down = true; p.show(mut u); u.hit = false; u.x = 740.0; p.show(mut u); u.up = true; u.down = false; p.show(mut u); u.up = false; u.active = ""
+    let l = p.marks[p.marks.len() - 1].clone()
+    say("line from ${l.points[0].0} to ${l.points[1].0}, meant ${(640.0 - v2.x) / p.zoom} to ${(740.0 - v2.x) / p.zoom}")
+    good = good && u.c.save(copy, "${a[1]}-closer.png")
+    p.back()
+    u.keys.push(49u32); u.ctrl = true; p.show(mut u); u.keys.clear(); u.ctrl = false
+    say("whole again ${p.zoom == 0.0}")
+    p.tool = MOSAIC
+    u.face = face
+    drop_sheet(mut copy)
+    // The pointers as Windows draws them, on dark and on light.
+    let show = canvas(u.c.m, 480i32, 200i32, 0)
+    for i in 0..96000u64 { put(show.bits + i * 4, if i < 48000 { 0xffffffffu32 } else { 0xff202428u32 }) }
+    let looks: Vec<(u64, u32, u32)> = [(PEN_LOOK, INKS[0], 0u32), (PEN_LOOK, INKS[4], 0u32), (MARKER_LOOK, INKS[1], 0u32), (BRUSH_LOOK, 0xff7c8791u32, 0u32), (ERASER_LOOK, 0xfff0a0b4u32, 0u32), (CROSS_LOOK, INKS[0], TOOLS[ARROW].0), (CROSS_LOOK, INKS[2], TOOLS[FRAME].0), (CROSS_LOOK, 0xff1b1e22u32, TOOLS[CROP].0)]
+    for i in 0..looks.len() { u.tool_pointer(looks[i].0, looks[i].1, looks[i].2); for n in 0..2i32 { let _ = Os.icon_draw(show.dc, i.to_i32() * 58i32 + 10i32, n * 100i32 + 20i32, u.own, 0i32, 0i32, 0u32, 0, 3u32) } }
+    let _ = Os.draw_now()
+    let dots: Vec<u32> = []
+    for i in 0..96000u64 { dots.push(get(show.bits + i * 4) | 0xff000000u32) }
+    let _ = write_file(u.c.m, "${a[1]}-pointers.png", u.c.png(480, 200, dots).view_of())
+    let (fw, _, data) = p.finish(mut u.c)
+    let sharp = 0.0f64
+    // Two points beside each other inside one square must be the same.
+    for y in 64u64..108 { for x in 578u64..850 { if x % 18 > 1 && x % 18 < 16 { let (q, r) = (data[y * fw + x], data[y * fw + x + 1]); for n in [0u32, 8u32, 16u32] { sharp = std.f64.max(sharp, std.f64.abs(((q >> n) & 255u32).to_f64() - ((r >> n) & 255u32).to_f64())) } } } }
+    say("largest step inside a hidden square: $sharp")
+    good = good && sharp < 2.0
+    p.marks.push(Mark { kind: CROP, points: [(380.0, 40.0), (880.0, 420.0)] })
+    good = good && p.to_file(mut u.c, "${a[1]}-crop.png")
+    let sizes = p.whole()
+    say("cropped to ${sizes.w} x ${sizes.h}, trouble ${u.c.trouble}")
+    u.shut()
+    if !window_open(mut u, "Bloodscreen Preview", 372.0, 108.0, true) { return 1u8 }
+    let _ = draw_preview(mut u, bitmap, 900.0, 500.0, "${a[1]}.png", true)
+    let face = u.face
+    let copy = u.c.sheet(u.face.w, u.face.h)
+    u.face = copy
+    let _ = draw_preview(mut u, bitmap, 900.0, 500.0, "${a[1]}.png", true)
+    good = good && u.c.save(copy, "${a[1]}-preview.png")
+    u.face = face
+    drop_sheet(mut copy)
+    u.shut()
+    if good { 0u8 } else { 1u8 }
+}
+
+/// snap-test OUT THEME: freezes and chooses without any window, and says how long each step took. Nothing is seen on the screen.
+priv fn snap_test(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let m = Os.memory(BIG)
+    let t0 = now_s(m)
+    let s = freeze(m, theme_of(a[2] != "blood"))
+    let t1 = now_s(m)
+    // What is really on the screen is nobody's business: a pattern takes its place.
+    for y in 0..s.shot.h.to_u64() { for x in 0..s.shot.w.to_u64() { put(s.shot.bits + (y * s.shot.w.to_u64() + x) * 4, 0xff000000u32 | ((x * 255 / s.shot.w.to_u64()).to_u32() << 16u32) | ((y * 255 / s.shot.h.to_u64()).to_u32() << 8u32) | (if (x / 40 + y / 40) % 2 == 0 { 120u32 } else { 180u32 })) } }
+    let t9 = now_s(m)
+    s.prepare()
+    let t2 = now_s(m) - t9 + t1
+    t9 = now_s(m) - t2
+    s.chosen = Spot { x: s.bar.x - 200i32, y: s.bar.y + 160i32, w: 640i32, h: 360i32 }
+    s.over = 11
+    s.times = true
+    s.show(true)
+    let t3 = now_s(m) - t9
+    s.chosen.w = 700i32
+    s.show(false)
+    let t4 = now_s(m) - t9
+    // A ring, to try the free shape.
+    let c = s.chosen
+    for i in 0..64u64 { let v = i.to_f64() / 64.0 * 2.0 * std.f64.PI; s.path.push((c.x + 350i32 + (std.f64.cos(v) * 340.0).to_i32(), c.y + 180i32 + (std.f64.sin(v) * 170.0).to_i32())) }
+    let cut = canvas(m, c.w, c.h, 0)
+    s.cut(cut, true)
+    let t5 = now_s(m) - t9
+    say("screens ${s.shot.w}x${s.shot.h} freeze ${(t1 - t0) * 1000.0} prepare ${(t2 - t1) * 1000.0} first picture ${(t3 - t2) * 1000.0} next ${(t4 - t3) * 1000.0} cut ${(t5 - t4) * 1000.0} ms, windows ${s.windows.len()}, screens ${s.screens.len()}")
+    let _ = Os.com_start(0, 0u32)
+    let look = canvas(m, 900i32, 640i32, 0)
+    let _ = Os.blit(look.dc, 0i32, 0i32, 900i32, 640i32, s.back.dc, s.bar.x - 300i32, s.bar.y - 20i32, 0x00CC0020u32)
+    let _ = Os.draw_now()
+    let good = save_picture(m, look.bits, 900, 640, "${a[1]}-bar.png") && save_picture(m, cut.bits, c.w.to_u64(), c.h.to_u64(), "${a[1]}-free.png")
+    s.close()
+    if good { 0u8 } else { 1u8 }
+}
+
+/// bar-test OUT THEME: saves how the bar looks in each of its states. No window is shown.
+priv fn bar_test(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let _ = Os.com_start(0, 2u32)
+    let c = match Card.light() { .Ok(c) => c, .Err(_) => { return 1u8 } }
+    let u = Ui { c, quiet: true, floats: true, curve: 9.0, t: theme_of(a[2] != "blood") }
+    u.conf.glass = a[2] != "blood"
+    if !window_open(mut u, "Bloodscreen Trial", NORMAL, BAR_WIDE, true) { return 1u8 }
+    let good = true
+    // Name, compact, screenshot, what is open, how long ago it changed, recording.
+    let states: Vec<(str, bool, bool, u64, f64, bool)> = []
+    for small in [false, true] {
+        let n = if small { "small" } else { "normal" }
+        for s in [("film", false, 0u64, 9.0f64, false), ("shot", true, 0u64, 9.0f64, false), ("settings", false, SETTINGS, 9.0f64, false), ("times", true, CLOCK, 9.0f64, false), ("sources", false, SOURCES, 9.0f64, false), ("change", true, 0u64, 0.06f64, false), ("tape", false, 0u64, 9.0f64, true)] {
+            states.push(("$n-${s.0}", small, s.1, s.2, s.3, s.4))
+        }
+    }
+    for s in states {
+        let b = Bar { small: s.1, shots: s.2, mic: s.5, from: if s.2 { 1.0 } else { 0.0 }, delay: if s.3 == CLOCK { 5 } else { 0 }, pick: Choice { name: "Screen 1" } }
+        if s.5 { b.board.push(board_open(u.c.m, "trial") ?? Board { place: u.c.m, handle: 0 }) }
+        b.length = b.long()
+        let area = u.screen()
+        b.lay(mut u, area.x + 200i32, area.y + area.h - 100i32)
+        // What is really on the screens is nobody's business: only made names are listed.
+        if s.3 == SOURCES { b.open = SOURCES; for i in 0..5u64 { b.list.push(Choice { handle: i, name: "Screen $i", place: box(0.0, 0.0, 1920.0, 1080.0) }); b.looks.push(0); b.thumbs.push(0) }; let p = b.corner(u); b.anchor = 150.0; b.lay(mut u, p.0, p.1) }
+        else if s.3 > 0 { b.anchor = if s.3 == CLOCK { if s.1 { 354.0 } else { 660.0 } } else { 1000.0 }; b.unfold(mut u, s.3) }
+        let _ = b.show(mut u)
+        let face = u.face
+        let copy = u.c.sheet(u.face.w, u.face.h)
+        u.face = copy
+        b.changed = now_s(u.c.m) - s.4
+        let _ = b.show(mut u)
+        good = good && u.c.save(copy, "${a[1]}-${s.0}.png")
+        u.face = face
+        drop_sheet(mut copy)
+        if s.5 { b.board[0].close() }
+    }
+    say("trouble ${u.c.trouble}")
+    u.shut()
+    if good { 0u8 } else { 1u8 }
+}
+
+/// model-test ADDRESS OUT: fetches the speech model from there and says whether it was taken.
+priv fn model_test(a: Vec<str>) -> u8 needs { Os, std.Unsafe, std.sys.Stdio } {
+    let m = Os.memory(BIG)
+    let .Some(b) = board_open(m, "model-test") else { return 1u8 }
+    let good = model_fetch(m, a[1], a[2], b)
+    say("taken $good")
+    if good { 0u8 } else { 1u8 }
+}
+
+/// edit-test FILE SCRIPT OUT: uses the editor as a script says, without showing its window. A line is one of: at X Y, press, release, shift, plain, wheel N,
+/// zoom N, key CODE, tab N, theme blood, size W H, state NAME, look NAME, keep FILE. `X` may be a time as t1234 and `Y` a row of the time line: ruler, clips.
+priv fn edit_test(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let _ = Os.com_start(0, 2u32)
+    let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
+    let u = Ui { c, quiet: true }
+    let s = match session_open(mut u.c, a[1]) { .Ok(s) => s, .Err(e) => { say(e); return 1u8 } }
+    let e = editor_new(move s)
+    if !window_open(mut u, "Bloodscreen Trial", 1440.0, 900.0, false) { return 1u8 }
+    let m = u.c.m
+    e.listen(m)
+    let _ = e.show(mut u)
+    let bytes = read_file(m, a[2]) ?? []
+    let text: Option<str> = try std.text.from_utf8(bytes)
+    for line in (text ?? "").replace("\r", "").split("\n") {
+        let w = line.split(" ")
+        if w[0] == "" { continue }
+        if u.up { u.active = "" }
+        u.hit = false; u.up = false; u.wheel = 0.0; u.sway = 0.0; u.keys.clear(); u.ctrl = false
+        let n = if w.len() > 1 { std.num.parse_f64(w[1]) ?? 0.0 } else { 0.0 }
+        if w[0] == "at" {
+            let across = u.w - SIDE - HEAD - 13.0
+            u.x = if w[1].starts_with("t") { HEAD + ((std.num.parse_f64(w[1].replace("t", "")) ?? 0.0) - e.first) * across / e.wide } else { n }
+            u.y = if w[2] == "ruler" { u.tall - LINES + 52.0 } else if w[2] == "cuts" { u.tall - LINES + 69.0 + THUMB + 5.0 + ROW - 1.0 + 13.0 } else { std.num.parse_f64(w[2]) ?? 0.0 }
+        }
+        else if w[0] == "by" { u.x = u.x + n }
+        else if w[0] == "press" { u.hit = true; u.down = true }
+        else if w[0] == "release" { u.up = u.down; u.down = false }
+        else if w[0] == "shift" { u.shift = true }
+        else if w[0] == "plain" { u.shift = false }
+        else if w[0] == "alt" { u.pan = n != 0.0 }
+        else if w[0] == "mid" { u.mid = n != 0.0 }
+        else if w[0] == "sway" { u.sway = n }
+        else if w[0] == "wheel" { u.wheel = n }
+        else if w[0] == "zoom" { u.wheel = n; u.ctrl = true }
+        else if w[0] == "key" { u.keys.push(n.to_u32()) }
+        else if w[0] == "tab" { e.tab = n.to_u64(); e.chosen = "" }
+        else if w[0] == "theme" { u.t = theme_of(w[1] != "blood") }
+        else if w[0] == "size" { let _ = Os.place(u.h, 0i64, 0i32, 0i32, n.to_i32(), (std.num.parse_f64(w[2]) ?? 0.0).to_i32(), 0x16u32) }
+        else if w[0] == "crop" { e.tab = 1; e.crop = true; e.drawn = false }
+        else if w[0] == "seek" { e.seek(n) }
+        else if w[0] == "keep" { let _ = write_words(m, line.replace("keep ", ""), write_project(e.s.project)) }
+        let t0 = now_s(m)
+        let _ = e.show(mut u)
+        let took = (now_s(m) - t0) * 1000.0
+        if w[0] == "state" {
+            let list = ["${num(c.start)}-${num(c.end)}" for c in e.s.project.look.cuts]
+            say("${w[1]}: line ${num(e.t)} chosen ${e.chosen} seen ${num(e.first)}+${num(e.wide)} long ${num(e.long)} cuts ${std.text.join(list, " ")} played ${std.text.fmt_f64_fixed(played_length(parts_of(e.s.project.look, e.s.length)), 1)} near ${std.text.fmt_f64_fixed(e.near, 3)} at ${std.text.fmt_f64_fixed(e.nx, 4)} ${std.text.fmt_f64_fixed(e.ny, 4)} active ${u.active} preview ${e.preview.w}x${e.preview.h} undo ${e.undo.len()} pictures ${e.thumbs.len()} film ${std.text.fmt_f64_fixed(e.s.film.at.to_f64() / 10000.0, 1)} next ${std.text.fmt_f64_fixed(e.s.film.next_at.to_f64() / 10000.0, 1)} took ${std.text.fmt_f64_fixed(took, 1)} said ${e.said}")
+        }
+        if w[0] == "look" {
+            let more = true
+            while more { more = e.waves(m); if !u.down && e.fill_strip(mut u) { more = true } }
+            if w.len() > 2 { let _ = u.c.save(e.s.film.picture, "${a[3]}-${w[1]}-film.png"); let _ = u.c.save(e.preview, "${a[3]}-${w[1]}-drawn.png") }
+            // The window's own picture cannot be read, so it is drawn once more on a sheet.
+            let _ = e.show(mut u)
+            let face = u.face
+            let copy = u.c.sheet(face.w, face.h)
+            u.face = copy
+            let _ = e.show(mut u)
+            let _ = u.c.save(copy, "${a[3]}-${w[1]}.png")
+            u.face = face
+            drop_sheet(mut copy)
+        }
+    }
+    say("trouble ${u.c.trouble}")
+    e.close(m)
+    u.shut()
+    0u8
+}
+
+/// menu-test: opens the menu of the copy that waits, for a picture of it. Nothing is chosen.
+priv fn menu_test() -> u8 needs { Os, Com, std.Unsafe } {
+    let m = Os.memory(BIG)
+    let _ = put_text(m + TEXT, 100, "Static")
+    let _ = put_text(m + TEXT2, 100, "Bloodscreen Trial")
+    let h = Os.window(0x80u32, m + TEXT, m + TEXT2, 0x80000000u32, 0i32, 0i32, 10i32, 10i32, 0, 0, Os.module(0), 0)
+    let t = Tray { m, h }
+    let _ = t.menu()
+    0u8
+}

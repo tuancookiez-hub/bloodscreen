@@ -154,6 +154,7 @@ fn Scene.draw(mut s: Scene, mut c: Card, l: Look, to: Sheet, t: f64, film: Sheet
     }
 
     if cam is .Some(face) && lay.cam is .Some(spot) { s.webcam(mut c, l, stage, face, spot.0, spot.1, v.scale, unit) }
+    if l.clicks != "off" { s.clicks(mut c, l, t, lay.screen, sw, v) }
     if l.pointer { s.pointer(mut c, l, stage, t, lay.screen, sw, radius, v) }
     let notes = [n.clone() for n in l.notes if t >= n.start && t < n.end]
     notes.sort_by { (a: Note, b: Note) -> Ordering => if a.z < b.z { .Less } else if a.z > b.z { .Greater } else { .Equal } }
@@ -233,6 +234,46 @@ fn Scene.webcam(mut s: Scene, mut c: Card, l: Look, stage: Sheet, face: Sheet, s
     c.place(0.0, 0.0, 1.0)
     c.mask_end()
     let_go(shape)
+}
+
+/// Shows where the mouse was clicked: a ring or a spot that grows and fades, and a soft spot for as long as the button is held.
+fn Scene.clicks(mut s: Scene, mut c: Card, l: Look, t: f64, screen: Box, wide: f64, v: View) needs { Com, std.Unsafe } {
+    let i = s.trail.find(t)
+    if i < 0 { return }
+    let size = 26.0 * l.pointer_size * l.click_size * v.scale * screen.w / std.f64.max(wide, 1.0)
+    let ink = css_colour(l.click_ink)
+    // Where it was then, or where it is now, as places on the finished picture.
+    if s.trail.seen[i.to_u64()] && s.trail.held(t) && s.spot_at(l, t, i.to_u64(), screen, v) is .Some(p) { c.dot(p.0, p.1, size * 0.62, faint(ink, 0.34)) }
+    while i >= 0 {
+        let k = i.to_u64()
+        let p = (t - s.trail.t[k]) / CLICK_LASTS
+        if p > 1.0 { return }
+        let press = s.trail.press[k]
+        if press > 0u8 && press < LET_GO && s.trail.seen[k] && s.spot_at(l, s.trail.t[k], k, screen, v) is .Some(at) {
+            let left = 1.0 - p
+            let grown = 1.0 - left * left * left
+            let r = size * (0.3 + 0.7 * grown)
+            if l.clicks == "spot" { c.dot(at.0, at.1, r, faint(ink, 0.6 * left)) }
+            else {
+                // Dark below it, so that it is seen on every ground. The right button has a second ring.
+                for n in 0..(if press == 2u8 { 2u64 } else { 1u64 }) {
+                    let q = r * (1.0 - n.to_f64() * 0.42)
+                    let g = c.oval_shape(box(at.0 - q, at.1 - q, q * 2.0, q * 2.0))
+                    if g != 0 { c.shape_edge(g, size * 0.2, faint(0xff000000u32, 0.28 * left)); c.shape_edge(g, size * 0.13, faint(ink, std.f64.min(left * 1.5, 1.0))); let_go(g) }
+                }
+            }
+        }
+        i = i - 1
+    }
+}
+/// How long a click is seen, in milliseconds.
+priv const CLICK_LASTS: f64 = 520.0
+/// Where the pointer is drawn at this time, or nothing when that is outside of what is shown.
+fn Scene.spot_at(s: Scene, l: Look, t: f64, i: u64, screen: Box, v: View) -> Option<(f64, f64)> {
+    let at = s.path.at(t) ?? (s.trail.x[i], s.trail.y[i])
+    let (x, y) = ((at.0 - l.crop_x) / l.crop_w, (at.1 - l.crop_y) / l.crop_h)
+    if x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0 { return .None }
+    .Some(((screen.x + x * screen.w) * v.scale + v.x, (screen.y + y * screen.h) * v.scale + v.y))
 }
 
 fn Scene.pointer(mut s: Scene, mut c: Card, l: Look, stage: Sheet, t: f64, screen: Box, wide: f64, radius: f64, v: View) needs { Os, Com, std.Unsafe } {
@@ -466,7 +507,7 @@ priv fn read_trail_inner(text: str) -> Trail fails { std.json.Bad } {
                 r.seen.push(a.bool_or("visible", true)?)
                 r.kind.push(kind_of(a.str_or("cursorType", "")?))
                 r.art.push(art)
-                r.press.push(if a.str_or("interactionType", "")? == "click" { 1u8 } else { 0u8 })
+                r.press.push(press_of(a.str_or("interactionType", "")?))
             }
         }
     }

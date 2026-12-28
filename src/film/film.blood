@@ -5,6 +5,12 @@ struct Film {
     reader: u64, w: i32, h: i32, length: i64, picture: Sheet
     // The time of the picture that is shown, and the one that comes after it.
     at: i64 = -1i64, next: u64 = 0, next_at: i64 = 0i64, ended: bool = false, fresh: bool = false
+    // How long one picture is seen, in milliseconds.
+    every: f64 = 16.666666666666668
+    // What the first picture's time is off by.
+    base: i64 = 0i64
+    // What turns the decoder's own colours into red, green and blue, and where it puts them. 0 when Windows does that.
+    kinds: u64 = 0, turner: u64 = 0, turned: u64 = 0, look: u32 = 0u32
 }
 priv const VIDEO: u64 = 0xFFFFFFFC
 priv const AUDIO: u64 = 0xFFFFFFFD
@@ -20,6 +26,11 @@ priv fn number_of(m: u64, a: u64, id: (u64, u64)) -> u32 needs { Com, std.Unsafe
 priv fn pair_of(m: u64, a: u64, id: (u64, u64)) -> (u32, u32) needs { Com, std.Unsafe } { put_long(m + OUT, 0); let _ = Com.c2(at(a, MA_U64), a, put_id(m, id), m + OUT); (get(m + OUT + 4), get(m + OUT)) }
 
 priv fn film_open(mut c: Card, name: str) -> Option<Film> needs { Os, Com, std.Unsafe } {
+    // After a jump Windows' own turning of colours sometimes hands out a picture from before, with the time of the new one. So it is done here.
+    if c.video != 0 { if film_open_as(mut c, name, true) is .Some(f) { let one = f; if one.can_turn(mut c) { return .Some(one) }; one.close() } }
+    film_open_as(mut c, name, false)
+}
+priv fn film_open_as(mut c: Card, name: str, raw: bool) -> Option<Film> needs { Os, Com, std.Unsafe } {
     let m = c.m
     let how = attributes(m, 4u32)
     set_object(m, how, MO_READER_MANAGER, c.manager)
@@ -35,11 +46,13 @@ priv fn film_open(mut c: Card, name: str) -> Option<Film> needs { Os, Com, std.U
     if Com.c3(at(reader, MR_NATIVE), reader, VIDEO, 0, m + OUT) < 0i32 { let_go(reader); return .None }
     let native = get_long(m + OUT)
     let (w, h) = pair_of(m, native, MT_SIZE)
+    let (many, of) = pair_of(m, native, MT_RATE)
+    let (range, matrix) = (number_of(m, native, MT_RANGE), number_of(m, native, MT_MATRIX))
     let_go(native)
     if w == 0u32 || h == 0u32 || Os.media_type(m + OUT) < 0i32 { let_go(reader); return .None }
     let t = get_long(m + OUT)
     set_id(m, t, MT_MAJOR, MF_VIDEO)
-    set_id(m, t, MT_SUB, MF_ARGB32)
+    set_id(m, t, MT_SUB, if raw { MF_NV12 } else { MF_ARGB32 })
     set_pair(m, t, MT_SIZE, w, h)
     let good = Com.c3(at(reader, MR_SET_TYPE), reader, VIDEO, 0, t) >= 0i32
     let_go(t)
@@ -52,6 +65,9 @@ priv fn film_open(mut c: Card, name: str) -> Option<Film> needs { Os, Com, std.U
     let_go(picture.bitmap)
     picture.bitmap = c.bitmap_of(picture.texture, 3u32, 0u32)
     let f = Film { reader, w: w.to_i32(), h: h.to_i32(), length, picture }
+    // Bit 2: the colours of high definition; bits 4 and 5: 1 when black is 16 and white 235, 2 when they are 0 and 255.
+    f.look = (if matrix == 1u32 || (matrix != 2u32 && h >= 720u32) { 4u32 } else { 0u32 }) | (if range == 1u32 { 32u32 } else { 16u32 })
+    if many > 0u32 && of > 0u32 { f.every = limit(1000.0 * of.to_f64() / many.to_f64(), 4.0, 200.0) }
     f.advance(m)
     .Some(f)
 }
@@ -74,8 +90,10 @@ priv fn film_scan(m: u64, name: str) -> i64 needs { Os, Com, std.Unsafe } {
     last
 }
 priv fn reader_length(m: u64, reader: u64) -> i64 needs { Com, std.Unsafe } { wipe(m + 32, 24); let _ = Com.c3(at(reader, MR_ABOUT), reader, WHOLE, put_id(m, MO_DURATION), m + 32); get_long(m + 40).to_i64() }
-fn Film.close(mut f: Film) needs { Com, std.Unsafe } { let_go(f.next); f.next = 0; drop_sheet(mut f.picture); let_go(f.reader); f.reader = 0 }
+fn Film.close(mut f: Film) needs { Com, std.Unsafe } { let_go(f.next); f.next = 0; let_go(f.turned); let_go(f.turner); let_go(f.kinds); f.turned = 0; f.turner = 0; f.kinds = 0; drop_sheet(mut f.picture); let_go(f.reader); f.reader = 0 }
 
+/// Films whose pictures are stored out of order, as other programs make them, begin some pictures late for Windows' reader, but not for players.
+fn Film.from_zero(mut f: Film) { if f.at < 0i64 && f.next != 0 && f.next_at > 0i64 && f.next_at < 2000000i64 { f.base = f.next_at; f.next_at = 0i64 } }
 /// Fetches the picture behind the next one.
 fn Film.advance(mut f: Film, m: u64) needs { Com, std.Unsafe } {
     let_go(f.next)
@@ -84,7 +102,7 @@ fn Film.advance(mut f: Film, m: u64) needs { Com, std.Unsafe } {
         put_long(m + OUT + 16, 0)
         if Com.c6(at(f.reader, MR_READ), f.reader, VIDEO, 0, m + OUT, m + OUT + 4, m + OUT + 8, m + OUT + 16) < 0i32 { f.ended = true; return }
         let (flags, time, sample) = (get(m + OUT + 4), get_long(m + OUT + 8), get_long(m + OUT + 16))
-        if sample != 0 { f.next = sample; f.next_at = time.to_i64(); return }
+        if sample != 0 { f.next = sample; f.next_at = time.to_i64() - f.base; return }
         if (flags & 3u32) != 0u32 { f.ended = true; return }
     }
 }
@@ -94,12 +112,12 @@ priv fn reader_seek(m: u64, reader: u64, t: i64) needs { Com, std.Unsafe } { wip
 fn Film.show(mut f: Film, mut c: Card, t: i64) -> bool needs { Os, Com, std.Unsafe } {
     let far = t < f.at || (f.next != 0 && t > f.next_at + 15000000i64) || (f.at < 0i64 && f.next != 0 && t > f.next_at + 15000000i64)
     if far {
-        reader_seek(c.m, f.reader, t)
+        reader_seek(c.m, f.reader, t + f.base)
         f.ended = false
         f.at = -1i64
         f.advance(c.m)
         // Some films have no picture right at the place, only a later one.
-        if f.next == 0 { reader_seek(c.m, f.reader, std.num.max(t - 20000000i64, 0i64)); f.ended = false; f.advance(c.m) }
+        if f.next == 0 { reader_seek(c.m, f.reader, std.num.max(t + f.base - 20000000i64, 0i64)); f.ended = false; f.advance(c.m) }
     }
     let kept: u64 = 0
     while f.next != 0 && (f.next_at <= t || (f.at < 0i64 && kept == 0)) {
@@ -110,11 +128,77 @@ fn Film.show(mut f: Film, mut c: Card, t: i64) -> bool needs { Os, Com, std.Unsa
         f.advance(c.m)
     }
     if kept == 0 { return false }
-    c.take_sample(kept, f.picture)
+    if f.turner != 0 { f.turn(c, kept) } else { c.take_sample(kept, f.picture) }
     let_go(kept)
     f.fresh = true
     true
 }
+
+/// Gets ready to turn the decoder's pictures. False when they are not on the graphics card.
+fn Film.can_turn(mut f: Film, mut c: Card) -> bool needs { Com, std.Unsafe } {
+    let (m, out) = (c.m, c.m + OUT)
+    if f.next == 0 || Com.c2(at(f.next, MS_BUFFER), f.next, 0, out) < 0i32 { return false }
+    let buffer = get_long(out)
+    let d = as_kind(m, buffer, ID_DXGI_BUFFER)
+    let_go(buffer)
+    if d == 0 { return false }
+    let_go(d)
+    let (w, h) = (f.w.to_u32(), f.h.to_u32())
+    let shape: Vec<u32> = [0u32, 60u32, 1u32, w, h, 60u32, 1u32, w, h, 0u32]
+    for i in 0..10u64 { put(m + i * 4, shape[i]) }
+    if Com.c2(at(c.video, VD_KINDS), c.video, m, out) < 0i32 { return false }
+    f.kinds = get_long(out)
+    if Com.c3(at(c.video, VD_TURNER), c.video, f.kinds, 0, out) < 0i32 { return false }
+    f.turner = get_long(out)
+    wipe(m, 16)
+    put(m, 1u32)
+    if Com.c4(at(c.video, VD_TO), c.video, f.picture.texture, f.kinds, m, out) < 0i32 { let_go(f.turner); f.turner = 0; return false }
+    f.turned = get_long(out)
+    // Nothing is made sharper, smoother or more colourful by the driver.
+    let _ = Com.c3(at(c.video_context, VC_AUTO), c.video_context, f.turner, 0, 0)
+    put(m, f.look)
+    let _ = Com.c3(at(c.video_context, VC_COLOURS), c.video_context, f.turner, 0, m)
+    put(m, 0u32)
+    let _ = Com.c2(at(c.video_context, VC_COLOURS_TO), c.video_context, f.turner, m)
+    // The decoder's pictures may be some lines higher than the film.
+    put(m, 0u32); put(m + 4, 0u32); put(m + 8, w); put(m + 12, h)
+    let _ = Com.c4(at(c.video_context, VC_PART), c.video_context, f.turner, 0, 1, m)
+    f.turn(c, f.next)
+    true
+}
+/// Puts a picture of the decoder on `picture`.
+fn Film.turn(f: Film, c: Card, sample: u64) needs { Com, std.Unsafe } {
+    let (m, out) = (c.m, c.m + OUT)
+    if Com.c2(at(sample, MS_BUFFER), sample, 0, out) < 0i32 { return }
+    let buffer = get_long(out)
+    defer let_go(buffer)
+    let d = as_kind(m, buffer, ID_DXGI_BUFFER)
+    if d == 0 { return }
+    defer let_go(d)
+    if Com.c2(at(d, MD_RESOURCE), d, put_id(m, ID_TEXTURE), out) < 0i32 { return }
+    let texture = get_long(out)
+    defer let_go(texture)
+    let _ = Com.c1(at(d, MD_INDEX), d, out)
+    let part = get(out)
+    put(m, 0u32); put(m + 4, 1u32); put(m + 8, 0u32); put(m + 12, part)
+    if Com.c4(at(c.video, VD_FROM), c.video, texture, f.kinds, m, out) < 0i32 { return }
+    let from = get_long(out)
+    wipe(m, 72)
+    put(m, 1u32)
+    put_long(m + 32, from)
+    let _ = Com.c5(at(c.video_context, VC_TURN), c.video_context, f.turner, f.turned, 0, 1, m)
+    let_go(from)
+}
+priv const MF_NV12: (u64, u64) = (0x001000003231564Eu64, 0x719b3800aa000080u64)
+priv const VD_TURNER: u64 = 4
+priv const VD_FROM: u64 = 8
+priv const VD_TO: u64 = 9
+priv const VD_KINDS: u64 = 10
+priv const VC_COLOURS_TO: u64 = 15
+priv const VC_COLOURS: u64 = 28
+priv const VC_PART: u64 = 30
+priv const VC_AUTO: u64 = 37
+priv const VC_TURN: u64 = 53
 
 /// Copies what a sample holds onto a sheet.
 fn Card.take_sample(mut c: Card, sample: u64, to: Sheet) needs { Os, Com, std.Unsafe } {
@@ -126,7 +210,8 @@ fn Card.take_sample(mut c: Card, sample: u64, to: Sheet) needs { Os, Com, std.Un
         if Com.c2(at(d, MD_RESOURCE), d, put_id(m, ID_TEXTURE), out) >= 0i32 {
             let texture = get_long(out)
             let _ = Com.c1(at(d, MD_INDEX), d, out)
-            c.stamp(to.texture, texture, get(out).to_u64(), to.w, to.h)
+            let part = get(out).to_u64()
+            c.stamp(to.texture, texture, part, to.w, to.h)
             let_go(texture)
         }
         let_go(d)

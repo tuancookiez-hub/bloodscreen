@@ -4,6 +4,16 @@ priv fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(s) }
 pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com } {
     let _ = Os.aware(-4i64)
     let a = std.os.args()
+    if a.len() < 2 { dark_menus(Os.memory(BIG)) }
+    // Before anything of Windows' larger parts is started: this copy only waits.
+    if a.len() == 1 && (a[0] == "tray" || a[0] == "snap") { return tray(a[0] == "snap") }
+    if a.len() == 1 && a[0] == "menu-test" { return menu_test() }
+    if a.len() == 3 && a[0] == "snap-test" { return snap_test(a) }
+    if a.len() == 5 && a[0] == "shown" { return shown(a) }
+    if a.len() == 3 && a[0] == "model-test" { return model_test(a) }
+    if a.len() == 3 && a[0] == "bar-test" { return bar_test(a) }
+    if a.len() == 3 && a[0] == "paper-test" { return paper_test(a) }
+    if a.len() == 4 && a[0] == "edit-test" { return edit_test(a) }
     let window = a.len() == 0 || (a.len() == 1 && a[0] != "list")
     // Windows' own file dialogs want a thread for themselves.
     let _ = Os.com_start(0, if window { 2u32 } else { 0u32 })
@@ -125,7 +135,9 @@ priv fn captions(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio, 
     let long = if sound.reader != 0 { reader_length(m, sound.reader) } else { 0i64 }
     sound.need(m, 0, 4800)
     if sound.end() < 9600 { b.say("This film has no sound."); b.set(JOB_END, JOB_BAD); say("no sound"); return 1u8 }
-    let .Some(s) = speech_open(m, "${folder_of(own_path(m))}\\assets\\speech\\whisper-tiny.bin") else { b.say("The speech model is missing."); b.set(JOB_END, JOB_BAD); say("no model"); return 1u8 }
+    let model = model_place(m) ?? "${data_folder(m)}\\whisper-tiny.bin"
+    if !file_exists(m, model) && !model_fetch(m, MODEL_ADDRESS, model, b) { b.say(NO_MODEL); b.set(JOB_END, JOB_BAD); say("no model"); return 1u8 }
+    let .Some(s) = speech_open(m, model) else { b.say("The speech model is missing."); b.set(JOB_END, JOB_BAD); say("no model"); return 1u8 }
     let x = hearing_new(move sound)
     let text = ""
     for p in s.listen(m, mut x, long / 10000000, b) { text.push("${whole(p.from * 1000.0)}\t${whole(p.to * 1000.0)}\t${p.text}\n") }

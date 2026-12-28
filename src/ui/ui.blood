@@ -17,15 +17,24 @@ priv const COMPOSED_ROOT: u64 = 3
 priv const VISUAL_CONTENT: u64 = 15
 priv const FACTORY_COMPOSED: u64 = 24
 
+/// The closed hand that carries a bar, which Windows has no number for.
+priv const FIST: u64 = 1
+priv fn fist_read(m: u64) -> u64 needs { Os, std.Unsafe } {
+    let _ = put_text(m + TEXT, TEXT_ROOM, "${folder_of(own_path(m))}\\assets\\fist.cur")
+    let c = Os.icon(0, m + TEXT, 2u32, Os.metric(13i32), Os.metric(14i32), 0x10u32)
+    if c != 0 { c } else { Os.pointer_load(0, 32646) }
+}
+
 struct Ui {
-    c: Card, t: Theme = theme_of(true), conf: Conf = Conf {}, alt: bool = false, was: [i32; 4] = [0i32; 4], was_style: i64 = 0i64, full: bool = false, taping: bool = false, note: str = "", tray_hit: u64 = 0, icons: [u64; 2] = [0u64; 2], h: u64 = 0, chain: u64 = 0, face: Sheet = Sheet {}, w: f64 = 0.0, tall: f64 = 0.0, k: f64 = 1.0
+    c: Card, t: Theme = theme_of(true), conf: Conf = Conf {}, alt: bool = false, was: [i32; 4] = [0i32; 4], was_style: i64 = 0i64, full: bool = false, taping: bool = false, quiet: bool = false, curve: f64 = 99.0, fist: u64 = 0, own: u64 = 0, drawn: Vec<Drawn> = [], mid: bool = false, note: str = "", snapped: u64 = 0, given: u64 = 0, pan: bool = false, sway: f64 = 0.0, tray_hit: u64 = 0, icon: u64 = 0, h: u64 = 0, chain: u64 = 0, face: Sheet = Sheet {}, w: f64 = 0.0, tall: f64 = 0.0, k: f64 = 1.0
     x: f64 = -1.0, y: f64 = -1.0, down: bool = false, hit: bool = false, up: bool = false, twice: bool = false, wheel: f64 = 0.0, ctrl: bool = false, shift: bool = false
     keys: Vec<u32> = [], typed: str = "", files: Vec<str> = [], close: bool = false, hotkey: bool = false
     active: str = "", focus: str = "", caret: u64 = 0, all: bool = false, gx: f64 = 0.0, gy: f64 = 0.0
-    area: Box = Box { x: -100000.0, y: -100000.0, w: 200000.0, h: 200000.0 }, pointer: u64 = 32512, tip: str = "", again: bool = false, stale: bool = true, shown: bool = false
+    area: Box = Box { x: -100000.0, y: -100000.0, w: 200000.0, h: 200000.0 }, pointer: u64 = 32512, tip: str = "", tip_at: Box = Box {}, floats: bool = false, sheet: Tip = Tip {}, again: bool = false, stale: bool = true, shown: bool = false
     bar: bool = false, composer: u64 = 0, composed: u64 = 0, visual: u64 = 0
 }
 
+/// The small window of a `quiet` program never takes the keyboard.
 /// `bar` makes the small window without a frame that stays above the others.
 priv fn window_open(mut u: Ui, title: str, w: f64, h: f64, bar: bool) -> bool needs { Os, Com, std.Unsafe } {
     let m = u.c.m
@@ -54,7 +63,7 @@ priv fn window_open(mut u: Ui, title: str, w: f64, h: f64, bar: bool) -> bool ne
     let x = l + (r - l - pw) / 2.0
     let y = if bar { b - ph - 24.0 * u.k } else { t + (b - t - ph) / 2.0 }
     let style = if bar { 0x80000000u32 } else { 0x00CF0000u32 }
-    u.h = Os.window(if bar { 0x00200008u32 } else { 0x10u32 }, m + TEXT, m + TEXT2, style, x.to_i32(), y.to_i32(), pw.to_i32(), ph.to_i32(), 0, 0, module, 0)
+    u.h = Os.window(if bar && u.quiet { 0x08200088u32 } else if bar { 0x00200008u32 } else { 0x10u32 }, m + TEXT, m + TEXT2, style, x.to_i32(), y.to_i32(), pw.to_i32(), ph.to_i32(), 0, 0, module, 0)
     if u.h == 0 { return false }
     u.bar = bar
     // Dark frame, round corners.
@@ -79,18 +88,13 @@ priv fn window_open(mut u: Ui, title: str, w: f64, h: f64, bar: bool) -> bool ne
     let_go(factory)
     if !good { return false }
     u.face_new()
-    u.sign_put(0u32)
     good
 }
 fn Ui.paint_frame(mut u: Ui) needs { Os, std.Unsafe } { if !u.bar { for (what, colour) in [(34u32, u.t.frame), (35u32, u.t.floor_bgr), (36u32, 0x00F0EAE6u32)] { put(u.c.m, colour); let _ = Os.frame(u.h, what, u.c.m, 4u32) } } }
 /// Takes over what was chosen in the settings.
 fn Ui.dress(mut u: Ui) needs { Os, std.Unsafe } { u.t = theme_of(u.conf.glass); if u.h != 0 { u.paint_frame() }; u.again = true }
-/// Takes the key that brings the program to the front. Windows calls Alt 1, Ctrl 2 and Shift 4.
-fn Ui.open_key_on(u: Ui) needs { Os } {
-    let _ = Os.hotkey_free(u.h, 2i32)
-    let k = u.conf.keys[0]
-    let _ = Os.hotkey(u.h, 2i32, 0x4000u32 | (if (k.with & 1u32) != 0u32 { 2u32 } else { 0u32 }) | (if (k.with & 2u32) != 0u32 { 4u32 } else { 0u32 }) | (if (k.with & 4u32) != 0u32 { 1u32 } else { 0u32 }), k.key)
-}
+/// Takes the key that brings the program to the front.
+fn Ui.open_key_on(u: Ui) needs { Os } { let _ = Os.hotkey_free(u.h, 2i32); let k = u.conf.keys[0]; let _ = Os.hotkey(u.h, 2i32, k.held(), k.key) }
 /// Fills the whole screen with the window, or gives it its place back.
 fn Ui.fill_screen(mut u: Ui, on: bool) needs { Os, std.Unsafe } {
     if on == u.full { return }
@@ -109,29 +113,20 @@ fn Ui.fill_screen(mut u: Ui, on: bool) needs { Os, std.Unsafe } {
     u.full = on
     u.again = true
 }
-/// The sign beside the clock: 0 puts it there, 1 changes it, 2 takes it away. It is red while something is recorded.
-fn Ui.sign_put(mut u: Ui, how: u32) needs { Os, std.Unsafe } {
+/// The red sign beside the clock while something is recorded. The copy that waits has one of its own.
+fn Ui.sign(mut u: Ui, on: bool) needs { Os, std.Unsafe } {
+    u.taping = on
     let m = u.c.m
-    let k: u64 = if u.taping { 1 } else { 0 }
-    if u.icons[k] == 0 {
-        let _ = put_text(m + TEXT, TEXT_ROOM, "${folder_of(own_path(m))}\\assets\\${if k == 1 { "recording" } else { "bloodscreen" }}.ico")
-        u.icons[k] = Os.icon(0, m + TEXT, 1u32, 16i32 * (u.k + 0.5).to_i32(), 16i32 * (u.k + 0.5).to_i32(), 0x10u32)
+    if u.icon == 0 {
+        let _ = put_text(m + TEXT, TEXT_ROOM, "${folder_of(own_path(m))}\\assets\\recording.ico")
+        let n = std.num.max(Os.metric(49i32), 16i32)
+        u.icon = Os.icon(0, m + TEXT, 1u32, n, n, 0x10u32)
     }
-    let a = m + LIST + 2048
-    wipe(a, 976)
-    put(a, 976u32)
-    put_long(a + 8, u.h)
-    put(a + 16, 1u32)
-    put(a + 20, 7u32)
-    put(a + 24, TRAY)
-    put_long(a + 32, u.icons[k])
-    let words = if u.taping { "Bloodscreen \u{2022} ${u.tr("Stop")} Ctrl+Shift+F9" } else { "Bloodscreen" }
-    let _ = put_text(a + 40, 120, words)
-    let _ = Os.tray(how, a)
+    put_sign(m, u.h, u.icon, "Bloodscreen \u{2022} ${u.tr("Stop")} Ctrl+Shift+F9", if on { 0u32 } else { 2u32 })
 }
 /// A message from Windows beside the clock, for what must be seen though the program is not in front.
 fn Ui.call_out(mut u: Ui, title: str, words: str) needs { Os, std.Unsafe } {
-    u.sign_put(1u32)
+    u.sign(true)
     let a = u.c.m + LIST + 2048
     // The sign as it is, and the message with it.
     put(a + 20, 23u32)
@@ -182,13 +177,13 @@ fn Ui.face_new(mut u: Ui) needs { Com, std.Unsafe } {
     let bitmap = u.c.bitmap_of(texture, if u.bar { 1u32 } else { 3u32 }, 3u32)
     u.face = Sheet { texture, bitmap, w: u.w_px(), h: u.h_px() }
 }
-fn Ui.shut(mut u: Ui) needs { Os, Com, std.Unsafe } { drop_sheet(mut u.face); let_go(u.visual); let_go(u.composed); let_go(u.composer); u.visual = 0; u.composed = 0; u.composer = 0; let_go(u.chain); u.chain = 0; if u.h != 0 { u.sign_put(2u32); let _ = Os.destroy(u.h); u.h = 0 } }
+fn Ui.shut(mut u: Ui) needs { Os, Com, std.Unsafe } { drop_sheet(mut u.face); let_go(u.visual); let_go(u.composed); let_go(u.composer); u.visual = 0; u.composed = 0; u.composer = 0; let_go(u.chain); u.chain = 0; if u.h != 0 { if u.taping { u.sign(false) }; u.sheet.close(); let _ = Os.destroy(u.h); u.h = 0 } }
 
 /// Fetches what happened since. Waits up to `ms` when there is nothing. A press and its end come one by one.
 fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
     let m = u.c.m
     if u.up { u.active = "" }
-    u.hit = false; u.up = false; u.twice = false; u.wheel = 0.0; u.keys.clear(); u.typed = ""; u.files.clear(); u.hotkey = false; u.tray_hit = 0
+    u.hit = false; u.up = false; u.twice = false; u.wheel = 0.0; u.sway = 0.0; u.keys.clear(); u.typed = ""; u.files.clear(); u.hotkey = false; u.tray_hit = 0
     if ms > 0u32 && !u.again { let _ = Os.wait(0u32, 0, ms, 0x1CFFu32, 4u32) }
     u.again = false
     let msg = m + LIST + 1024
@@ -199,11 +194,13 @@ fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
         let (lx, ly) = (short_of(lp), short_of(lp >> 16))
         if what == 0x12u32 { u.close = true }
         else if what == TRAY {
-            if lp == 0i64 { u.sign_put(0u32) }
+            if lp == 0i64 && u.taping { u.sign(true) }
             if lp == 0x202i64 { let _ = Os.show(u.h, 9i32); let _ = Os.to_front(u.h); u.again = true }
             if lp == 0x205i64 { u.tray_hit = 2 }
         }
-        else if what == TOLD { if (wp & 0xFFFF) == 0x10 { u.close = true } }
+        else if what == SNAPPED { u.snapped = wp + 1 }
+        else if what == GIVEN { u.given = wp }
+        else if what == TOLD { if (wp & 0xFFFF) == 0x10 { u.close = true }; if wp == 6 { u.pan = false } }
         else if what == 0x200u32 { u.x = lx / u.k; u.y = ly / u.k }
         else if what == 0x201u32 || what == 0x203u32 {
             u.x = lx / u.k; u.y = ly / u.k
@@ -213,9 +210,17 @@ fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
             break
         }
         else if what == 0x202u32 { u.x = lx / u.k; u.y = ly / u.k; u.up = u.down; u.down = false; let _ = Os.capture_end(); break }
+        // The wheel as a button takes hold of a picture.
+        else if what == 0x207u32 { u.x = lx / u.k; u.y = ly / u.k; u.mid = true; let _ = Os.capture(h) }
+        else if what == 0x208u32 { if u.mid { u.mid = false; let _ = Os.capture_end() } }
         else if what == 0x20Au32 { u.wheel = u.wheel + short_of((wp >> 16).to_i64()) / 120.0; u.ctrl = (wp & 8) != 0; u.shift = (wp & 4) != 0 }
-        else if what == 0x100u32 || what == 0x104u32 {
+        else if what == 0x20Eu32 { u.sway = u.sway + short_of((wp >> 16).to_i64()) / 120.0 }
+        // Alt let go. Windows would open the window's menu now, which this one does not have, and take no other key until it is closed.
+        else if (what == 0x101u32 || what == 0x105u32) && wp == 18 { u.pan = false }
+        // Of PrtSc Windows only tells that it was let go.
+        else if what == 0x100u32 || what == 0x104u32 || ((what == 0x101u32 || what == 0x105u32) && wp == 44) {
             u.ctrl = Os.key(17i32) < 0i16; u.shift = Os.key(16i32) < 0i16; u.alt = Os.key(18i32) < 0i16
+            if what == 0x104u32 && wp == 18 { u.pan = true }
             u.keys.push(wp.to_u32())
             let _ = Os.translate(msg)
             if what == 0x104u32 { let _ = Os.dispatch(msg) }
@@ -247,13 +252,11 @@ fn Ui.begin(mut u: Ui) needs { Os, Com, std.Unsafe } {
     u.c.place(0.0, 0.0, u.k)
 }
 fn Ui.end(mut u: Ui) needs { Os, Com, std.Unsafe } {
-    if u.tip != "" {
+    if u.floats { u.float_tip() }
+    else if u.tip != "" {
         let w = u.c.width(12.0, 400i32, u.tip) + 16.0
-        // On the low bar there is only room beside the pointer.
-        let low = u.tall < 100.0
-        let side = if u.x + w + 26.0 > u.w { u.x - w - 14.0 } else { u.x + 18.0 }
-        let x = if low { side } else { limit(u.x - w / 2.0, 4.0, std.f64.max(u.w - w - 4.0, 4.0)) }
-        let y = if low { limit(u.y - 12.0, 2.0, u.tall - 26.0) } else if u.y > u.tall - 60.0 { u.y - 34.0 } else { u.y + 22.0 }
+        let x = limit(u.x - w / 2.0, 4.0, std.f64.max(u.w - w - 4.0, 4.0))
+        let y = if u.y > u.tall - 60.0 { u.y - 34.0 } else { u.y + 22.0 }
         u.c.round(box(x, y, w, 24.0), 12.0, u.t.hole)
         u.c.round_edge(box(x + 0.5, y + 0.5, w - 1.0, 23.0), 11.5, 1.0, faint(u.t.bright, 0.38))
         u.c.write(box(x + 8.0, y, w, 24.0), 12.0, 400i32, 0i32, u.t.ink, u.tip)
@@ -262,7 +265,7 @@ fn Ui.end(mut u: Ui) needs { Os, Com, std.Unsafe } {
     let r = Com.c2(at(u.chain, CHAIN_PRESENT), u.chain, 1, 0)
     // The card was taken away, or its driver was renewed.
     if r == -2005270523i32 || r == -2005270521i32 { u.c.lost = true }
-    if u.active != "" || u.y >= 0.0 { let _ = Os.pointer_set(Os.pointer_load(0, u.pointer)) }
+    if u.active != "" || u.y >= 0.0 { if u.pointer == FIST && u.fist == 0 { u.fist = fist_read(u.c.m) }; let _ = Os.pointer_set(if u.pointer == FIST { u.fist } else if u.pointer == OWN { u.own } else { Os.pointer_load(0, u.pointer) }) }
     // What was just chosen is drawn right away, also above the place where it was pressed.
     if u.up || u.hit { u.again = true }
     if u.up { u.active = "" }
@@ -287,6 +290,27 @@ fn Ui.drag(mut u: Ui, id: str, b: Box, pointer: u64) -> bool {
     let on = u.active == id && (u.down || u.up)
     if on { u.pointer = pointer }
     on
+}
+/// A bar for moving about in something larger than its window. `at` and `seen` are parts of the whole. Gives the new place while it is dragged.
+fn Ui.scroll_bar(mut u: Ui, id: str, b: Box, across: bool, at: f64, seen: f64) -> Option<f64> needs { Com, std.Unsafe } {
+    let (long, mouse) = if across { (b.w, u.x - b.x) } else { (b.h, u.y - b.y) }
+    let thumb = std.f64.min(std.f64.max(long * seen, 32.0), long)
+    let (travel, rest) = (std.f64.max(long - thumb, 0.001), std.f64.max(1.0 - seen, 0.0001))
+    let place = limit(at / rest, 0.0, 1.0) * travel
+    let out: Option<f64> = .None
+    let on = u.drag(id, b, 32512)
+    if on {
+        // Pressed beside the handle, that comes to the pointer.
+        if u.hit { u.gx = if mouse >= place && mouse <= place + thumb { mouse - place } else { thumb / 2.0 } }
+        place = limit(mouse - u.gx, 0.0, travel)
+        out = .Some(place / travel * rest)
+    }
+    let lit = on || (u.over(b) && u.active == "")
+    u.c.round(b, 5.0, u.t.hollow)
+    let n = if lit { 1.0 } else { 2.0 }
+    let h = if across { box(b.x + place + n, b.y + n, thumb - n * 2.0, b.h - n * 2.0) } else { box(b.x + n, b.y + place + n, b.w - n * 2.0, thumb - n * 2.0) }
+    u.c.round(h, 5.0 - n, faint(u.t.ink, if on { 0.85 } else if lit { 0.65 } else { 0.42 }))
+    out
 }
 fn Ui.key(u: Ui, k: u32) -> bool { for x in u.keys { if x == k { return true } }; false }
 
@@ -317,15 +341,16 @@ fn Ui.pool(mut u: Ui, b: Box, r: f64) needs { Com, std.Unsafe } {
 /// A frame just inside a shape with corners of radius `r`. Corners share their middle: what lies `n` further in is `n` less round.
 fn Ui.ring(mut u: Ui, b: Box, r: f64, width: f64, colour: u32) needs { Com, std.Unsafe } { let n = width / 2.0; u.c.round_edge(b.shrink(n), r - n, width, colour) }
 
-/// `kind`: 0 quiet, 1 raised, 2 the main one, 3 chosen.
+/// `kind`: 0 quiet, 1 raised, 2 the main one, 3 chosen, 4 chosen with its ground drawn already.
 fn Ui.button(mut u: Ui, id: str, b: Box, icon: u32, label: str, kind: u64) -> bool needs { Com, std.Unsafe } {
     let used = u.press(id, b)
     let label = if label == "" { "" } else { u.tr(label) }
     if icon == 0u32 && label != "" { label = u.c.fit(13.0, 500i32, b.w - 8.0, label) }
     let warm: f64 = if u.over(b) { if u.active == id { 0.2 } else { 0.1 } } else { 0.0 }
-    let base = if kind == 0 { 0x00ffffffu32 } else if kind == 1 { u.t.raised } else if kind == 2 { u.t.main } else { u.t.chosen }
-    let r = std.f64.min(b.h / 2.0, b.w / 2.0)
-    if kind == 0 { if warm > 0.0 { u.c.round(b, r, faint(0xffffffffu32, warm)) } } else { u.c.round(b, r, mix(base, 0xffffffffu32, warm)) }
+    let bare = kind == 0 || kind == 4
+    let base = if bare { 0x00ffffffu32 } else if kind == 1 { u.t.raised } else if kind == 2 { u.t.main } else { u.t.chosen }
+    let r = std.f64.min(u.curve, std.f64.min(b.h / 2.0, b.w / 2.0))
+    if bare { if warm > 0.0 && kind == 0 { u.c.round(b, r, faint(0xffffffffu32, warm)) } } else { u.c.round(b, r, mix(base, 0xffffffffu32, warm)) }
     // Fresh blood shines.
     if kind == 2 && b.w > r * 2.0 { u.c.round(box(b.x + r * 0.7, b.y + 2.5, b.w - r * 1.4, 1.5), 0.75, 0x70ffe0dcu32) }
     let ink = if kind == 0 { mix(u.t.dim, u.t.ink, if warm > 0.0 { 1.0 } else { 0.4 }) } else { u.t.ink }
@@ -341,7 +366,18 @@ fn Ui.button(mut u: Ui, id: str, b: Box, icon: u32, label: str, kind: u64) -> bo
     used
 }
 /// A button with only a sign, explained when the pointer rests on it.
-fn Ui.tool(mut u: Ui, id: str, b: Box, icon: u32, about: str, kind: u64) -> bool needs { Com, std.Unsafe } { if u.over(b) && !u.down { u.tip = u.tr(about) }; u.button(id, b, icon, "", kind) }
+fn Ui.tool(mut u: Ui, id: str, b: Box, icon: u32, about: str, kind: u64) -> bool needs { Com, std.Unsafe } { u.hint(b, about); u.button(id, b, icon, "", kind) }
+/// Explains a place while the pointer rests on it.
+fn Ui.hint(mut u: Ui, b: Box, about: str) { if u.over(b) && !u.down { u.tip = u.tr(about); u.tip_at = b } }
+/// Whether the pointer really is on the window. Windows does not tell when it leaves, so what it rested on is forgotten here.
+fn Ui.pointed(mut u: Ui) -> bool needs { Os, std.Unsafe } {
+    let m = u.c.m
+    let _ = Os.pointer(m + OUT)
+    let o = u.outer()
+    if o.has(get_i(m + OUT), get_i(m + OUT + 4)) { return true }
+    if u.x >= 0.0 && !u.down { u.x = -1.0; u.y = -1.0; u.again = true }
+    false
+}
 fn Ui.label(mut u: Ui, b: Box, text: str) needs { Com, std.Unsafe } { let text = u.tr(text); let text = u.c.fit(12.0, 400i32, b.w, text); u.c.write(b, 12.0, 400i32, 0i32, u.t.dim, text) }
 
 /// This text in the chosen language. What stands in brackets at its end is kept.

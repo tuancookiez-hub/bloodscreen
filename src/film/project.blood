@@ -20,6 +20,9 @@ struct Look {
     aspect: str = "16:9", cam_layout: str = "picture-in-picture", cam_shape: str = "rectangle", cam_mirror: bool = false, cam_shrink: bool = true, cam_size: f64 = 25.0, cam_at: Option<(f64, f64)> = .None
     quality: str = "good", format: str = "mp4", gif_rate: f64 = 15.0, gif_loop: bool = true, gif_size: str = "medium"
     theme: str = "default", pointer: bool = true, pointer_size: f64 = 3.0, smooth: f64 = 0.67, pointer_streak: f64 = 0.35, bounce: f64 = 2.5, keep_in: bool = false
+    // How clicks are shown: "ring", "spot" or "off".
+    clicks: str = "ring", click_ink: str = "#E5383B", click_size: f64 = 1.0
+    // Where the recording is divided without anything being cut out, in milliseconds.
 }
 struct Project { video: str, webcam: str = "", capture: str = "", look: Look = Look {} }
 
@@ -143,6 +146,11 @@ priv fn read_look(c: std.json.Cursor) -> Look fails { std.json.Bad } {
         l.pointer_streak = limit(b.f64_or("cursorMotionBlur", 0.35)?, 0.0, 1.0)
         l.bounce = limit(b.f64_or("cursorClickBounce", 2.5)?, 0.0, 5.0)
         l.keep_in = b.bool_or("cursorClipToBounds", false)?
+        let how = b.str_or("clickStyle", "ring")?
+        if how == "spot" || how == "off" { l.clicks = how }
+        let ink = b.str_or("clickColor", l.click_ink)?
+        if ink.starts_with("#") { l.click_ink = ink }
+        l.click_size = limit(b.f64_or("clickSize", 1.0)?, 0.3, 3.0)
     }
     l
 }
@@ -205,7 +213,7 @@ priv fn write_project(p: Project) -> str {
         "\"zoomRegions\": ${joined(zooms)}", "\"autoZoomEnabled\": ${l.wand}", "\"autoFocusAll\": ${l.follow_all}", "\"trimRegions\": ${joined(cuts)}", "\"speedRegions\": ${joined(paces)}", "\"annotationRegions\": ${joined(notes)}"
         "\"aspectRatio\": ${js(l.aspect)}", "\"webcamLayoutPreset\": ${js(l.cam_layout)}", "\"webcamMaskShape\": ${js(l.cam_shape)}", "\"webcamMirrored\": ${l.cam_mirror}", "\"webcamReactiveZoom\": ${l.cam_shrink}", "\"webcamSizePreset\": ${num(l.cam_size)}", "\"webcamPosition\": $place"
         "\"exportQuality\": ${js(l.quality)}", "\"exportFormat\": ${js(l.format)}", "\"gifFrameRate\": ${num(l.gif_rate)}", "\"gifLoop\": ${l.gif_loop}", "\"gifSizePreset\": ${js(l.gif_size)}", "\"cursorTheme\": ${js(l.theme)}"
-        "\"bloodscreen\": { \"cursorShow\": ${l.pointer}, \"cursorSize\": ${num(l.pointer_size)}, \"cursorSmoothing\": ${num(l.smooth)}, \"cursorMotionBlur\": ${num(l.pointer_streak)}, \"cursorClickBounce\": ${num(l.bounce)}, \"cursorClipToBounds\": ${l.keep_in} }"
+        "\"bloodscreen\": { \"cursorShow\": ${l.pointer}, \"cursorSize\": ${num(l.pointer_size)}, \"cursorSmoothing\": ${num(l.smooth)}, \"cursorMotionBlur\": ${num(l.pointer_streak)}, \"cursorClickBounce\": ${num(l.bounce)}, \"cursorClipToBounds\": ${l.keep_in}, \"clickStyle\": ${js(l.clicks)}, \"clickColor\": ${js(l.click_ink)}, \"clickSize\": ${num(l.click_size)} }"
     ]
     "{\n  \"version\": 2,\n  \"media\": {\n    $media\n  },\n  \"editor\": {\n    ${std.text.join(e, ",\n    ")}\n  }\n}\n"
 }

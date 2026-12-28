@@ -3,30 +3,51 @@ namespace bloodscreen
 
 /// The whole program. `file` is what it was opened with, or empty.
 priv fn app(file: str) -> u8 needs { Os, Com, std.Unsafe } {
-    let next = if file == "--shown" { "" } else { file.clone() }
-    let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
+    let next = if file == "--shown" || file == "--bar" { "" } else { file.clone() }
+    let m = Os.memory(BIG)
+    // One bar is enough: the one that is there comes to the front.
+    if next == "" && file != "--shown" {
+        let _ = put_text(m + TEXT, 100, "BloodscreenWindow")
+        let _ = put_text(m + TEXT2, 100, "Bloodscreen")
+        let h = Os.find(m + TEXT, m + TEXT2)
+        if h != 0 && (Os.window_style(h, -16i32) & 0x80000000i64) != 0i64 { let _ = Os.show(h, 5i32); let _ = Os.to_front(h); return 0u8 }
+    }
+    let c = match card_open(next == "", m) { .Ok(c) => c, .Err(_) => { return 1u8 } }
     let u = Ui { c, shown: file == "--shown" }
     u.conf = conf_read(u.c.m)
     u.t = theme_of(u.conf.glass)
-    let m = u.c.m
+    // The copy that waits for the screenshot key stays when this one ends.
+    tray_ready(m)
     let _ = Os.finer_time(1u32)
-    loop {
-        if next == "" { next = run_bar(mut u); if next == "" { return 0u8 } }
+    while next != "quit" {
+        if next == "" || next == "bar" {
+            // The bar draws without the graphics card. A program that has used it never gets rid of its driver, so a fresh one takes over.
+            if !u.c.light { let p = start_copy(m, "--bar"); if p != 0 { let _ = Os.close_handle(p); return 0u8 } }
+            next = run_bar(mut u)
+            if next == "" { break }
+            continue
+        }
+        if u.c.light { u.c.close(); match card_open(false, m) { .Ok(c) => { u.c = c }, .Err(_) => { return 1u8 } } }
         match session_open(mut u.c, next) {
             .Ok(s) => { next = run_editor(mut u, editor_new(move s)) }
             .Err(e) => { let _ = tell(m, 0, e, 0x30u32); next = "" }
         }
-        if next == "quit" { return 0u8 }
-        if next == "bar" { next = "" }
     }
+    tray_leave(m)
+    0u8
 }
 priv const FILES: str = "Recordings and projects|*.mp4;*.mov;*.mkv;*.webm;*.avi;*.openscreen|"
 /// Gives the file to edit, or nothing when the program shall end.
 priv fn run_bar(mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
     let m = u.c.m
     let b = bar_read(m)
+    b.small = u.conf.small
+    b.length = b.usual()
+    u.curve = 9.0
+    u.floats = true
     u.dress()
-    if !window_open(mut u, "Bloodscreen", if u.conf.tall { 64.0 } else { BAR_W }, if u.conf.tall { TALL_H } else { BAR_H }, true) { return "" }
+    if !window_open(mut u, "Bloodscreen", b.length, BAR_WIDE, true) { return "" }
+    b.come_back(mut u)
     // It is not in the recording.
     if !u.shown { let _ = Os.hide_from_capture(u.h, 0x11u32) }
     b.screens(m)
@@ -37,41 +58,40 @@ priv fn run_bar(mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
     let out = ""
     u.close = false
     loop {
-        if u.stale || u.again || b.board.len() > 0 || b.count_to > 0.0 {
+        let carried = u.active == "carry" && (u.down || u.up)
+        if carried { b.follow(mut u) }
+        let (moves, tape) = (b.moves(m), b.board.len() > 0)
+        // Carried it looks the same, so that it keeps up with the pointer.
+        if u.again || moves || tape || b.count_to > 0.0 || (u.stale && (!carried || u.up)) {
             let wish = b.show(mut u)
             if wish == 3 { u.close = true }
             if wish == 2 { if ask_file(m, u.h, false, FILES, "", film_folder(m), "") is .Some(f) { out = f; break } }
         }
-        if b.count_to > 0.0 && now_s(m) >= b.count_to { b.count_to = 0.0; b.start(mut u); u.again = true }
-        if u.taping != (b.board.len() > 0) { u.taping = b.board.len() > 0; u.sign_put(1u32) }
+        b.count(mut u)
+        if u.taping != (b.board.len() > 0) { u.sign(!u.taping) }
         if u.tray_hit == 2 {
-            u.tray_hit = 0
-            if b.board.len() > 0 {
-                let n = u.menu(["Stop", if b.board[0].get(PAUSED) == 1 { "Go on" } else { "Pause" }, "Open"])
-                if n == 1 { b.order(1) }
-                if n == 2 { b.rest() }
-                if n == 3 { let _ = Os.show(u.h, 9i32) }
-            } else {
-                let n = u.menu(["Open", "Record", "Quit"])
-                if n == 1 { let _ = Os.show(u.h, 9i32) }
-                if n == 2 { let _ = Os.show(u.h, 9i32); b.press(mut u) }
-                if n == 3 { u.close = true }
-            }
+            let n = u.menu(["Stop", if b.board.len() > 0 && b.board[0].get(PAUSED) == 1 { "Go on" } else { "Pause" }, "Open"])
+            if b.board.len() > 0 { if n == 1 { b.order(1) }; if n == 2 { b.rest() } }
+            if n == 3 { let _ = Os.show(u.h, 9i32) }
         }
         b.warn(mut u)
         let film = b.watch(mut u)
+        b.fit(mut u)
         if film != "" { out = film; break }
         if u.close {
             // Closing during a recording ends and keeps it.
             if b.board.len() > 0 { b.order(1); u.close = false } else { break }
         }
-        u.news(if b.board.len() > 0 || b.count_to > 0.0 { 50u32 } else { 1000u32 })
+        // Under the pointer it looks now and then whether that has left.
+        let hover = u.x >= 0.0 && !u.down
+        u.news(if b.moves(m) { 8u32 } else if b.board.len() > 0 || b.count_to > 0.0 { 50u32 } else if hover { 150u32 } else { 1000u32 })
+        if hover && !u.hit && !u.up { let _ = u.pointed() }
         if u.files.len() > 0 { out = u.files[0].clone(); break }
     }
+    b.note(u)
     b.keep(m)
-    u.taping = false
-    for t in b.thumbs { let _ = Os.thumb_end(t) }
-    for t in b.looks { let_go(t) }
+    b.drop_looks()
+    u.floats = false
     u.shut()
     out
 }
@@ -79,6 +99,7 @@ priv fn run_bar(mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
 priv fn run_editor(mut u: Ui, move e: Editor) -> str needs { Os, Com, std.Unsafe } {
     let m = u.c.m
     let e = e
+    u.curve = 99.0
     if !window_open(mut u, "Bloodscreen", 1440.0, 900.0, false) { return "quit" }
     let _ = Os.show(u.h, 5i32)
     let _ = Os.to_front(u.h)
@@ -90,10 +111,11 @@ priv fn run_editor(mut u: Ui, move e: Editor) -> str needs { Os, Com, std.Unsafe
     let first = true
     let (grew, seen) = (false, 0.0f64)
     loop {
-        if u.tray_hit == 2 { u.tray_hit = 0; let n = u.menu(["Open", "Quit"]); if n == 1 { let _ = Os.show(u.h, 9i32); let _ = Os.to_front(u.h) }; if n == 2 { u.close = true } }
         let playing = e.go(m)
         let watched = e.watch(m)
         let growing = e.waves(m)
+        // Both have to run: the strip fetches a picture each time.
+        if e.fill_strip(mut u) { growing = true }
         if growing != grew || (growing && now_s(m) > seen + 0.25) { grew = growing; seen = now_s(m); u.stale = true }
         let busy = e.hearing(m, u.conf) || watched
         if u.stale || u.again || playing || busy || !e.drawn || e.said != "" {

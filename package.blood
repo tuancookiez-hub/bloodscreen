@@ -1,18 +1,19 @@
 Package {
     name: "bloodscreen"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "bloodscreen.main"
-    // Only Windows' own libraries, and no C. urlmon fetches a Google font when the user adds one, and nothing else.
+    // Only Windows' own libraries, and no C. urlmon fetches a Google font when the user adds one, wininet the speech model when
+    // captions are first asked for, and nothing else goes online.
     ffi: Ffi {
         symbols: [
-            "@indirect", "AppendMenuW", "BeginUpdateResourceW", "ChooseColorW", "CloseClipboard", "CloseHandle", "CoCreateInstance", "CoInitializeEx", "CoTaskMemAlloc", "CoTaskMemFree", "CreateCompatibleDC",
+            "@indirect", "AppendMenuW", "BCryptGenRandom", "BCryptHash", "BeginUpdateResourceW", "CallNextHookEx", "GetAsyncKeyState", "SetWindowsHookExW", "UnhookWindowsHookEx", "InternetCloseHandle", "InternetOpenUrlW", "InternetOpenW", "InternetReadFile", "ChooseColorW", "CloseClipboard", "CloseHandle", "CoCreateInstance", "CoInitializeEx", "CoTaskMemAlloc", "CoTaskMemFree", "CreateCompatibleDC",
             "CreateDIBSection", "CreateDirect3D11DeviceFromDXGIDevice", "CreateDirectoryW", "CreateFileMappingW", "CreateFileW", "CreatePopupMenu", "CreateProcessW", "CreateStreamOnHGlobal",
             "CreateWindowExW", "D2D1CreateFactory", "D3D11CreateDevice", "DCompositionCreateDevice", "DWriteCreateFactory", "DefWindowProcW", "DeleteDC", "DeleteFileW", "DeleteObject", "DestroyMenu", "DestroyWindow",
             "DispatchMessageW", "DragAcceptFiles", "DragFinish", "DragQueryFileW", "DrawIconEx", "DwmGetWindowAttribute", "DwmQueryThumbnailSourceSize", "DwmRegisterThumbnail",
             "DwmSetWindowAttribute", "DwmUnregisterThumbnail", "DwmUpdateThumbnailProperties", "EmptyClipboard", "EndUpdateResourceW", "EnumDisplayMonitors",
             "GetAsyncKeyState", "GetClientRect", "GetClipboardData", "GetCurrentProcessId", "GetCurrentThreadId",
             "GetCursorInfo", "GetCursorPos", "GetDC", "GetDpiForMonitor", "GetFileAttributesW", "GetFileSizeEx", "GetHGlobalFromStream", "GetIconInfo",
-            "GetKeyState", "GetLastError", "GetModuleFileNameW", "GetModuleHandleW", "GetMonitorInfoW", "GetObjectW", "GetOpenFileNameW", "GetSaveFileNameW",
+            "GetKeyState", "GetLastError", "GetModuleFileNameW", "GetModuleHandleW", "LoadLibraryW", "GetProcAddress", "CreateBitmap", "CreateIconIndirect", "GetMonitorInfoW", "GetObjectW", "GetOpenFileNameW", "GetSaveFileNameW",
             "GetSystemTimeAsFileTime", "GetTopWindow", "GetWindow", "GetWindowLongPtrW", "GetWindowRect", "GetWindowThreadProcessId", "GlobalAlloc",
             "GlobalLock", "GlobalSize", "GlobalUnlock", "InternalGetWindowText", "IsIconic", "IsWindow", "IsWindowVisible", "LoadCursorW", "LoadImageW", "MFCreateAttributes",
             "MFCreateDXGIDeviceManager", "MFCreateMediaType", "MFCreateMemoryBuffer", "MFCreateSample", "MFCreateSinkWriterFromURL", "MFCreateSourceReaderFromMediaSource",
@@ -21,9 +22,12 @@ Package {
             "QueryPerformanceFrequency", "ReadFile", "RegisterClassExW", "RegisterHotKey", "ReleaseCapture", "ReleaseDC", "RoGetActivationFactory", "SHGetKnownFolderPath",
             "SelectObject", "SendMessageW", "SetCapture", "SetClipboardData", "SetCursor", "SetForegroundWindow", "SetProcessDpiAwarenessContext", "SetStretchBltMode",
             "SetWindowDisplayAffinity", "SetWindowLongPtrW", "SetWindowPos", "ShellExecuteW", "Shell_NotifyIconW", "ShowWindow", "Sleep", "StretchBlt", "TrackPopupMenu",
-            "TranslateMessage", "URLDownloadToFileW", "UnmapViewOfFile", "UnregisterHotKey", "UpdateResourceW", "UrlMkSetSessionOption", "WaitForSingleObject", "WindowsCreateString", "WindowsDeleteString", "WriteFile", "bs_monitor", "bs_window",
+            "TranslateMessage", "UpdateLayeredWindow", "URLDownloadToFileW", "UnmapViewOfFile", "UnregisterHotKey", "UpdateResourceW", "UrlMkSetSessionOption", "WaitForSingleObject", "WindowsCreateString", "WindowsDeleteString", "WriteFile", "bs_monitor", "bs_window", "bs_keys",
+            "AllowSetForegroundWindow", "BitBlt", "CreateFontIndirectW", "DestroyCursor", "DrawTextW", "FindWindowW", "FindWindowExW", "GdiAlphaBlend", "GdiFlush", "GetLocalTime", "GetSystemMetrics", "GlobalFree", "PostMessageW", "RegDeleteKeyValueW", "RegGetValueW", "RegSetKeyValueW", "SetBkMode", "SetTextColor",
             "memmove", "timeBeginPeriod",
         ]
-        windows: Link { libs: ["user32", "kernel32", "gdi32", "shell32", "ole32", "dwmapi", "d3d11", "d2d1", "dwrite", "dcomp", "runtimeobject", "shcore", "winmm", "comdlg32", "mf", "mfplat", "mfreadwrite", "mfuuid", "urlmon"] }
+        windows: Link { libs: ["user32", "kernel32", "gdi32", "shell32", "ole32", "dwmapi", "d3d11", "d2d1", "dwrite", "dcomp", "runtimeobject", "shcore", "winmm", "comdlg32", "mf", "mfplat", "mfreadwrite", "mfuuid", "urlmon", "wininet", "bcrypt", "advapi32"],
+            // Loaded when first used, so that the copy that only waits for a key stays small.
+            ld_flags: ["-Wl,/DELAYLOAD:WININET.dll", "-Wl,/DELAYLOAD:bcrypt.dll", "-Wl,/DELAYLOAD:dwmapi.dll", "-Wl,/DELAYLOAD:d3d11.dll", "-Wl,/DELAYLOAD:d2d1.dll", "-Wl,/DELAYLOAD:DWrite.dll", "-Wl,/DELAYLOAD:dcomp.dll", "-Wl,/DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll", "-Wl,/DELAYLOAD:api-ms-win-core-winrt-string-l1-1-0.dll", "-Wl,/DELAYLOAD:WINMM.dll", "-Wl,/DELAYLOAD:COMDLG32.dll", "-Wl,/DELAYLOAD:MF.dll", "-Wl,/DELAYLOAD:MFPlat.DLL", "-Wl,/DELAYLOAD:MFReadWrite.dll", "-Wl,/DELAYLOAD:urlmon.dll"] }
     }
 }

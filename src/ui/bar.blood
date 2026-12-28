@@ -1,18 +1,35 @@
-/// The small bar one records with, and the program around bar and editor.
+/// The small bar for films and screenshots: what is on it, and what its buttons do. Where it is and how it turns is in `place`.
 namespace bloodscreen
 
 struct Choice { window: bool = false, handle: u64 = 0, name: str = "", place: Box = Box {} }
 /// What the recorder can lose: its place on the board, how long it was missed, the warning, its name, and a word for the bar.
 priv const LOSSES: [(u64, u64, str, str, str); 2] = [(PC_GONE, PC_MISSED, "The computer's sound is not being recorded.", "The computer's sound", "Sound is missing"), (MIC_GONE, MIC_MISSED, "Your microphone is not being recorded.", "The microphone", "Microphone is missing")]
 struct Bar {
+    // What is chosen.
     sound: bool = true, mic: bool = false, cam: bool = false, mic_id: str = "", cam_id: str = "", pointer: bool = false
-    pick: Choice = Choice {}, open: u64 = 0, list: Vec<Choice> = [], looks: Vec<u64> = [], thumbs: Vec<u64> = [], mics: Vec<(str, str)> = [], cams: Vec<(str, str)> = []
-    board: Vec<Board> = [], job: u64 = 0, cam_job: u64 = 0, video: str = "", cam_video: str = "", said: str = "", gone_at: [f64; 2] = [0.0f64; 2], stopping: bool = false, anew: bool = false, count_to: f64 = 0.0, scroll: f64 = 0.0
+    shots: bool = false, kind: u64 = AREA, delay: u64 = 0, shot: ShotConf = ShotConf {}, asks: bool = false, auto: bool = false, pick: Choice = Choice {}
+    // Its place and length. `ox` and `oy` are its corner in the window, `anchor` what the open panel belongs to.
+    spot: str = "", small: bool = false, length: f64 = NORMAL, ox: f64 = 0.0, oy: f64 = 0.0, panel: Box = Box {}, anchor: f64 = 0.0
+    // When it last changed between film and screenshot, and from where.
+    changed: f64 = -10.0, from: f64 = 1.0
+    // What is open beside it.
+    open: u64 = 0, list: Vec<Choice> = [], looks: Vec<u64> = [], thumbs: Vec<u64> = [], mics: Vec<(str, str)> = [], cams: Vec<(str, str)> = [], scroll: f64 = 0.0
+    // The recording.
+    board: Vec<Board> = [], job: u64 = 0, cam_job: u64 = 0, video: str = "", cam_video: str = "", said: str = "", gone_at: [f64; 2] = [0.0f64; 2], stopping: bool = false, anew: bool = false, count_to: f64 = 0.0, shoot: bool = false
 }
-priv const BAR_W: f64 = 912.0
-priv const BAR_H: f64 = 64.0
-priv const TALL_H: f64 = 530.0
-priv const PICK_H: f64 = 420.0
+/// What can be open beside the bar.
+priv const SOURCES: u64 = 1
+priv const MICS: u64 = 2
+priv const CAMS: u64 = 3
+priv const SETTINGS: u64 = 4
+priv const CLOCK: u64 = 5
+
+/// How round the pieces of the bar are. What lies 9 further in is 9 less round.
+priv const CURVE: f64 = 18.0
+/// How long the bar takes to change, in seconds.
+priv const TURN: f64 = 0.28
+priv const SNAP_KINDS: [(f64, f64, u32, str, str); 4] = [(259.0, 70.0, 0xE7A8u32, "Area", "Drag over what you want"), (333.0, 88.0, 0xE737u32, "Window", "Click a window"), (425.0, 84.0, 0xE7F4u32, "Screen", "This whole screen, at once"), (513.0, 108.0, 0xEE56u32, "Free shape", "Draw around what you want")]
+priv const DELAYS: [(u64, str); 4] = [(0, "No delay"), (3, "3 seconds"), (5, "5 seconds"), (10, "10 seconds")]
 
 /// What was set the last time, one line each.
 priv fn bar_read(m: u64) -> Bar needs { Os, std.Unsafe } {
@@ -25,13 +42,17 @@ priv fn bar_read(m: u64) -> Bar needs { Os, std.Unsafe } {
             if k == "mic" { b.mic = v == "true" }
             if k == "cam" { b.cam = v == "true" }
             if k == "pointer" { b.pointer = v == "true" }
+            if k == "shots" { b.shots = v == "true" }
+            if k == "kind" { b.kind = std.num.min(std.num.parse_u64(v) ?? 0, FREE) }
+            if k == "place" { b.spot = v.clone() }
+            if k == "delay" { b.delay = std.num.min(std.num.parse_u64(v) ?? 0, 10) }
             if k == "mic_id" { b.mic_id = v.clone() }
             if k == "cam_id" { b.cam_id = v }
         }
     }
     b
 }
-fn Bar.keep(b: Bar, m: u64) needs { Os, std.Unsafe } { let s = "sound=${b.sound}\nmic=${b.mic}\ncam=${b.cam}\npointer=${b.pointer}\nmic_id=${b.mic_id}\ncam_id=${b.cam_id}\n"; let _ = write_words(m, "${data_folder(m)}\\settings.txt", s) }
+fn Bar.keep(b: Bar, m: u64) needs { Os, std.Unsafe } { let s = "sound=${b.sound}\nmic=${b.mic}\ncam=${b.cam}\npointer=${b.pointer}\nmic_id=${b.mic_id}\ncam_id=${b.cam_id}\nshots=${b.shots}\nkind=${b.kind}\ndelay=${b.delay}\nplace=${b.spot}\n"; let _ = write_words(m, "${data_folder(m)}\\settings.txt", s) }
 
 /// The folder for recordings: Videos\Bloodscreen.
 priv fn film_folder(m: u64) -> str needs { Os, std.Unsafe } { let f = known_folder(m, (0x455B99B518989B1Du64, 0xFCDDE4747CAB1C84u64)); if f == "" { return data_folder(m) }; f = "$f\\Bloodscreen"; make_folder(m, f); f }
@@ -41,26 +62,15 @@ fn Bar.screens(mut b: Bar, m: u64) needs { Os, std.Unsafe } {
     let n = 0u64
     for s in screens(m) { n = n + 1; b.list.push(Choice { handle: s.0, name: "Screen $n", place: s.1 }) }
 }
-/// Makes the bar high enough for the list above it, and small again.
+/// Opens a panel beside the bar, or closes it with 0. The bar stays where the user put it.
 fn Bar.unfold(mut b: Bar, mut u: Ui, what: u64) needs { Os, Com, std.Unsafe } {
     let m = u.c.m
-    for t in b.thumbs { let _ = Os.thumb_end(t) }
-    for t in b.looks { let_go(t) }
-    b.thumbs.clear()
-    b.looks.clear()
+    b.drop_looks()
     b.scroll = 0.0
-    let _ = Os.outer(u.h, m + LIST)
-    let (l, r, low) = (get_i(m + LIST), get_i(m + LIST + 8), get_i(m + LIST + 12))
-    let h = (std.f64.round((if what == 0 { BAR_H } else if what == 1 { PICK_H } else { 250.0 }) * u.k)).to_i32()
-    // A tall bar lies down while a list is open. The lower right corner stays, unless it would leave the screen.
-    let w = (std.f64.round((if u.conf.tall && what == 0 { 64.0 } else { BAR_W }) * u.k)).to_i32()
-    if u.conf.tall && what == 0 { h = (std.f64.round(TALL_H * u.k)).to_i32() }
-    let area = bounds_of(m, Os.monitor_of(u.h, 2u32), false)
-    let left = limit((r - w).to_f64(), area.x, area.x + area.w - w.to_f64()).to_i32()
-    let top = limit((low - h).to_f64(), area.y, area.y + area.h - h.to_f64()).to_i32()
-    let _ = Os.place(u.h, -1i64, left, top, w, h, 0x10u32)
+    b.ask_key(u, false)
+    let p = b.corner(u)
     b.open = what
-    if what == 1 {
+    if what == SOURCES {
         b.screens(m)
         for w in windows_open(m) { b.list.push(Choice { window: true, handle: w.0, name: w.1.clone(), place: w.2 }) }
         for c in b.list {
@@ -68,9 +78,18 @@ fn Bar.unfold(mut b: Bar, mut u: Ui, what: u64) needs { Os, Com, std.Unsafe } {
             else { b.looks.push(screen_look(mut u.c, c.place)); b.thumbs.push(0) }
         }
     }
-    if what == 2 { b.mics = microphones(m) }
-    if what == 3 { b.cams = cameras(m) }
-    u.stale = true
+    if what == MICS { b.mics = microphones(m) }
+    if what == CAMS { b.cams = cameras(m) }
+    if what == SETTINGS { b.shot = shot_conf(m); b.auto = starts_with_windows(m) }
+    b.lay(mut u, p.0, p.1)
+}
+/// Begins or ends to wait for a new shortcut.
+fn Bar.ask_key(mut b: Bar, u: Ui, on: bool) needs { Os, std.Unsafe } { if on == b.asks { return }; b.asks = on; tray_read(u.c.m, on); if on { let _ = Os.to_front(u.h) } }
+fn Bar.drop_looks(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    for t in b.thumbs { let _ = Os.thumb_end(t) }
+    for t in b.looks { let_go(t) }
+    b.thumbs.clear()
+    b.looks.clear()
 }
 /// A small picture of a screen as it is now.
 priv fn screen_look(mut c: Card, p: Box) -> u64 needs { Os, Com, std.Unsafe } {
@@ -160,136 +179,286 @@ fn Bar.watch(mut b: Bar, mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
 /// Ends the recording: 1 keeps it, 2 throws it away.
 fn Bar.order(mut b: Bar, what: i64) needs { std.Unsafe } { b.board[0].set(ORDER, what); b.stopping = true }
 fn Bar.rest(b: Bar) needs { std.Unsafe } { let p = b.board[0].get(PAUSED); b.board[0].set(PAUSED, 1 - p) }
-/// Lets Windows move the window with the mouse. The picture must be ended before.
-fn Ui.carry(mut u: Ui) needs { Os, Com, std.Unsafe } { let _ = u.c.end(); let _ = Os.capture_end(); u.down = false; let _ = Os.send(u.h, 0xA1u32, 2, 0i64); u.again = true }
 fn Ui.other_look(mut u: Ui) needs { Os, std.Unsafe } { u.conf.glass = !u.conf.glass; u.conf.keep(u.c.m); u.dress() }
-priv fn show_films(m: u64) needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, film_folder(m)); let _ = Os.run_file(0, 0, m + TEXT, 0, 0, 1i32) }
-/// Record was pressed: counts three seconds, or gives that up again.
-fn Bar.press(mut b: Bar, mut u: Ui) needs { Os, Com, std.Unsafe } { if b.count_to > 0.0 { b.count_to = 0.0 } else if u.conf.count { b.count_to = now_s(u.c.m) + 3.0 } else { b.start(mut u) } }
-fn Bar.record_word(b: Bar, m: u64) -> str needs { Os, std.Unsafe } { if b.count_to > 0.0 { "${std.f64.ceil(limit(b.count_to - now_s(m), 0.01, 3.0)).to_u64()}" } else { "Record" } }
-/// The bar standing up: signs only.
-fn Bar.show_tall(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
-    let (wish, m) = (0u64, u.c.m)
-    u.begin()
-    let on = b.board.len() > 0
-    u.pool(box(5.0, 6.0, 54.0, if on { 272.0 } else { u.tall - 12.0 }), 27.0)
-    let at = 15.0
-    let next = 0u64
-    if on {
-        let paused = b.board[0].get(PAUSED) == 1
-        u.c.dot(32.0, 30.0, 7.0, if paused { u.t.dim } else { u.t.bright })
-        let t = clock_text(b.board[0].get(LASTED).to_f64())
-        u.c.write(box(5.0, 42.0, 54.0, 20.0), 12.0, 600i32, 1i32, u.t.ink, t)
-        if !b.stopping {
-            if u.tool("pause", box(14.0, 74.0, 36.0, 36.0), if paused { 0xE768u32 } else { 0xE769u32 }, "Pause", 1) { b.rest() }
-            if u.tool("again", box(14.0, 116.0, 36.0, 36.0), 0xE72Cu32, "Restart recording", 1) { b.order(2); b.anew = true }
-            if u.tool("drop", box(14.0, 158.0, 36.0, 36.0), 0xE74Du32, "Throw this recording away", 1) { b.order(2) }
-            if u.tool("stop", box(14.0, 233.0, 36.0, 36.0), 0xE71Au32, "Stop", 2) || u.hotkey { b.order(1) }
-        }
-    } else {
-        let count = b.count_to > 0.0
-        let parts: Vec<(str, u32, u64)> = [("t0", if b.pick.window { 0xE737u32 } else { 0xE7F4u32 }, 1), ("t1", if b.sound { 0xE767u32 } else { 0xE74Fu32 }, if b.sound { 3 } else { 1 }), ("t2", if b.mic { 0xE720u32 } else { 0xF781u32 }, if b.mic { 3 } else { 1 }), ("t3", 0xE8B8u32, if b.cam { 3 } else { 1 }), ("t4", 0xE8B0u32, if b.pointer { 1 } else { 3 }), ("t5", if count { 0u32 } else { 0xE7C8u32 }, 2), ("t6", 0xE838u32, 0), ("t7", 0xE8B7u32, 0), ("t8", 0xE790u32, 0), ("t9", 0xE7ADu32, 0), ("t10", 0xE921u32, 0), ("t11", 0xE8BBu32, 0)]
-        for i in 0..12u64 {
-            let (id, icon, kind) = parts[i].clone()
-            if u.button(id, box(14.0, at, 36.0, 36.0), icon, if i == 5 && count { b.record_word(m) } else { "" }, kind) { next = i + 1 }
-            at = at + 42.0
-        }
-    }
-    if u.hit && u.active == "" { u.carry(); return 0 }
-    u.tip = ""
-    u.end()
-    if next == 1 { b.unfold(mut u, 1) }
-    if next == 2 { b.sound = !b.sound }
-    if next == 3 { b.mic = !b.mic }
-    if next == 4 { b.cam = !b.cam }
-    if next == 5 { b.pointer = !b.pointer }
-    if next == 6 { b.press(mut u) }
-    if next == 7 { wish = 2 }
-    if next == 8 { show_films(m) }
-    if next == 9 { u.other_look() }
-    if next == 10 { u.conf.tall = false; u.conf.keep(m); b.unfold(mut u, 0) }
-    if next == 11 { let _ = Os.show(u.h, 0i32) }
-    if next == 12 { wish = 3 }
-    if next > 0 { u.again = true }
-    wish
+priv fn show_folder(m: u64, f: str) needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, f); let _ = Os.run_file(0, 0, m + TEXT, 0, 0, 1i32) }
+/// The large button was pressed: starts now or after some seconds, or gives the waiting up again.
+fn Bar.go(mut b: Bar, mut u: Ui) needs { Os, Com, std.Unsafe } {
+    if b.count_to > 0.0 { b.count_to = 0.0; return }
+    b.shoot = b.shots
+    let wait = if b.shots { b.delay } else if u.conf.count { 3 } else { 0 }
+    b.count_to = now_s(u.c.m) + wait.to_f64()
+    if wait == 0 { b.count(mut u) }
 }
+/// Starts what was waited for once its time has come.
+fn Bar.count(mut b: Bar, mut u: Ui) needs { Os, Com, std.Unsafe } {
+    if b.count_to <= 0.0 || now_s(u.c.m) < b.count_to { return }
+    b.count_to = 0.0
+    u.again = true
+    if !b.shoot { b.start(mut u); return }
+    // The bar needs not to go away, as it is left out of every picture.
+    b.keep(u.c.m)
+    b.said = if ask_snap(u.c.m, b.kind, 0) { "" } else { "The screenshot could not be started." }
+}
+
+/// How far a change that began at `t` has come. It begins quickly and comes to rest softly.
+priv fn eased(m: u64, t: f64) -> f64 needs { Os, std.Unsafe } { let left = 1.0 - limit((now_s(m) - t) / TURN, 0.0, 1.0); 1.0 - left * left * left }
+fn Bar.moves(b: Bar, m: u64) -> bool needs { Os, std.Unsafe } { now_s(m) - b.changed < TURN + 0.05 }
+
+/// A place on the bar: where it begins, how long it is and how high.
+fn Bar.slot(b: Bar, from: f64, long: f64, high: f64) -> Box { box(b.ox + from, b.oy + (BAR_WIDE - high) / 2.0, long, high) }
+/// The place of a button on the normal bar or on the compact one.
+fn Bar.at(b: Bar, normal: (f64, f64), compact: (f64, f64)) -> Box { let p = if b.small { compact } else { normal }; b.slot(p.0, p.1, 36.0) }
+/// A button with its name. The compact bar has room for its sign only, and the name is said beside it.
+fn Bar.named(b: Bar, mut u: Ui, id: str, r: Box, icon: u32, name: str, about: str, kind: u64) -> bool needs { Com, std.Unsafe } {
+    u.hint(r, if !b.small { about.clone() } else if about == "" { name.clone() } else { "${u.tr(name)}. ${u.tr(about)}" })
+    u.button(id, r, icon, if b.small { "" } else { name.clone() }, kind)
+}
+/// Opens this panel at this place, or closes it when it is open.
+fn Bar.ask(mut b: Bar, what: u64, r: Box) -> u64 {
+    if b.open == what { return 0 }
+    b.anchor = r.x - b.ox + r.w / 2.0
+    what
+}
+/// Six dots to take hold of.
+fn Bar.grip(b: Bar, mut u: Ui) needs { Com, std.Unsafe } {
+    let r = b.slot(10.0, 22.0, 54.0)
+    let on = u.over(r) || u.active == "carry"
+    if on { u.pointer = FIST }
+    for i in 0..6u64 {
+        let (x, y) = ((i % 2).to_f64() * 6.0 - 3.0, (i / 2).to_f64() * 6.0 - 6.0)
+        u.c.dot(r.x + r.w / 2.0 + x, r.y + r.h / 2.0 + y, 1.6, if on { u.t.ink } else { u.t.dim })
+    }
+}
+
 /// One picture of the bar. Gives 2 to open a file and 3 to leave.
 fn Bar.show(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
-    let wish = 0u64
+    if b.board.len() > 0 { b.show_tape(mut u); return 0 }
     let m = u.c.m
-    if u.conf.tall && b.open == 0 { return b.show_tall(mut u) }
+    let (wish, fold) = (0u64, 99u64)
     u.begin()
-    let y = u.tall - BAR_H
-    let r = box(0.0, y, u.w, BAR_H)
-    if b.board.len() > 0 {
-        u.pool(box(6.0, y + 5.0, 350.0, 54.0), 27.0)
-        if b.sound || b.mic { u.pool(box(362.0, y + 5.0, if b.sound && b.mic { 168.0 } else { 88.0 }, 54.0), 27.0) }
-        u.pool(box(u.w - 256.0, y + 5.0, 250.0, 54.0), 27.0)
-        let (state, paused) = (b.board[0].get(STATE), b.board[0].get(PAUSED) == 1)
-        u.c.dot(28.0, y + 32.0, 7.0, if paused { u.t.dim } else { u.t.bright })
-        u.c.write(box(46.0, y, 120.0, BAR_H), 20.0, 600i32, 0i32, u.t.ink, clock_text(b.board[0].get(LASTED).to_f64()))
-        let what = if b.stopping { "Finishing..." } else if state == 0 { "Starting..." } else if paused { "Paused" } else if b.missing() != "" { u.tr(b.missing()) } else { b.pick.name.clone() }
-        let cut = u.c.fit(13.0, 400i32, 190.0, what)
-        u.c.write(box(166.0, y, 190.0, BAR_H), 13.0, 400i32, 0i32, if b.missing() != "" { u.t.bright } else { u.t.dim }, cut)
-        if b.missing() != "" && u.over(box(166.0, y, 190.0, BAR_H)) { u.tip = u.tr(b.missing()) }
+    // Between screenshot, 0, and video, 1. One island for a screenshot and two for a film: the first draws back and the second grows out behind it.
+    let slide = if b.shots { 0.0 } else { 1.0 }
+    slide = slide + (b.from - slide) * (1.0 - eased(m, b.changed))
+    let (first, last, cut) = if b.small { (123.0f64, 385.0f64, 385.0 - 208.0 * slide) } else { (250.0f64, 702.0f64, 702.0 - 226.0 * slide) }
+    let (one, two) = (b.slot(first, cut - first, 54.0), b.slot(std.f64.min(cut + 6.0, last), std.f64.max(last - cut - 6.0, 0.0), 54.0))
+    u.pool(b.slot(6.0, first - 12.0, 54.0), CURVE)
+    u.pool(one, CURVE)
+    if last - cut > 14.0 { u.pool(two, CURVE) }
+    u.pool(if b.small { b.slot(452.0, 206.0, 54.0) } else { b.slot(850.0, 253.0, 54.0) }, CURVE)
+    b.grip(mut u)
+
+    // A film or a picture: this changes what lies beside it, and what the large button does.
+    let want = b.shots
+    u.c.round(b.at((35.0 + 112.0 * slide, 108.0 - 20.0 * slide), (32.0 + 40.0 * slide, 36.0)), 9.0, u.t.chosen)
+    if b.named(mut u, "shots", b.at((35.0, 108.0), (32.0, 36.0)), 0xE722u32, "Screenshot", "", if b.shots { 4 } else { 0 }) { want = true }
+    if b.named(mut u, "films", b.at((147.0, 88.0), (72.0, 36.0)), 0xE714u32, "Video", "", if b.shots { 0 } else { 4 }) { want = false }
+
+    // What is new comes in from the side it belongs to, a little after the ground has begun to move.
+    let there = 1.0 - std.f64.abs(slide - (if b.shots { 0.0 } else { 1.0 }))
+    let shown = limit((there - 0.35) / 0.65, 0.0, 1.0)
+    let soft = shown < 0.999
+    let ground = 0u64
+    if soft {
+        // Only on the two islands, not in the gap that moves between them.
+        let parts: Vec<Vec<f64>> = []
+        for r in [one, two] { parts.push([r.x, r.y, r.x + r.w, r.y, r.x + r.w, r.y + r.h, r.x, r.y + r.h]) }
+        ground = u.c.paths(parts, true)
+        u.c.mask(ground, shown)
+        let off = (1.0 - shown) * (if b.shots { -18.0 } else { 18.0 }) * u.k
+        u.c.place(off, 0.0, u.k)
+    }
+    let opened = if b.shots { b.snap_parts(mut u) } else { b.film_parts(mut u) }
+    if opened < 99 { fold = opened }
+    if soft { u.c.place(0.0, 0.0, u.k); u.c.mask_end(); let_go(ground) }
+
+    let go = if b.small { b.slot(391.0, 55.0, 46.0) } else { b.slot(710.0, 132.0, 46.0) }
+    let name = if b.shots { "Capture" } else { "Record" }
+    let left = if b.count_to > 0.0 { "${std.f64.ceil(limit(b.count_to - now_s(m), 0.01, 10.0)).to_u64()}" } else { "" }
+    if b.small || b.said != "" { u.hint(go, if b.said != "" { b.said } else { name }) }
+    u.curve = 14.0
+    if soft { u.c.round(go, 14.0, u.t.main); u.c.mask(0, shown) }
+    let pressed = u.button("go", go, if left != "" { 0u32 } else if b.shots { 0xE722u32 } else { 0xE7C8u32 }, if left != "" { left } else if b.small { "" } else { name }, 2)
+    if soft { u.c.mask_end() }
+    u.curve = 9.0
+
+    if b.named(mut u, "file", b.at((859.0, 82.0), (461.0, 36.0)), 0xE838u32, "Open", "", 0) { wish = 2 }
+    if u.tool("folder", b.at((944.0, 36.0), (499.0, 36.0)), 0xE8B7u32, if b.shots { "The folder with screenshots" } else { "The folder with recordings" }, 0) { show_folder(m, if b.shots { shot_folder(m) } else { film_folder(m) }) }
+    let gear = b.at((982.0, 36.0), (537.0, 36.0))
+    if u.tool("settings", gear, 0xE713u32, "Settings", if b.open == SETTINGS { 3 } else { 0 }) { fold = b.ask(SETTINGS, gear) }
+    if u.tool("hide", b.at((1020.0, 36.0), (575.0, 36.0)), 0xE921u32, "${u.tr("Hide")}. ${bind_text(u.conf.keys[0])} ${u.tr("brings it back")}", 0) { u.tip = ""; let _ = Os.show(u.h, 0i32) }
+    if u.tool("leave", b.at((1058.0, 36.0), (613.0, 36.0)), 0xE8BBu32, "Close Bloodscreen", 0) { wish = 3 }
+
+    if b.open > 0 {
+        u.pool(b.panel, CURVE)
+        let asked = b.asks
+        let inner = b.panel.shrink(if b.open == SETTINGS { 16.0 } else if b.open == SOURCES { 10.0 } else { 8.0 })
+        if b.open == SOURCES { if b.sources(mut u, inner) { fold = 0 } }
+        else if b.open == SETTINGS { b.settings(mut u, inner) }
+        else if b.lines(mut u, inner) { fold = 0 }
+        // Escape closes it, and a list also closes with a press beside it.
+        if (u.key(27u32) && !asked) || (u.hit && b.open != SETTINGS && b.open != SOURCES && u.active == "" && !b.panel.has(u.x, u.y)) { fold = 0 }
+    }
+    u.hold(b.body())
+    u.end()
+
+    // What changes the window waits until the picture is finished.
+    if want != b.shots { b.from = slide; b.changed = now_s(m); b.shots = want; b.count_to = 0.0; b.said = ""; b.keep(m); fold = 0 }
+    if pressed || wish > 0 { fold = 0 }
+    if fold < 99 && fold != b.open { b.unfold(mut u, fold); u.again = true }
+    if pressed { b.go(mut u) }
+    wish
+}
+/// What a film is made of. Gives the panel to open, 0 to close it, or 99.
+fn Bar.film_parts(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
+    let fold = 99u64
+    let r = b.at((259.0, 208.0), (132.0, 36.0))
+    let sign = if b.pick.window { 0xE737u32 } else { 0xE7F4u32 }
+    if b.small || b.said != "" { u.hint(r, if b.said != "" { b.said } else { b.pick.name }) }
+    if u.button("source", r, if b.small { sign } else { 0u32 }, "", if b.open == SOURCES { 3 } else { 1 }) { fold = b.ask(SOURCES, r) }
+    if !b.small {
+        u.c.sign(box(r.x + 8.0, r.y, 20.0, 36.0), 15.0, u.t.ink, sign)
+        let name = u.c.fit(13.0, 500i32, 144.0, if b.said != "" { u.tr(b.said) } else { b.pick.name })
+        u.c.write(box(r.x + 36.0, r.y, 156.0, 36.0), 13.0, 500i32, 0i32, u.t.ink, name)
+        u.c.sign(box(r.x + 184.0, r.y, 16.0, 36.0), 10.0, u.t.dim, 0xE70Du32)
+    }
+    if u.tool("sound", b.at((491.0, 40.0), (192.0, 36.0)), if b.sound { 0xE767u32 } else { 0xE74Fu32 }, if b.sound { "Records what the computer plays" } else { "The computer's sound is off" }, if b.sound { 3 } else { 1 }) { b.sound = !b.sound }
+    if u.tool("mic", b.at((534.0, 40.0), (232.0, 36.0)), if b.mic { 0xE720u32 } else { 0xF781u32 }, if b.mic { "Records the microphone" } else { "The microphone is off" }, if b.mic { 3 } else { 1 }) { b.mic = !b.mic }
+    let r = b.at((574.0, 18.0), (268.0, 14.0))
+    if u.tool("mics", r, 0xE70Du32, "Choose the microphone", 0) { fold = b.ask(MICS, r) }
+    if u.tool("cam", b.at((596.0, 40.0), (286.0, 36.0)), 0xE8B8u32, if b.cam { "Records the webcam" } else { "The webcam is off" }, if b.cam { 3 } else { 1 }) { b.cam = !b.cam }
+    let r = b.at((636.0, 18.0), (322.0, 14.0))
+    if u.tool("cams", r, 0xE70Du32, "Choose the webcam", 0) { fold = b.ask(CAMS, r) }
+    if u.tool("arrow", b.at((655.0, 38.0), (340.0, 36.0)), 0xE8B0u32, if b.pointer { "The pointer is part of the picture" } else { "The pointer can be changed later" }, if b.pointer { 1 } else { 3 }) { b.pointer = !b.pointer }
+    fold
+}
+/// What a screenshot can be of, and the clock. Gives the same as `film_parts`.
+fn Bar.snap_parts(mut b: Bar, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
+    for i in 0..4u64 {
+        let (x, w, icon, name, about) = SNAP_KINDS[i].clone()
+        if b.named(mut u, "kind$i", b.at((x, w), (132.0 + i.to_f64() * 50.0, 46.0)), icon, name, about, if b.kind == i { 3 } else { 1 }) { b.kind = i }
+    }
+    let r = b.at((627.0, 66.0), (332.0, 44.0))
+    u.hint(r, "Wait before the picture is taken")
+    let time = "${b.delay} s"
+    if u.button("delay", r, if b.small && b.delay > 0 { 0u32 } else { 0xE916u32 }, if b.small && b.delay == 0 { "" } else { time }, if b.delay > 0 || b.open == CLOCK { 3 } else { 1 }) { return b.ask(CLOCK, r) }
+    99
+}
+/// The bar while it records.
+fn Bar.show_tape(mut b: Bar, mut u: Ui) needs { Os, Com, std.Unsafe } {
+    u.begin()
+    let end = b.length
+    let (state, paused, missing) = (b.board[0].get(STATE), b.board[0].get(PAUSED) == 1, b.missing())
+    let time = clock_text(b.board[0].get(LASTED).to_f64())
+    let light = if paused { u.t.dim } else { u.t.bright }
+    if b.small {
+        u.pool(b.slot(6.0, end - 12.0, 54.0), CURVE)
+        u.c.dot(43.0, b.oy + 32.0, 6.0, light)
+        let r = b.slot(55.0, 54.0, 54.0)
+        u.c.write(r, 13.0, 600i32, 0i32, if missing != "" { u.t.bright } else { u.t.ink }, time)
+        if missing != "" { u.hint(r, missing) }
+    } else {
+        u.pool(b.slot(6.0, 350.0, 54.0), CURVE)
+        if b.sound || b.mic { u.pool(b.slot(362.0, if b.sound && b.mic { 168.0 } else { 88.0 }, 54.0), CURVE) }
+        u.pool(b.slot(end - 256.0, 250.0, 54.0), CURVE)
+        let y = b.oy
+        u.c.dot(44.0, y + 32.0, 7.0, light)
+        u.c.write(box(60.0, y, 108.0, BAR_WIDE), 20.0, 600i32, 0i32, u.t.ink, time)
+        let what = if b.stopping { "Finishing..." } else if state == 0 { "Starting..." } else if paused { "Paused" } else if missing != "" { u.tr(missing) } else { b.pick.name.clone() }
+        let r = box(172.0, y, 178.0, BAR_WIDE)
+        let cut = u.c.fit(13.0, 400i32, 174.0, what)
+        u.c.write(r, 13.0, 400i32, 0i32, if missing != "" { u.t.bright } else { u.t.dim }, cut)
+        if missing != "" { u.hint(r, missing) }
         let x = 374.0
         for (icon, on, level) in [(0xE767u32, b.sound, PC_LEVEL), (0xE720u32, b.mic, MIC_LEVEL)] {
             if !on { continue }
-            u.c.sign(box(x, y, 18.0, BAR_H), 14.0, u.t.dim, icon)
+            u.c.sign(box(x, y, 18.0, BAR_WIDE), 14.0, u.t.dim, icon)
             u.c.round(box(x + 22.0, y + 30.0, 42.0, 4.0), 2.0, u.t.edge)
             u.c.round(box(x + 22.0, y + 30.0, 42.0 * std.f64.sqrt(limit(b.board[0].get(level).to_f64() / 1000.0, 0.0, 1.0)), 4.0), 2.0, u.t.bright)
             x = x + 80.0
         }
-        if !b.stopping {
-            if u.tool("pause", box(u.w - 247.0, y + 14.0, 40.0, 36.0), if paused { 0xE768u32 } else { 0xE769u32 }, if paused { "Go on" } else { "Pause" }, 1) { b.rest() }
-            if u.tool("again", box(u.w - 202.0, y + 14.0, 40.0, 36.0), 0xE72Cu32, "Restart recording", 1) { b.order(2); b.anew = true }
-            if u.tool("drop", box(u.w - 158.0, y + 14.0, 40.0, 36.0), 0xE74Du32, "Throw this recording away", 1) { b.order(2) }
-            if u.button("stop", box(u.w - 115.0, y + 14.0, 100.0, 36.0), 0xE71Au32, "Stop", 2) || u.hotkey { b.order(1) }
-        }
-        u.end()
-        return 0
     }
-    for (x, w) in [(6.0f64, 226.0f64), (238.0, 220.0), (606.0, 300.0)] { u.pool(box(x, y + 5.0, w, 54.0), 27.0) }
-    if b.open > 0 { u.pool(box(6.0, 4.0, u.w - 12.0, y - 6.0), 28.0) }
-    if b.open == 1 { b.sources(mut u, box(14.0, 12.0, u.w - 28.0, y - 22.0)) }
-    if b.open == 2 || b.open == 3 {
-        let list = if b.open == 2 { b.mics.clone() } else { b.cams.clone() }
-        let now = if b.open == 2 { b.mic_id.clone() } else { b.cam_id.clone() }
-        if list.len() == 0 { u.label(box(28.0, 16.0, 500.0, 28.0), if b.open == 2 { "No microphone was found." } else { "No webcam was found." }) }
-        for i in 0..std.num.min(list.len(), 5) {
-            let (name, id) = list[i].clone()
-            let on = id == now || (now == "" && i == 0)
-            if u.button("device$i", box(20.0, 12.0 + i.to_f64() * 34.0, u.w - 40.0, 30.0), 0u32, name, if on { 3 } else { 1 }) { if b.open == 2 { b.mic_id = id; b.mic = true } else { b.cam_id = id; b.cam = true }; b.unfold(mut u, 0); u.again = true; let _ = u.c.end(); return 0 }
-        }
+    b.grip(mut u)
+    if !b.stopping {
+        if u.tool("pause", b.at((end - 247.0, 40.0), (112.0, 36.0)), if paused { 0xE768u32 } else { 0xE769u32 }, if paused { "Go on" } else { "Pause" }, 1) { b.rest() }
+        if u.tool("again", b.at((end - 202.0, 40.0), (152.0, 36.0)), 0xE72Cu32, "Restart recording", 1) { b.order(2); b.anew = true }
+        if u.tool("drop", b.at((end - 158.0, 40.0), (192.0, 36.0)), 0xE74Du32, "Throw this recording away", 1) { b.order(2) }
+        if b.named(mut u, "stop", b.at((end - 115.0, 100.0), (237.0, 52.0)), 0xE71Au32, "Stop", "", 2) || u.hotkey { b.order(1) }
     }
-    // The bar itself can be moved by its free places.
-    let name = u.c.fit(13.0, 500i32, 144.0, if b.said != "" { u.tr(b.said) } else { b.pick.name })
-    let source = box(15.0, y + 14.0, 208.0, 36.0)
-    if u.button("source", source, 0u32, "", if b.open == 1 { 3 } else { 1 }) { let to = if b.open == 1 { 0u64 } else { 1u64 }; u.end(); b.unfold(mut u, to); return 0 }
-    u.c.sign(box(source.x + 8.0, source.y, 20.0, 36.0), 15.0, u.t.ink, if b.pick.window { 0xE737u32 } else { 0xE7F4u32 })
-    u.c.write(box(source.x + 36.0, source.y, 156.0, 36.0), 13.0, 500i32, 0i32, u.t.ink, name)
-    u.c.sign(box(source.x + 184.0, source.y, 16.0, 36.0), 10.0, u.t.dim, 0xE70Du32)
-    if b.said != "" && u.over(source) { u.tip = b.said.clone() }
-    if u.tool("sound", box(247.0, y + 14.0, 40.0, 36.0), if b.sound { 0xE767u32 } else { 0xE74Fu32 }, if b.sound { "Records what the computer plays" } else { "The computer's sound is off" }, if b.sound { 3 } else { 1 }) { b.sound = !b.sound }
-    if u.tool("mic", box(290.0, y + 14.0, 40.0, 36.0), if b.mic { 0xE720u32 } else { 0xF781u32 }, if b.mic { "Records the microphone" } else { "The microphone is off" }, if b.mic { 3 } else { 1 }) { b.mic = !b.mic }
-    if u.tool("mics", box(330.0, y + 14.0, 18.0, 36.0), 0xE70Du32, "Choose the microphone", 0) { let to = if b.open == 2 { 0u64 } else { 2u64 }; u.end(); b.unfold(mut u, to); return 0 }
-    if u.tool("cam", box(352.0, y + 14.0, 40.0, 36.0), 0xE8B8u32, if b.cam { "Records the webcam" } else { "The webcam is off" }, if b.cam { 3 } else { 1 }) { b.cam = !b.cam }
-    if u.tool("cams", box(392.0, y + 14.0, 18.0, 36.0), 0xE70Du32, "Choose the webcam", 0) { let to = if b.open == 3 { 0u64 } else { 3u64 }; u.end(); b.unfold(mut u, to); return 0 }
-    if u.tool("arrow", box(411.0, y + 14.0, 38.0, 36.0), 0xE8B0u32, if b.pointer { "The pointer is part of the picture" } else { "The pointer can be changed later" }, if b.pointer { 1 } else { 3 }) { b.pointer = !b.pointer }
-    if u.tool("look", box(738.0, y + 14.0, 36.0, 36.0), 0xE790u32, if u.conf.glass { "Theme: glass. Press for blood" } else { "Theme: blood. Press for glass" }, 0) { u.other_look() }
-    if u.tool("shape", box(776.0, y + 14.0, 36.0, 36.0), 0xE7ADu32, "Use vertical tray", 0) { u.conf.tall = true; u.conf.keep(m); u.end(); b.unfold(mut u, 0); return 0 }
-    if u.tool("hide", box(814.0, y + 14.0, 36.0, 36.0), 0xE921u32, "Hide beside the clock", 0) { let _ = Os.show(u.h, 0i32) }
-    if u.button("record", box(466.0, y + 9.0, 132.0, 46.0), if b.count_to > 0.0 { 0u32 } else { 0xE7C8u32 }, b.record_word(m), 2) { let big = b.open > 0; b.press(mut u); if big { u.end(); b.unfold(mut u, 0); return 0 } }
-    if u.button("file", box(615.0, y + 14.0, 82.0, 36.0), 0xE838u32, "Open", 0) { wish = 2 }
-    if u.tool("folder", box(700.0, y + 14.0, 36.0, 36.0), 0xE8B7u32, "The folder with recordings", 0) { show_films(m) }
-    if u.tool("leave", box(u.w - 51.0, y + 14.0, 36.0, 36.0), 0xE8BBu32, "Close Bloodscreen", 0) { wish = 3 }
-    if u.key(27u32) && b.open > 0 { u.end(); b.unfold(mut u, 0); return 0 }
-    // Drag the empty ends of the bar to move it.
-    if u.hit && u.active == "" && r.has(u.x, u.y) { u.carry(); return 0 }
+    u.hold(b.body())
     u.end()
-    wish
 }
-fn Bar.sources(mut b: Bar, mut u: Ui, area: Box) needs { Os, Com, std.Unsafe } {
+priv fn row_in(area: Box, i: u64) -> Box { box(area.x, area.y + i.to_f64() * 34.0, area.w, 32.0) }
+/// A list to choose from: times, microphones or webcams. True when something was chosen.
+fn Bar.lines(mut b: Bar, mut u: Ui, area: Box) -> bool needs { Os, Com, std.Unsafe } {
+    if b.open == CLOCK {
+        for i in 0..4u64 { if u.button("wait$i", row_in(area, i), 0u32, DELAYS[i].1, if b.delay == DELAYS[i].0 { 3 } else { 0 }) { b.delay = DELAYS[i].0; b.keep(u.c.m); return true } }
+        return false
+    }
+    let mic = b.open == MICS
+    let (list, now) = if mic { (b.mics.clone(), b.mic_id.clone()) } else { (b.cams.clone(), b.cam_id.clone()) }
+    if list.len() == 0 { u.label(row_in(area, 0).shrink(4.0), if mic { "No microphone was found." } else { "No webcam was found." }) }
+    for i in 0..std.num.min(list.len(), 5) {
+        let (name, id) = list[i].clone()
+        if u.button("device$i", row_in(area, i), 0u32, name, if id == now || (now == "" && i == 0) { 3 } else { 0 }) {
+            if mic { b.mic_id = id; b.mic = true } else { b.cam_id = id; b.cam = true }
+            return true
+        }
+    }
+    false
+}
+/// The keys that were pressed while a shortcut is chosen. Escape leaves it as it was.
+fn Bar.take_key(mut b: Bar, mut u: Ui) needs { Os, std.Unsafe } {
+    for k in u.keys.clone() {
+        // What is only held with another key.
+        if (k >= 16u32 && k <= 18u32) || k == 91u32 || k == 92u32 { continue }
+        let now = Bind { key: k, with: (if u.ctrl { 1u32 } else { 0u32 }) | (if u.shift { 2u32 } else { 0u32 }) | (if u.alt { 4u32 } else { 0u32 }) }
+        u.again = true
+        if k == 27u32 { b.ask_key(u, false); return }
+        if !is_shortcut(now) { b.said = "Hold Ctrl or Alt with it."; return }
+        // PrtSc alone has its switch.
+        if k == 44u32 && now.with == 0u32 { b.shot.print = true }
+        // Tried first, because Windows gives a shortcut to one program only.
+        else if Os.hotkey(0, 9i32, now.held(), k) == 0i32 { b.said = "Another program has this shortcut."; return }
+        else { let _ = Os.hotkey_free(0, 9i32); b.shot.key = now }
+        b.said = ""
+        b.asks = false
+        tray_ready(u.c.m)
+        b.shot.keep(u.c.m)
+        return
+    }
+}
+fn Bar.settings(mut b: Bar, mut u: Ui, area: Box) needs { Os, Com, std.Unsafe } {
+    let (m, w) = (u.c.m, (area.w - 48.0) / 2.0)
+    let (x, y) = (area.x, area.y)
+    u.title(box(x, y, w, 18.0), "Screenshots")
+    if u.switch("print", box(x, y + 26.0, w, 28.0), "PrtSc opens Bloodscreen, not Snipping Tool", b.shot.print) {
+        b.said = ""
+        b.shot.print = !b.shot.print
+        tray_ready(m)
+        b.shot.keep(m)
+    }
+    u.label(box(x, y + 58.0, w - 160.0, 28.0), "Your own shortcut")
+    if b.asks { b.take_key(mut u) }
+    if u.button("shortcut", box(x + w - 150.0, y + 58.0, 150.0, 28.0), 0u32, if b.asks { "Press a key\u{2026}" } else { bind_text(b.shot.key) }, if b.asks { 3 } else { 1 }) { b.said = ""; b.ask_key(u, !b.asks) }
+    if u.switch("stay", box(x, y + 92.0, w, 28.0), "Keep the key ready after closing Bloodscreen", b.shot.stay) { b.shot.stay = !b.shot.stay; b.shot.keep(m) }
+    if u.switch("auto", box(x, y + 124.0, w, 28.0), "Start with Windows", b.auto) { start_with_windows(m, !b.auto); b.auto = starts_with_windows(m); if b.auto && !b.shot.stay { b.shot.stay = true; b.shot.keep(m) } }
+    u.label(box(x, y + 158.0, 140.0, 28.0), "After a screenshot")
+    let ways: Vec<str> = ["markup", "preview"]
+    if u.choice("after", box(x + 150.0, y + 158.0, w - 150.0, 28.0), ["Open markup", "Small preview"], 2, if b.shot.open { "markup" } else { "preview" }, ways) is .Some(i) { b.shot.open = i == 0; b.shot.keep(m) }
+    u.label(box(x, y + 194.0, w, 18.0), if b.said != "" { b.said.clone() } else { "The shortcut works in every program." })
+    u.label(box(x, y + 212.0, w, 18.0), "The sign may be behind the small arrow beside the clock.")
+    let x = x + w + 48.0
+    u.title(box(x, y, w, 18.0), "Look")
+    u.label(box(x, y + 26.0, 90.0, 28.0), "Theme")
+    let looks: Vec<str> = ["glass", "blood"]
+    if u.choice("looks", box(x + 100.0, y + 26.0, w - 100.0, 28.0), ["Glass", "Blood"], 2, if u.conf.glass { "glass" } else { "blood" }, looks) is .Some(i) { if u.conf.glass != (i == 0) { u.other_look() } }
+    u.label(box(x, y + 60.0, 90.0, 28.0), "Bar")
+    let sizes: Vec<str> = ["normal", "compact"]
+    if u.choice("sizes", box(x + 100.0, y + 60.0, w - 100.0, 28.0), ["Normal", "Compact"], 2, if b.small { "compact" } else { "normal" }, sizes) is .Some(i) { b.small = i == 1; u.conf.small = b.small; u.conf.keep(m) }
+    if u.switch("count", box(x, y + 96.0, w, 28.0), "Count down before recording", u.conf.count) { u.conf.count = !u.conf.count; u.conf.keep(m) }
+}
+/// The screens and windows to record. True when one was chosen.
+fn Bar.sources(mut b: Bar, mut u: Ui, area: Box) -> bool needs { Os, Com, std.Unsafe } {
     let m = u.c.m
     if u.over(area) { b.scroll = b.scroll - u.wheel * 80.0 }
     let (w, h) = ((area.w - 20.0) / 3.0, 156.0f64)
@@ -304,21 +473,21 @@ fn Bar.sources(mut b: Bar, mut u: Ui, area: Box) needs { Os, Com, std.Unsafe } {
         if !out {
             if u.press("source$i", r) { taken = i }
             let on = c.handle == b.pick.handle
-            u.c.round(r, 20.0, if u.over(r) { mix(u.t.raised, 0xffffffffu32, 0.08) } else { u.t.raised })
-            if on { u.ring(r, 20.0, 2.0, u.t.bright) }
+            u.c.round(r, 10.0, if u.over(r) { mix(u.t.raised, 0xffffffffu32, 0.08) } else { u.t.raised })
+            if on { u.ring(r, 10.0, 2.0, u.t.bright) }
             let name = u.c.fit(12.0, 500i32, w - 24.0, c.name)
             u.c.write(box(r.x + 12.0, r.y + h - 28.0, w - 24.0, 22.0), 12.0, 500i32, 0i32, u.t.ink, name)
         }
         let (rw, rh) = (w - 16.0, h - 40.0)
         let k = std.f64.min(rw / c.place.w, rh / c.place.h)
         let p = box(r.x + 8.0 + (rw - c.place.w * k) / 2.0, r.y + 8.0 + (rh - c.place.h * k) / 2.0, c.place.w * k, c.place.h * k)
-        if b.looks[i] != 0 && !out { let mask = u.c.round_shape(p, 12.0); u.c.mask(mask, 1.0); u.c.picture(b.looks[i], p, .None, 1.0, FINE); u.c.mask_end(); let_go(mask) }
+        if b.looks[i] != 0 && !out { let mask = u.c.round_shape(p, 4.0); u.c.mask(mask, 1.0); u.c.picture(b.looks[i], p, .None, 1.0, FINE); u.c.mask_end(); let_go(mask) }
         if b.thumbs[i] != 0 {
             // Windows draws these itself, without knowing the list, so what lies outside is cut by hand.
             let (y0, y1) = (std.f64.max(p.y, area.y), std.f64.min(p.y + p.h, area.y + area.h))
             let seen = y1 > y0 + 1.0
             // They lie below the picture of the bar, which is opened for them.
-            if seen { u.c.round_hole(p, 12.0) }
+            if seen { u.c.round_hole(p, 4.0) }
             wipe(m, 48)
             for (n, v) in [(1u64, p.x), (2u64, y0), (3u64, p.x + p.w), (4u64, y1)] { put_i(m + n * 4, (v * u.k).to_i32()) }
             let _ = Os.thumb_size(b.thumbs[i], m + OUT)
@@ -332,5 +501,6 @@ fn Bar.sources(mut b: Bar, mut u: Ui, area: Box) needs { Os, Com, std.Unsafe } {
         }
     }
     u.free()
-    if taken < b.list.len() { b.pick = b.list[taken].clone(); b.said = ""; let _ = u.c.end(); b.unfold(mut u, 0); u.begin() }
+    if taken < b.list.len() { b.pick = b.list[taken].clone(); b.said = ""; return true }
+    false
 }

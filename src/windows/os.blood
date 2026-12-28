@@ -9,16 +9,22 @@ pub shareable extern service Os {
     priv fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memmove";
     priv fn copy_shorts(to: u64, @ptr from: [i16], n: u64) -> u64 = "memmove";
     priv fn copy_shorts_out(@ptr mut to: [i16], from: u64, n: u64) -> u64 = "memmove";
+    priv fn copy_words(to: u64, @ptr from: [u32], n: u64) -> u64 = "memmove";
     priv fn copy_words_out(@ptr mut to: [u32], from: u64, n: u64) -> u64 = "memmove";
     priv fn error() -> u32 = "GetLastError";
     priv fn aware(how: i64) -> i32 = "SetProcessDpiAwarenessContext";
     priv fn com_start(none: u64, how: u32) -> i32 = "CoInitializeEx";
     priv fn com_make(class: u64, outer: u64, how: u32, id: u64, out: u64) -> i32 = "CoCreateInstance";
     priv fn module(name: u64) -> u64 = "GetModuleHandleW";
+    priv fn library(name: u64) -> u64 = "LoadLibraryW";
+    priv fn address(library: u64, name: u64) -> u64 = "GetProcAddress";
+    priv fn bits(w: i32, h: i32, planes: u32, deep: u32, from: u64) -> u64 = "CreateBitmap";
+    priv fn icon_of(parts: u64) -> u64 = "CreateIconIndirect";
     priv fn module_file(m: u64, out: u64, n: u32) -> u32 = "GetModuleFileNameW";
     priv fn ticks(t: u64) -> i32 = "QueryPerformanceCounter";
     priv fn tick_rate(t: u64) -> i32 = "QueryPerformanceFrequency";
     priv fn file_time(t: u64) = "GetSystemTimeAsFileTime";
+    priv fn local_time(out: u64) = "GetLocalTime";
     priv fn finer_time(ms: u32) -> u32 = "timeBeginPeriod";
     priv fn sleep(ms: u32) = "Sleep";
     priv fn say(h: u64, text: u64, title: u64, how: u32) -> i32 = "MessageBoxW";
@@ -28,7 +34,9 @@ pub shareable extern service Os {
     priv fn destroy(h: u64) -> i32 = "DestroyWindow";
     priv fn show(h: u64, how: i32) -> i32 = "ShowWindow";
     priv fn place(h: u64, after: i64, x: i32, y: i32, w: i32, t: i32, how: u32) -> i32 = "SetWindowPos";
+    priv fn layered(h: u64, to: u64, place: u64, size: u64, from: u64, at: u64, key: u32, how: u64, what: u32) -> i32 = "UpdateLayeredWindow";
     priv fn to_front(h: u64) -> i32 = "SetForegroundWindow";
+    priv fn may_come(process: u32) -> i32 = "AllowSetForegroundWindow";
     priv fn frame(h: u64, what: u32, value: u64, n: u32) -> i32 = "DwmSetWindowAttribute";
     priv fn frame_get(h: u64, what: u32, value: u64, n: u32) -> i32 = "DwmGetWindowAttribute";
     priv fn hide_from_capture(h: u64, how: u32) -> i32 = "SetWindowDisplayAffinity";
@@ -43,6 +51,12 @@ pub shareable extern service Os {
     priv fn window_style(h: u64, n: i32) -> i64 = "GetWindowLongPtrW";
     priv fn window_style_set(h: u64, n: i32, v: i64) -> i64 = "SetWindowLongPtrW";
     priv fn colour_ask(how: u64) -> i32 = "ChooseColorW";
+    priv fn net(name: u64, how: u32, proxy: u64, around: u64, flags: u32) -> u64 = "InternetOpenW";
+    priv fn net_open(net: u64, address: u64, heads: u64, n: u32, flags: u32, back: u64) -> u64 = "InternetOpenUrlW";
+    priv fn net_read(page: u64, to: u64, n: u32, got: u64) -> i32 = "InternetReadFile";
+    priv fn net_end(h: u64) -> i32 = "InternetCloseHandle";
+    priv fn chance(kind: u64, to: u64, n: u32, how: u32) -> i32 = "BCryptGenRandom";
+    priv fn fingerprint(kind: u64, secret: u64, secret_n: u32, from: u64, n: u32, out: u64, out_n: u32) -> i32 = "BCryptHash";
     priv fn fetch(caller: u64, address: u64, file: u64, zero: u32, back: u64) -> i32 = "URLDownloadToFileW";
     priv fn fetch_as(what: u32, name: u64, n: u32, zero: u32) -> i32 = "UrlMkSetSessionOption";
     priv fn tray(what: u32, how: u64) -> i32 = "Shell_NotifyIconW";
@@ -54,6 +68,12 @@ pub shareable extern service Os {
     priv fn own_process() -> u32 = "GetCurrentProcessId";
     priv fn peek(m: u64, h: u64, a: u32, b: u32, how: u32) -> i32 = "PeekMessageW";
     priv fn send(h: u64, m: u32, w: u64, l: i64) -> i64 = "SendMessageW";
+    priv fn find(class: u64, title: u64) -> u64 = "FindWindowW";
+    priv fn find_next(parent: u64, after: u64, class: u64, title: u64) -> u64 = "FindWindowExW";
+    priv fn post(h: u64, m: u32, w: u64, l: i64) -> i32 = "PostMessageW";
+    priv fn setting(key: u64, sub: u64, name: u64, kinds: u32, kind: u64, out: u64, n: u64) -> i32 = "RegGetValueW";
+    priv fn setting_put(key: u64, sub: u64, name: u64, kind: u32, data: u64, n: u32) -> i32 = "RegSetKeyValueW";
+    priv fn setting_drop(key: u64, sub: u64, name: u64) -> i32 = "RegDeleteKeyValueW";
     priv fn translate(m: u64) -> i32 = "TranslateMessage";
     priv fn dispatch(m: u64) -> i64 = "DispatchMessageW";
     priv fn wait(n: u32, handles: u64, ms: u32, what: u32, how: u32) -> u32 = "MsgWaitForMultipleObjectsEx";
@@ -62,6 +82,7 @@ pub shareable extern service Os {
     priv fn capture(h: u64) -> u64 = "SetCapture";
     priv fn capture_end() -> i32 = "ReleaseCapture";
     priv fn pointer_load(module: u64, name: u64) -> u64 = "LoadCursorW";
+    priv fn pointer_free(c: u64) -> i32 = "DestroyCursor";
     priv fn pointer_set(c: u64) -> u64 = "SetCursor";
     priv fn pointer(out: u64) -> i32 = "GetCursorPos";
     priv fn pointer_info(out: u64) -> i32 = "GetCursorInfo";
@@ -91,6 +112,14 @@ pub shareable extern service Os {
     priv fn dib(dc: u64, info: u64, how: u32, out: u64, file: u64, at: u32) -> u64 = "CreateDIBSection";
     priv fn choose(dc: u64, o: u64) -> u64 = "SelectObject";
     priv fn delete(o: u64) -> i32 = "DeleteObject";
+    priv fn blit(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, sx: i32, sy: i32, how: u32) -> i32 = "BitBlt";
+    priv fn blend(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, sx: i32, sy: i32, sw: i32, sh: i32, how: u32) -> i32 = "GdiAlphaBlend";
+    priv fn draw_now() -> i32 = "GdiFlush";
+    priv fn font(how: u64) -> u64 = "CreateFontIndirectW";
+    priv fn text_ground(dc: u64, how: i32) -> i32 = "SetBkMode";
+    priv fn text_colour(dc: u64, c: u32) -> u32 = "SetTextColor";
+    priv fn text_draw(dc: u64, text: u64, n: i32, place: u64, how: u32) -> i32 = "DrawTextW";
+    priv fn metric(n: i32) -> i32 = "GetSystemMetrics";
     priv fn stretch_how(dc: u64, how: i32) -> i32 = "SetStretchBltMode";
     priv fn stretch(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, sx: i32, sy: i32, sw: i32, sh: i32, how: u32) -> i32 = "StretchBlt";
     priv fn icon_parts(c: u64, out: u64) -> i32 = "GetIconInfo";
@@ -122,6 +151,7 @@ pub shareable extern service Os {
     priv fn clip_empty() -> i32 = "EmptyClipboard";
     priv fn clip_set(kind: u32, h: u64) -> u64 = "SetClipboardData";
     priv fn global(how: u32, n: u64) -> u64 = "GlobalAlloc";
+    priv fn global_free(h: u64) -> u64 = "GlobalFree";
     priv fn global_lock(h: u64) -> u64 = "GlobalLock";
     priv fn global_unlock(h: u64) -> i32 = "GlobalUnlock";
     priv fn global_size(h: u64) -> u64 = "GlobalSize";
@@ -152,6 +182,9 @@ pub shareable extern service Os {
     priv fn parts_begin(file: u64, clean: i32) -> u64 = "BeginUpdateResourceW";
     priv fn part_put(h: u64, kind: u64, name: u64, language: u16, @ptr data: [u8], n: u32) -> i32 = "UpdateResourceW";
     priv fn parts_end(h: u64, forget: i32) -> i32 = "EndUpdateResourceW";
+    priv fn hook(kind: i32, call: u64, module: u64, thread: u32) -> u64 = "SetWindowsHookExW";
+    priv fn unhook(h: u64) -> i32 = "UnhookWindowsHookEx";
+    @c_symbol("bs_keys") priv fn key_procedure() -> std.ffi.CFn<fn(i32, u64, i64) -> i64>;
     @c_symbol("bs_window") priv fn procedure() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>;
     @c_symbol("bs_monitor") priv fn monitor_call() -> std.ffi.CFn<fn(u64, u64, u64, i64) -> i32>;
 }
@@ -180,6 +213,8 @@ pub shareable extern service Inside {
     priv fn plain(h: u64, m: u32, w: u64, l: i64) -> i64 = "DefWindowProcW";
     priv fn thread() -> u32 = "GetCurrentThreadId";
     priv fn tell(thread: u32, m: u32, w: u64, l: i64) -> i32 = "PostThreadMessageW";
+    priv fn key_state(key: i32) -> i16 = "GetAsyncKeyState";
+    priv fn next_hook(h: u64, code: i32, w: u64, l: i64) -> i64 = "CallNextHookEx";
 }
 priv const TOLD: u32 = 0x8001u32
 priv const TRAY: u32 = 0x8002u32
@@ -187,20 +222,37 @@ priv const TRAY: u32 = 0x8002u32
 @c_fn("bs_window")
 pub fn window_procedure(h: u64, m: u32, w: u64, l: i64) -> i64 {
     provide { Inside } {
-        // WM_CLOSE, WM_SIZE, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_ACTIVATE, WM_QUERYENDSESSION
+        // WM_CLOSE, WM_SIZE, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_ACTIVATE, WM_QUERYENDSESSION, WM_ENDSESSION
         if m == 0x10u32 { let _ = Inside.tell(Inside.thread(), TOLD, 0x10, l); return 0i64 }
         // The sign beside the clock, and Explorer telling every window that it began anew.
         if m == TRAY { let _ = Inside.tell(Inside.thread(), TRAY, w, l); return 0i64 }
         if m >= 0xC000u32 { let _ = Inside.tell(Inside.thread(), TRAY, 0, 0i64) }
         // WM_ERASEBKGND: everything is drawn by the program itself.
         if m == 0x14u32 { return 1i64 }
-        if m == 0x05u32 || m == 0x2E0u32 || m == 0x232u32 || m == 0x06u32 { let _ = Inside.tell(Inside.thread(), TOLD, m.to_u64() | ((w & 0xFFFF) << 16), l) }
+        if m == 0x05u32 || m == 0x2E0u32 || m == 0x232u32 || m == 0x06u32 || m == 0x11u32 || m == 0x16u32 { let _ = Inside.tell(Inside.thread(), TOLD, m.to_u64() | ((w & 0xFFFF) << 16), l) }
         // WM_SETCURSOR inside the window: the program chooses the pointer.
         if m == 0x20u32 && (l & 0xFFFFi64) == 1i64 { return 1i64 }
         // The bar has no title, and a click must not take the keyboard from the program that is recorded.
         if m == 0x21u32 && l == 0x7FFFFFFFi64 { return 3i64 }
         Inside.plain(h, m, w, l)
     }
+}
+/// Sees a key before all other programs do. Only PrtSc alone is held back and told to the copy that waits; every other key goes on at once,
+/// and nothing is noted.
+@c_fn("bs_keys")
+pub fn key_procedure(code: i32, w: u64, l: i64) -> i64 {
+    provide { std.Unsafe } { provide { Inside } {
+        if code == 0i32 && get(l.to_u64()) == 0x2Cu32 {
+            let alone = true
+            for k in [0x10i32, 0x11i32, 0x12i32, 0x5Bi32, 0x5Ci32] { if Inside.key_state(k) < 0i16 { alone = false } }
+            if alone {
+                if w == 0x100 { let _ = Inside.tell(Inside.thread(), 0x312u32, 1, 0i64); return 1i64 }
+                // Let go: only when others never saw it go down.
+                if Inside.key_state(0x2Ci32) >= 0i16 { return 1i64 }
+            }
+        }
+        Inside.next_hook(0, code, w, l)
+    } }
 }
 /// Notes the handle of each screen: the first number at `to` is how many there are.
 @c_fn("bs_monitor")
@@ -374,6 +426,8 @@ priv const JOB_DONE: u64 = 0
 priv const JOB_ALL: u64 = 1
 priv const JOB_HALT: u64 = 2
 priv const JOB_END: u64 = 3
+/// 1 while the speech model is fetched.
+priv const JOB_FETCH: u64 = 4
 priv const JOB_GOOD: i64 = 1
 priv const JOB_BAD: i64 = 2
 fn Board.close(b: Board) needs { Os } { let _ = Os.shared_end(b.place); let _ = Os.close_handle(b.handle) }

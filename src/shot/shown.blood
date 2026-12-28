@@ -1,0 +1,692 @@
+/// After a screenshot: it is saved, a small preview comes up in the corner, and a press on that opens it for drawing on it.
+/// This runs in a copy of the program of its own, which ends with its window.
+namespace bloodscreen
+
+priv const PEN: u64 = 0
+priv const LIGHT: u64 = 1
+priv const LINE: u64 = 2
+priv const ARROW: u64 = 3
+priv const FRAME: u64 = 4
+priv const RING: u64 = 5
+priv const MARK_WORDS: u64 = 6
+priv const MOSAIC: u64 = 7
+priv const BLUR: u64 = 8
+priv const CROP: u64 = 9
+priv const ERASE: u64 = 10
+/// The mosaic has a sign of its own, which is drawn.
+priv const TOOLS: [(u32, str); 11] = [(0xE76Du32, "Pen"), (0xE7E6u32, "Highlighter"), (0xE738u32, "Line"), (0xE72Au32, "Arrow"), (0xE739u32, "Box"), (0xEA3Au32, "Circle"), (0xE8D2u32, "Text"), (0u32, "Mosaic. Paint over it, or hold Shift for a box"), (0xEB42u32, "Blur. Paint over it, or hold Shift for a box"), (0xE7A8u32, "Crop"), (0xE75Cu32, "Eraser")]
+priv const INKS: [u32; 6] = [0xffe5232eu32, 0xffffc21au32, 0xff2fbf62u32, 0xff2f8fffu32, 0xffffffffu32, 0xff111417u32]
+priv const THICK: [f64; 3] = [3.0, 6.0, 12.0]
+/// How many points of the picture become one where something is hidden.
+priv const SQUARE: f64 = 18.0
+/// The blur is kept at a third of the picture's size.
+priv const SOFT: f64 = 3.0
+
+/// Something drawn on the picture, in its own points. All but the pens and brushes have only a first and a last point.
+struct Mark { kind: u64, points: Vec<(f64, f64)>, ink: u32 = 0u32, wide: f64 = 0.0, text: str = "", boxed: bool = false }
+fn Mark.hides(k: Mark) -> bool { k.kind == MOSAIC || k.kind == BLUR }
+/// The place between the first and the last point.
+fn Mark.place(k: Mark) -> Box { let (a, b) = (k.points[0], k.points[k.points.len() - 1]); box(std.f64.min(a.0, b.0), std.f64.min(a.1, b.1), std.f64.abs(b.0 - a.0), std.f64.abs(b.1 - a.1)) }
+/// How far this place is from a line.
+priv fn off_line(x: f64, y: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+    let n = dx * dx + dy * dy
+    let t = if n > 0.0 { limit(((x - a.0) * dx + (y - a.1) * dy) / n, 0.0, 1.0) } else { 0.0 }
+    let (ex, ey) = (a.0 + dx * t - x, a.1 + dy * t - y)
+    std.f64.sqrt(ex * ex + ey * ey)
+}
+/// Whether the eraser at this place meets it.
+fn Mark.met(k: Mark, x: f64, y: f64, near: f64) -> bool {
+    if k.kind == CROP { return false }
+    let b = k.place()
+    if k.boxed { return b.has(x, y) }
+    if k.points.len() == 1 { return off_line(x, y, k.points[0], k.points[0]) < near + k.wide / 2.0 }
+    let near = if k.hides() { near - k.wide / 2.0 } else { near }
+    if k.kind == MARK_WORDS { return box(k.points[0].0, k.points[0].1, k.text.len().to_f64() * k.wide * 3.2 + 10.0, k.wide * 8.0).has(x, y) }
+    if k.kind == FRAME || k.kind == RING { return b.shrink(-near).has(x, y) && !b.shrink(near + k.wide).has(x, y) }
+    for i in 1..k.points.len() { if off_line(x, y, k.points[i - 1], k.points[i]) < near + k.wide { return true } }
+    false
+}
+
+/// `base` is the picture with all finished marks as large as it is on the screen, so that one stroke does not draw everything anew.
+struct Paper { bitmap: u64, w: f64, h: f64, small: Sheet, soft: Sheet, base: Sheet = Sheet {}, base_at: str = "", old: bool = true, zoom: f64 = 0.0, cx: f64 = 0.0, cy: f64 = 0.0, hold: bool = false, hx: f64 = 0.0, hy: f64 = 0.0, seen: Box = Box {}, fresh: bool = false, marks: Vec<Mark> = [], now: Vec<Mark> = [], past: Vec<Vec<Mark>> = [], ahead: Vec<Vec<Mark>> = [], tool: u64 = 0, ink: u64 = 0, thick: u64 = 1, name: str, said: str = "", said_at: f64 = 0.0, changed: bool = false }
+/// What is left of the picture after cropping.
+fn Paper.whole(p: Paper) -> Box { let b = box(0.0, 0.0, p.w, p.h); for k in p.marks { if k.kind == CROP { b = k.place() } }; b }
+fn Paper.keep(mut p: Paper) { p.old = true; p.past.push(p.marks.clone()); p.ahead.clear(); p.changed = true }
+fn Paper.back(mut p: Paper) { p.old = true; if p.past.len() > 0 { p.ahead.push(p.marks.clone()); p.marks = p.past[p.past.len() - 1].clone(); p.past.truncate(p.past.len() - 1); p.changed = true } }
+fn Paper.again(mut p: Paper) { p.old = true; if p.ahead.len() > 0 { p.past.push(p.marks.clone()); p.marks = p.ahead[p.ahead.len() - 1].clone(); p.ahead.truncate(p.ahead.len() - 1); p.changed = true } }
+
+fn Card.mark(mut c: Card, p: Paper, k: Mark) needs { Com, std.Unsafe } {
+    let b = k.place()
+    let (a, z) = (k.points[0], k.points[k.points.len() - 1])
+    if k.kind == PEN || k.kind == LIGHT {
+        if k.points.len() < 2 { c.dot(a.0, a.1, k.wide / 2.0, k.ink); return }
+        // One shape can only have so many points; the next one begins where the last ended.
+        let i: u64 = 0
+        while i + 1 < k.points.len() {
+            let v: Vec<f64> = []
+            for j in i..std.num.min(i + 1500, k.points.len()) { v.push(k.points[j].0); v.push(k.points[j].1) }
+            let g = c.path(v, false)
+            if g != 0 { c.shape_edge(g, k.wide, k.ink); let_go(g) }
+            i = i + 1499
+        }
+    }
+    else if k.kind == LINE { c.line(a.0, a.1, z.0, z.1, k.wide, k.ink) }
+    else if k.kind == ARROW {
+        let (dx, dy) = (z.0 - a.0, z.1 - a.1)
+        let n = std.f64.sqrt(dx * dx + dy * dy)
+        if n < 1.0 { return }
+        let (ux, uy, head) = (dx / n, dy / n, std.f64.min(k.wide * 4.0 + 6.0, n))
+        c.line(a.0, a.1, z.0 - ux * head * 0.7, z.1 - uy * head * 0.7, k.wide, k.ink)
+        let (bx, by) = (z.0 - ux * head, z.1 - uy * head)
+        let g = c.path([z.0, z.1, bx - uy * head * 0.5, by + ux * head * 0.5, bx + uy * head * 0.5, by - ux * head * 0.5], true)
+        if g != 0 { c.shape(g, k.ink); let_go(g) }
+    }
+    else if k.kind == FRAME { c.round_edge(b, k.wide, k.wide, k.ink) }
+    else if k.kind == RING { let g = c.oval_shape(b); if g != 0 { c.shape_edge(g, k.wide, k.ink); let_go(g) } }
+    else if k.kind == MARK_WORDS { let size = k.wide * 5.0; let f = c.style(size, 600i32, false, UI_FONT, 0i32, false); c.letters(f, box(a.0, a.1, 100000.0, size * 1.5), k.ink, k.text) }
+    else if k.hides() {
+        let paint = if k.kind == MOSAIC { c.paint_of(p.small.bitmap, SQUARE, false) } else { c.paint_of(p.soft.bitmap, SOFT, true) }
+        // Something solid comes first: where the picture is see-through, what shall be hidden would shine through.
+        // It ends a little further in, so that no grey rim is seen.
+        if k.boxed { c.fill(b.shrink(std.f64.min(1.5, std.f64.min(b.w, b.h) / 2.0)), 0xff808080u32); if paint != 0 { c.fill_with(b, paint) } }
+        else {
+            let v: Vec<f64> = []
+            for q in k.points { v.push(q.0); v.push(q.1) }
+            if k.points.len() == 1 { v.push(a.0 + 0.1); v.push(a.1) }
+            let g = c.path(v, false)
+            if g != 0 { c.shape_edge(g, std.f64.max(k.wide - 3.0, 1.0), 0xff808080u32); if paint != 0 { c.shape_edge_with(g, k.wide, paint) }; let_go(g) }
+        }
+        let_go(paint)
+    }
+}
+/// What the mosaic and the blur are painted with. The true average of a square can be compared with guesses until the hidden words are found, so no
+/// square shows its own: each has the colour of a wide area around it, moved by chance. The chance is Windows' own and is kept nowhere.
+priv fn hidden_looks(mut c: Card, bitmap: u64, w: f64, h: f64) -> (Sheet, Sheet) needs { Os, Com, std.Unsafe } {
+    let small = c.sheet(std.f64.ceil(w / SQUARE).to_i32(), std.f64.ceil(h / SQUARE).to_i32())
+    c.begin(small)
+    c.picture(bitmap, box(0.0, 0.0, w / SQUARE, h / SQUARE), .None, 1.0, FINE)
+    let _ = c.end()
+    let (wide, high) = (small.w.to_u64(), small.h.to_u64())
+    let size = wide * high * 4
+    let room = Os.memory(size)
+    if room != 0 && small.bitmap != 0 && Os.chance(0, room, size.to_u32(), 2u32) >= 0i32 {
+        let chance = Vec.filled<u32>(wide * high, 0u32)
+        let _ = Os.copy_words_out(mut chance.slice_mut(0, wide * high), room, size)
+        let data = hidden_squares(c.read(small), wide, high, chance)
+        let _ = Os.copy_words(room, data.view_of(), size)
+        drop_sheet(mut small)
+        small = Sheet { bitmap: c.bitmap_at(wide, high, room), w: wide.to_i32(), h: high.to_i32() }
+    }
+    // Without chance there is only plain grey, never the true squares.
+    else { drop_sheet(mut small) }
+    if room != 0 { Os.memory_free(room) }
+    // The blur is made of the same squares, three by three run into one, so it knows no more than they do.
+    let (few, k) = (c.sheet((wide / 3 + 1).to_i32(), (high / 3 + 1).to_i32()), SQUARE / SOFT * 3.0)
+    c.begin(few)
+    c.clear(0xff808080u32)
+    c.picture(small.bitmap, box(0.0, 0.0, wide.to_f64() / 3.0, high.to_f64() / 3.0), .None, 1.0, FINE)
+    let _ = c.end()
+    let soft = c.sheet(std.f64.ceil(w / SOFT).to_i32(), std.f64.ceil(h / SOFT).to_i32())
+    c.begin(soft)
+    c.clear(0xff808080u32)
+    c.picture(few.bitmap, box(0.0, 0.0, few.w.to_f64() * k, few.h.to_f64() * k), .None, 1.0, SHARP)
+    let _ = c.end()
+    drop_sheet(mut few)
+    (small, soft)
+}
+/// How many squares to each side make the wide area.
+priv const AROUND: u64 = 6
+/// `chance` has four random bytes for each square.
+priv fn hidden_squares(from: Vec<u32>, wide: u64, high: u64, chance: Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for y in 0..high {
+        for x in 0..wide {
+            let sum = [0u64; 3]
+            let n: u64 = 0
+            for j in (if y > AROUND { y - AROUND } else { 0 })..std.num.min(y + AROUND + 1, high) {
+                for i in (if x > AROUND { x - AROUND } else { 0 })..std.num.min(x + AROUND + 1, wide) {
+                    let p = from[j * wide + i]
+                    for q in 0..3u64 { sum[q] = sum[q] + ((p >> (q * 8).to_u32()) & 255u32).to_u64() }
+                    n = n + 1
+                }
+            }
+            let r = chance[y * wide + x]
+            // Light and dark together, and a little of each colour.
+            let light = (r & 255u32).to_i64() * 90i64 / 255i64 - 60i64
+            let p = 0xff000000u32
+            for q in 0..3u64 {
+                let tint = ((r >> (8 + q * 8).to_u32()) & 255u32).to_i64() * 24i64 / 255i64 - 12i64
+                // In steps of 16, so that the average tells even less.
+                let v = std.num.max(0i64, std.num.min(255i64, ((sum[q] / n) / 16 * 16 + 8).to_i64() + light + tint))
+                p = p | (v.to_u32() << (q * 8).to_u32())
+            }
+            out.push(p)
+        }
+    }
+    out
+}
+/// The finished picture: its size and its points.
+fn Paper.finish(p: Paper, mut c: Card) -> (u64, u64, Vec<u32>) needs { Os, Com, std.Unsafe } {
+    let s = c.sheet(p.w.to_i32(), p.h.to_i32())
+    c.begin(s)
+    c.clear(0u32)
+    c.picture(p.bitmap, box(0.0, 0.0, p.w, p.h), .None, 1.0, NEAREST)
+    for k in p.marks { c.mark(p, k) }
+    let _ = c.end()
+    let all = c.read(s)
+    drop_sheet(mut s)
+    let b = p.whole()
+    let (x, y, w, h) = (std.f64.floor(b.x).to_u64(), std.f64.floor(b.y).to_u64(), std.f64.max(std.f64.floor(b.w), 1.0).to_u64(), std.f64.max(std.f64.floor(b.h), 1.0).to_u64())
+    let wide = p.w.to_u64()
+    if w == wide && h == p.h.to_u64() { return (w, h, all) }
+    let out: Vec<u32> = []
+    for j in y..y + h { out.append_move(all.slice(j * wide + x, j * wide + x + w)) }
+    (w, h, out)
+}
+fn Paper.to_clip(mut p: Paper, mut c: Card, h: u64) needs { Os, Com, std.Unsafe } {
+    let (w, high, data) = p.finish(mut c)
+    let room = Os.memory(w * high * 4)
+    let _ = Os.copy_words(room, data.view_of(), w * high * 4)
+    p.say(c.m, if clip_picture(h, w, high, room) { "Copied" } else { "The clipboard is in use by another program." })
+    Os.memory_free(room)
+}
+fn Paper.to_file(mut p: Paper, mut c: Card, name: str) -> bool needs { Os, Com, std.Unsafe } {
+    let (w, h, data) = p.finish(mut c)
+    let b = c.png(w, h, data)
+    let good = b.len() > 0 && write_file(c.m, name, b.view_of())
+    if good { p.changed = false }
+    p.say(c.m, if good { "Saved as ${name_of(name)}" } else { "The picture could not be saved." })
+    good
+}
+fn Paper.say(mut p: Paper, m: u64, s: str) needs { Os, std.Unsafe } { p.said = s.clone(); p.said_at = now_s(m) }
+/// The marked picture has a name of its own, so that the screenshot itself stays as it was.
+fn Paper.own_name(p: Paper) -> str { "${stem_of(p.name)} marked.png" }
+
+priv fn quiet_ui(move c: Card) -> Ui needs { Os, std.Unsafe } { let conf = conf_read(c.m); Ui { c, quiet: true, t: theme_of(conf.glass), conf } }
+
+/// shown BOARD WIDTH HEIGHT COPIED
+priv fn shown(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let _ = Os.com_start(0, 2u32)
+    let m = Os.memory(BIG)
+    let (w, h) = (std.num.parse_u64(a[2]) ?? 0, std.num.parse_u64(a[3]) ?? 0)
+    if w == 0 || h == 0 { return 2u8 }
+    let size = w * h * 4
+    let _ = put_text(m + TEXT, 200, "Local\\bloodscreen-${a[1]}")
+    let file = Os.shared(-1i64, 0, 4u32, (size >> 32).to_u32(), (size & 0xFFFFFFFF).to_u32(), m + TEXT)
+    let place = if file != 0 { Os.shared_view(file, 4u32, 0u32, 0u32, 0) } else { 0 }
+    if place == 0 { return 1u8 }
+    // Saved before anything else, so that nothing that follows can lose it.
+    let name = shot_name(m)
+    let saved = save_picture(m, place, w, h, name)
+    let (open, there) = (shot_conf(m).open, paper_there(m))
+    // One that is out of sight asked for this picture with New, so it gets it without a preview.
+    if there != 0 && (open || is_away(there)) && hand_over(m, there, a[1], w, h, name) { return 0u8 }
+    Os.memory_free(m)
+    let (wide, high, left) = (w.to_f64(), h.to_f64(), if saved { name.clone() } else { "" })
+    let small = match Card.light() { .Ok(c) => quiet_ui(move c), .Err(_) => { return 1u8 } }
+    let look = small.c.bitmap_at(w, h, place)
+    if !open {
+        if !run_preview(mut small, look, wide, high, left, a[4] == "1") { return 0u8 }
+        let there = paper_there(small.c.m)
+        if there != 0 && hand_over(small.c.m, there, a[1], w, h, name) { return 0u8 }
+    }
+    // One still picture needs no graphics card: its driver alone would take more memory than all the rest.
+    if look == 0 { return 1u8 }
+    run_paper(mut small, look, wide, high, name)
+    0u8
+}
+priv const PAPER: str = "Bloodscreen \u{2022} Screenshot"
+/// The window for drawing that is open already, or 0. One that is out of sight waits for a picture and comes first, then the one used last.
+priv fn paper_there(m: u64) -> u64 needs { Os, std.Unsafe } {
+    let (first, h) = (0u64, 0u64)
+    let _ = put_text(m + TEXT, 100, "BloodscreenWindow")
+    let _ = put_text(m + TEXT2, 200, PAPER)
+    for _ in 0..200u64 {
+        h = Os.find_next(0, h, m + TEXT, m + TEXT2)
+        if h == 0 { break }
+        if is_away(h) { return h }
+        if first == 0 { first = h }
+    }
+    first
+}
+/// Was it put out of sight? Its style tells, also on a desktop that is not shown.
+priv fn is_away(h: u64) -> bool needs { Os } { (Os.window_style(h, -16i32) & 0x10000000i64) == 0i64 }
+/// The board between the copy that has a new picture and the window that gets it: how far they are, the picture's size, and from 64 on its name, and
+/// from 1024 on that of its file.
+priv const HAND_ROOM: u32 = 32768u32
+priv const HAND_SEEN: u32 = 1u32
+priv const HAND_DONE: u32 = 2u32
+priv const HAND_FAILED: u32 = 3u32
+priv const HAND_LATE: u32 = 4u32
+/// Gives the picture to a window that is open, so that there is only one. True when that window has dealt with it. This copy keeps the picture alive until then.
+priv fn hand_over(m: u64, to: u64, picture: str, w: u64, h: u64, name: str) -> bool needs { Os, std.Unsafe } {
+    let me = Os.own_process().to_u64()
+    let _ = put_text(m + TEXT, 200, "Local\\bloodscreen-next-$me")
+    let board = Os.shared(-1i64, 0, 4u32, 0u32, HAND_ROOM, m + TEXT)
+    let at = if board != 0 { Os.shared_view(board, 6u32, 0u32, 0u32, 0) } else { 0 }
+    if at == 0 { return false }
+    put(at, 0u32)
+    put_long(at + 8, w)
+    put_long(at + 16, h)
+    let _ = put_text(at + 64, 400, picture)
+    let _ = put_text(at + 1024, TEXT_ROOM, name)
+    let _ = Os.window_process(to, m + OUT)
+    let _ = Os.may_come(get(m + OUT))
+    let good = false
+    if Os.post(to, GIVEN, me, 0i64) != 0i32 {
+        let end = now_s(m) + 2.0
+        loop {
+            let how = get(at)
+            if how == HAND_DONE { good = true; break }
+            // An older one that knows nothing of this, or one that hangs, does not answer. While it asks the user something there is no hurry.
+            if how == HAND_FAILED || Os.alive(to) == 0i32 { break }
+            if how == 0u32 && now_s(m) > end { put(at, HAND_LATE); break }
+            Os.sleep(15u32)
+        }
+    }
+    let _ = Os.shared_end(at)
+    let _ = Os.close_handle(board)
+    good
+}
+/// A name with the time, as Windows' own screenshots have.
+priv fn shot_name(m: u64) -> str needs { Os, std.Unsafe } {
+    Os.local_time(m + OUT)
+    let two = [0u64; 6]
+    for (i, at) in [(0u64, 0u64), (1u64, 2u64), (2u64, 6u64), (3u64, 8u64), (4u64, 10u64), (5u64, 12u64)] { two[i] = get_short(m + OUT + at).to_u64() }
+    let stem = "${shot_folder(m)}\\Screenshot ${two[0]}-${pair(two[1])}-${pair(two[2])} ${pair(two[3])}${pair(two[4])}${pair(two[5])}"
+    let name = "$stem.png"
+    let n: u64 = 2
+    while file_exists(m, name) { name = "$stem ($n).png"; n = n + 1 }
+    name
+}
+priv fn pair(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Draws it. True when marking up was asked for.
+priv fn draw_preview(mut u: Ui, bitmap: u64, w: f64, h: f64, name: str, copied: bool) -> bool needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    u.begin()
+    let all = box(4.0, 4.0, u.w - 8.0, u.tall - 8.0)
+    u.curve = 8.0
+    u.pool(all, 18.0)
+    // Corners share their middle: 18 outside, 10 between, 8 inside.
+    let room = box(all.x + 10.0, all.y + 10.0, 116.0, 80.0)
+    u.c.round(room, 8.0, u.t.hole)
+    let k = std.f64.min(1.0, std.f64.max(room.w / w, room.h / h))
+    let (fw, fh) = (std.f64.min(room.w / k, w), std.f64.min(room.h / k, h))
+    let g = u.c.round_shape(room, 8.0)
+    if g != 0 { u.c.mask(g, 1.0); u.c.picture(bitmap, room.middle(fw, fh, k), .Some(box((w - fw) / 2.0, (h - fh) / 2.0, fw, fh)), 1.0, SHARP); u.c.mask_end(); let_go(g) }
+    u.ring(room, 8.0, 1.0, u.t.edge)
+    let x = room.x + room.w + 12.0
+    let head = u.tr(if copied { "Copied" } else { "The clipboard is in use by another program." })
+    u.c.write(box(x, all.y + 10.0, 180.0, 20.0), 14.0, 600i32, 0i32, u.t.ink, head)
+    u.label(box(x, all.y + 30.0, 214.0, 18.0), if name != "" { "Saved in Pictures, Screenshots" } else { "The picture could not be saved." })
+    let mark = u.button("mark", box(x, all.y + 60.0, 104.0, 30.0), 0xE70Fu32, "Mark up", 2)
+    if name != "" && u.tool("where", box(x + 112.0, all.y + 60.0, 30.0, 30.0), 0xE838u32, "Show the file", 1) { let _ = put_text(m + TEXT, 100, "explorer.exe"); let _ = put_text(m + TEXT2, TEXT_ROOM, "/select,\"$name\""); let _ = Os.run_file(0, 0, m + TEXT, m + TEXT2, 0, 1i32); u.close = true }
+    if u.tool("shut", box(all.x + all.w - 36.0, all.y + 6.0, 28.0, 28.0), 0xE711u32, "Close", 0) { u.close = true }
+    if u.press("picture", room) { mark = true }
+    u.end()
+    mark
+}
+/// The small preview. True when the picture shall be opened.
+priv fn run_preview(mut u: Ui, bitmap: u64, w: f64, h: f64, name: str, copied: bool) -> bool needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    if !window_open(mut u, "Bloodscreen Preview", 372.0, 108.0, true) { return false }
+    // In the lower right corner, above the taskbar.
+    let _ = put(m + LIST, 40u32)
+    let _ = Os.monitor_info(Os.monitor_of(u.h, 2u32), m + LIST)
+    let (r, b) = (get_i(m + LIST + 28), get_i(m + LIST + 32))
+    let _ = Os.place(u.h, 0i64, r - u.w_px() - (12.0 * u.k).to_i32(), b - u.h_px() - (12.0 * u.k).to_i32(), 0i32, 0i32, 0x15u32)
+    let _ = Os.show(u.h, 8i32)
+    let end = now_s(m) + 6.0
+    let out = false
+    u.close = false
+    u.again = true
+    loop {
+        if u.stale || u.again {
+            if draw_preview(mut u, bitmap, w, h, name, copied) { out = true; break }
+        }
+        if u.close { break }
+        // It stays as long as the pointer rests on it.
+        if u.pointed() { end = std.f64.max(end, now_s(m) + 2.0) }
+        if now_s(m) > end { break }
+        u.news(200u32)
+    }
+    u.shut()
+    out
+}
+
+priv fn run_paper(mut u: Ui, bitmap: u64, w: f64, h: f64, name: str) needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    if !window_open(mut u, PAPER, limit(w / u.k + 64.0, 1060.0, 1500.0), limit(h / u.k + 72.0 + FOOT + 40.0, 460.0, 960.0), false) { return }
+    let (small, soft) = hidden_looks(mut u.c, bitmap, w, h)
+    let p = Paper { bitmap, w, h, small, soft, name: name.clone() }
+    let _ = Os.show(u.h, 5i32)
+    let _ = Os.to_front(u.h)
+    u.close = false
+    u.again = true
+    u.x = -1.0
+    loop {
+        if u.stale || u.again || p.said != "" { p.show(mut u) }
+        if u.c.lost { let _ = tell(m, u.h, "The graphics card was reset. The screenshot itself is saved.", 0x30u32); break }
+        if u.close {
+            u.close = false
+            if p.may_go(mut u) { break }
+            u.again = true
+        }
+        if p.fresh {
+            p.fresh = false
+            // Whoever had the drawing asked about already is not asked again when its picture comes.
+            if p.may_go(mut u) && another(mut u) { p.changed = false }
+            u.again = true
+        }
+        if u.given != 0 { let from = u.given; u.given = 0; p.take(mut u, from); u.again = true; continue }
+        u.news(if p.said != "" { 100u32 } else { 1000u32 })
+    }
+    drop_sheet(mut p.small)
+    drop_sheet(mut p.soft)
+    drop_sheet(mut p.base)
+    u.shut()
+}
+/// Puts the next picture in the place of this one. The window stays where it is and as large as it is, and so do the chosen tool and colour.
+fn Paper.take(mut p: Paper, mut u: Ui, from: u64) needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    let _ = put_text(m + TEXT, 200, "Local\\bloodscreen-next-$from")
+    let board = Os.shared(-1i64, 0, 4u32, 0u32, HAND_ROOM, m + TEXT)
+    let at = if board != 0 { Os.shared_view(board, 6u32, 0u32, 0u32, 0) } else { 0 }
+    // Too late: the picture has a window of its own by now.
+    if at != 0 && get(at) == 0u32 && get_long(at + 8) > 0 {
+        put(at, HAND_SEEN)
+        let _ = Os.show(u.h, if Os.minimised(u.h) != 0i32 { 9i32 } else { 5i32 })
+        let _ = Os.to_front(u.h)
+        p.done()
+        // Left as it is, it keeps its drawing. The new picture is saved and copied all the same.
+        if !p.may_go(mut u) { put(at, HAND_DONE); p.say(m, "Saved in Pictures, Screenshots") }
+        else { put(at, if p.next(mut u, at) { HAND_DONE } else { HAND_FAILED }) }
+    }
+    if at != 0 { let _ = Os.shared_end(at) }
+    if board != 0 { let _ = Os.close_handle(board) }
+}
+/// Reads the picture the board tells of. False when that did not work, and then all is as it was.
+fn Paper.next(mut p: Paper, mut u: Ui, at: u64) -> bool needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    let (w, h, picture, name) = (get_long(at + 8), get_long(at + 16), get_text(at + 64, 200), get_text(at + 1024, TEXT_ROOM))
+    let size = w * h * 4
+    let _ = put_text(m + TEXT, 200, "Local\\bloodscreen-$picture")
+    let file = Os.shared(-1i64, 0, 4u32, (size >> 32).to_u32(), (size & 0xFFFFFFFF).to_u32(), m + TEXT)
+    if file == 0 { return false }
+    let place = Os.shared_view(file, 4u32, 0u32, 0u32, 0)
+    let look = if place != 0 { u.c.bitmap_at(w, h, place) } else { 0 }
+    if place != 0 { let _ = Os.shared_end(place) }
+    let _ = Os.close_handle(file)
+    if look == 0 { return false }
+    let (small, soft) = hidden_looks(mut u.c, look, w.to_f64(), h.to_f64())
+    let_go(p.bitmap)
+    drop_sheet(mut p.small)
+    drop_sheet(mut p.soft)
+    drop_sheet(mut p.base)
+    let (tool, ink, thick) = (p.tool, p.ink, p.thick)
+    p = Paper { bitmap: look, w: w.to_f64(), h: h.to_f64(), small, soft, name, tool, ink, thick }
+    u.active = ""
+    true
+}
+/// Asks about what was drawn and not saved. False when the window shall stay.
+fn Paper.may_go(mut p: Paper, mut u: Ui) -> bool needs { Os, Com, std.Unsafe } {
+    if !p.changed { return true }
+    // 6 is yes and 7 no.
+    let r = tell(u.c.m, u.h, u.tr("Save the picture with what was drawn on it?"), 0x23u32)
+    if r == 6i32 { let to = p.own_name(); return p.to_file(mut u.c, to) }
+    r == 7i32
+}
+/// Takes the next screenshot while this window is out of sight. True when there is one, and then it is in `given`. When it was left, this
+/// window comes back as it was.
+priv fn another(mut u: Ui) -> bool needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    // Without Windows' own fading, or it would still be in the picture.
+    put(m, 1u32)
+    let _ = Os.frame(u.h, 3u32, m, 4u32)
+    let none = tray_there(m) == 0
+    u.snapped = 0
+    let _ = Os.show(u.h, 0i32)
+    Os.sleep(80u32)
+    if ask_snap(m, AREA, u.h) {
+        // The copy that waits could end meanwhile, and then no answer comes.
+        while u.snapped == 0 && !u.close && tray_there(m) != 0 { u.news(500u32) }
+    }
+    // It is saved first, and then it is given to this window.
+    if u.snapped == 2 { let end = now_s(m) + 10.0; while u.given == 0 && !u.close && now_s(m) < end { u.news(200u32) } }
+    // It was only there for this.
+    if none { tray_leave(m) }
+    if u.given != 0 { return true }
+    let _ = Os.show(u.h, 5i32)
+    let _ = Os.to_front(u.h)
+    false
+}
+fn Paper.show(mut p: Paper, mut u: Ui) needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    u.measure()
+    let ink = INKS[p.ink]
+    if p.tool == PEN { u.tool_pointer(PEN_LOOK, ink, 0u32) }
+    else if p.tool == LIGHT { u.tool_pointer(MARKER_LOOK, ink, 0u32) }
+    else if p.tool == ERASE { u.tool_pointer(ERASER_LOOK, 0xfff0a0b4u32, 0u32) }
+    else if p.tool == MOSAIC || p.tool == BLUR { u.tool_pointer(BRUSH_LOOK, if p.tool == BLUR { 0xff8fc7ffu32 } else { 0xff7c8791u32 }, 0u32) }
+    else if p.tool != MARK_WORDS { u.tool_pointer(CROSS_LOOK, if p.tool == CROP { 0xff1b1e22u32 } else { ink }, TOOLS[p.tool].0) }
+    u.begin()
+    let all = p.whole()
+    let area = box(16.0, 72.0, u.w - 32.0, u.tall - 72.0 - FOOT)
+    // `k` is how large one point of the picture is. `zoom` is 0 while all of the picture is shown.
+    let whole = std.f64.max(std.f64.min(std.f64.min(area.w / all.w, area.h / all.h), 1.0 / u.k), 0.01)
+    if p.seen.x != all.x || p.seen.y != all.y || p.seen.w != all.w || p.seen.h != all.h { p.seen = all; p.zoom = 0.0 }
+    p.look_closer(mut u, area, all, whole)
+    if p.zoom > 0.0 { p.scroll_bars(mut u, area, all) }
+    let k = if p.zoom > 0.0 { p.zoom } else { whole }
+    let v = p.view(area, all, k)
+    let (x, y) = (limit((u.x - v.x) / k + all.x, all.x, all.x + all.w), limit((u.y - v.y) / k + all.y, all.y, all.y + all.h))
+    if !p.hold { p.draw_with(mut u, area, x, y, k) }
+    p.draw_base(mut u, v, k)
+    // What is larger than the window ends at the bars.
+    let (left, top) = (std.f64.max(v.x, area.x), std.f64.max(v.y, area.y))
+    let glass = box(left, top, std.f64.min(v.x + v.w, area.x + area.w) - left, std.f64.min(v.y + v.h, area.y + area.h) - top)
+    u.c.clip(glass)
+    u.c.place(0.0, 0.0, 1.0)
+    u.c.picture(p.base.bitmap, box(0.0, 0.0, p.base.w.to_f64(), p.base.h.to_f64()), .None, 1.0, NEAREST)
+    // What is just being drawn, in the points of the picture.
+    u.c.place((v.x - all.x * k) * u.k, (v.y - all.y * k) * u.k, k * u.k)
+    let line = 1.5 / k
+    for n in p.now {
+        if n.kind == CROP {
+            let b = n.place()
+            u.dark_around(all, box((b.x - all.x) / all.w, (b.y - all.y) / all.h, b.w / all.w, b.h / all.h), 0xa0000000u32)
+            u.c.round_edge(b, 0.0, line, u.t.bright)
+        } else {
+            u.c.mark(p, n)
+            if n.kind == MARK_WORDS { let size = n.wide * 5.0; let f = u.c.style(size, 600i32, false, UI_FONT, 0i32, false); let long = u.c.measure(f, n.text); u.c.fill(box(n.points[0].0 + long + line, n.points[0].1 + size * 0.2, line, size * 1.1), u.t.bright) }
+        }
+    }
+    // How large the brush is.
+    if (p.tool == MOSAIC || p.tool == BLUR) && !u.shift && !p.hold && glass.has(u.x, u.y) { let r = p.width(k * u.k) / 2.0; let b = box(x - r, y - r, r * 2.0, r * 2.0); u.c.round_edge(b, r, line * 2.0, 0x90000000u32); u.c.round_edge(b, r, line, 0xffffffffu32) }
+    u.c.place(0.0, 0.0, u.k)
+    u.c.clip_end()
+    p.zoom_bar(mut u, area, all, whole, k)
+    // The bar above: 18 round outside, 6 between, 12 inside.
+    // On a small screen it moves closer together, and New has only its sign.
+    let small = u.w < 1040.0
+    let (room, step) = (if small { 938.0f64 } else { 1022.0f64 }, if small { 38.0f64 } else { 42.0f64 })
+    let bar = box((u.w - room) / 2.0, 10.0, room, 52.0)
+    u.curve = 12.0
+    u.pool(bar, 18.0)
+    let new = box(bar.x + 6.0, bar.y + 6.0, if small { 40.0 } else { 76.0 }, 40.0)
+    u.hint(new, "New screenshot (Ctrl+N)")
+    if u.button("new", new, 0xE710u32, if small { "" } else { "New" }, 1) || (u.ctrl && p.now.len() == 0 && u.key(78u32)) { p.done(); p.fresh = true }
+    let bx = new.x + new.w + (if small { 8.0 } else { 12.0 })
+    for i in 0..11u64 {
+        if u.tool("tool$i", box(bx, bar.y + 6.0, step - 2.0, 40.0), TOOLS[i].0, TOOLS[i].1, if p.tool == i { 3 } else { 0 }) { p.done(); p.tool = i }
+        if i == MOSAIC { for n in 0..9u64 { u.c.fill(box(bx + (step - 18.0) / 2.0 + (n % 3).to_f64() * 5.5, bar.y + 18.0 + (n / 3).to_f64() * 5.5, 5.0, 5.0), faint(u.t.ink, [1.0f64, 0.35, 0.7, 0.45, 0.85, 0.25, 0.75, 0.5, 1.0][n])) } }
+        bx = bx + step
+    }
+    bx = bx + 10.0
+    for i in 0..6u64 {
+        let b = box(bx, bar.y + 13.0, 26.0, 26.0)
+        if u.press("ink$i", b) { p.ink = i }
+        u.c.dot(b.x + 13.0, b.y + 13.0, 9.0, INKS[i])
+        if p.ink == i { u.ring(b, 13.0, 2.0, u.t.ink) } else { u.c.round_edge(box(b.x + 4.0, b.y + 4.0, 18.0, 18.0), 9.0, 1.0, u.t.edge) }
+        bx = bx + 28.0
+    }
+    bx = bx + 8.0
+    for i in 0..3u64 {
+        let b = box(bx, bar.y + 11.0, 30.0, 30.0)
+        if u.press("thick$i", b) { p.thick = i }
+        if p.thick == i { u.c.round(b, 7.0, u.t.chosen) }
+        u.c.dot(b.x + 15.0, b.y + 15.0, 2.0 + i.to_f64() * 2.0, u.t.ink)
+        bx = bx + 32.0
+    }
+    let ctrl = u.ctrl && p.now.len() == 0
+    let right = bar.x + bar.w - 6.0
+    if u.tool("back", box(right - 166.0, bar.y + 6.0, 40.0, 40.0), 0xE7A7u32, "Undo (Ctrl+Z)", 0) || (ctrl && !u.shift && u.key(90u32)) { p.done(); p.back(); u.again = true }
+    if u.tool("again", box(right - 124.0, bar.y + 6.0, 40.0, 40.0), 0xE7A6u32, "Redo (Ctrl+Y)", 0) || (ctrl && (u.key(89u32) || (u.shift && u.key(90u32)))) { p.done(); p.again(); u.again = true }
+    let clip = u.tool("clip", box(right - 82.0, bar.y + 6.0, 40.0, 40.0), 0xE8C8u32, "Copy (Ctrl+C)", 1) || (ctrl && u.key(67u32))
+    let save = u.tool("save", box(right - 40.0, bar.y + 6.0, 40.0, 40.0), 0xE74Eu32, "Save (Ctrl+S)", 2) || (ctrl && u.key(83u32))
+    if p.said != "" {
+        if now_s(m) - p.said_at > 2.5 { p.said = ""; u.again = true }
+        else { let s = u.tr(p.said); let n = std.f64.min(u.c.width(13.0, 500i32, s) + 32.0, u.w - 40.0); let b = box((u.w - n) / 2.0, u.tall - 52.0, n, 34.0); u.c.round(b, 12.0, u.t.hole); u.ring(b, 12.0, 1.0, u.t.edge); u.c.write(b, 13.0, 500i32, 1i32, u.t.ink, s) }
+    }
+    u.end()
+    if clip { p.done(); p.to_clip(mut u.c, u.h); u.again = true }
+    if save { p.done(); let to = p.own_name(); let _ = p.to_file(mut u.c, to); u.again = true }
+}
+/// Below the picture, for a scroll bar and how large it is.
+priv const FOOT: f64 = 62.0
+/// Where the picture lies: in the middle, and when it is larger than the window, with no empty edge.
+fn Paper.view(mut p: Paper, area: Box, all: Box, k: f64) -> Box {
+    let (w, h) = (all.w * k, all.h * k)
+    if p.zoom <= 0.0 { p.cx = all.x + all.w / 2.0; p.cy = all.y + all.h / 2.0; return area.middle(all.w, all.h, k) }
+    let (mx, my) = (area.w / 2.0 / k, area.h / 2.0 / k)
+    p.cx = if w <= area.w { all.x + all.w / 2.0 } else { limit(p.cx, all.x + mx, all.x + all.w - mx) }
+    p.cy = if h <= area.h { all.y + all.h / 2.0 } else { limit(p.cy, all.y + my, all.y + all.h - my) }
+    box(area.x + area.w / 2.0 - (p.cx - all.x) * k, area.y + area.h / 2.0 - (p.cy - all.y) * k, w, h)
+}
+/// Makes it this large. The place of the picture at `x`, `y` in the window stays where it is.
+fn Paper.zoom_to(mut p: Paper, area: Box, all: Box, whole: f64, k: f64, to: f64, x: f64, y: f64) {
+    let (dx, dy) = (x - area.x - area.w / 2.0, y - area.y - area.h / 2.0)
+    let (px, py) = (p.cx + dx / k, p.cy + dy / k)
+    if to <= whole * 1.001 { p.zoom = 0.0; return }
+    p.zoom = to
+    p.cx = px - dx / to
+    p.cy = py - dy / to
+    let _ = p.view(area, all, to)
+}
+/// Beside and below the picture while it is larger than the window, as Snipping Tool has them.
+fn Paper.scroll_bars(mut p: Paper, mut u: Ui, area: Box, all: Box) needs { Com, std.Unsafe } {
+    let k = p.zoom
+    let v = p.view(area, all, k)
+    if v.w > area.w + 0.5 { if u.scroll_bar("across", box(area.x, area.y + area.h + 4.0, area.w, 10.0), true, (area.x - v.x) / v.w, area.w / v.w) is .Some(to) { p.cx = all.x + (to * v.w + area.w / 2.0) / k; u.again = true } }
+    if v.h > area.h + 0.5 { if u.scroll_bar("down", box(area.x + area.w + 3.0, area.y, 10.0, area.h), false, (area.y - v.y) / v.h, area.h / v.h) is .Some(to) { p.cy = all.y + (to * v.h + area.h / 2.0) / k; u.again = true } }
+}
+/// The wheel with Ctrl makes it larger or smaller, without it goes up and down, and with Alt or Shift sideways. The wheel pressed, or Alt or the
+/// space bar and the mouse, take hold of the picture.
+fn Paper.look_closer(mut p: Paper, mut u: Ui, area: Box, all: Box, whole: f64) needs { Os } {
+    let k = if p.zoom > 0.0 { p.zoom } else { whole }
+    let most = 16.0 / u.k
+    let writing = p.now.len() > 0 && p.now[0].kind == MARK_WORDS
+    if u.wheel != 0.0 && area.has(u.x, u.y) && !u.down {
+        if u.ctrl { p.zoom_to(area, all, whole, k, limit(k * std.f64.pow(1.25, u.wheel), whole, most), u.x, u.y) }
+        else if p.zoom > 0.0 { if u.shift || u.pan { p.cx = p.cx - u.wheel * 90.0 / k } else { p.cy = p.cy - u.wheel * 90.0 / k } }
+    }
+    if u.ctrl && !writing && !u.down {
+        let (mx, my) = (area.x + area.w / 2.0, area.y + area.h / 2.0)
+        if u.key(187u32) || u.key(107u32) { p.zoom_to(area, all, whole, k, std.f64.min(k * 1.25, most), mx, my) }
+        if u.key(189u32) || u.key(109u32) { p.zoom_to(area, all, whole, k, k / 1.25, mx, my) }
+        if u.key(48u32) || u.key(96u32) { p.zoom_to(area, all, whole, k, 1.0 / u.k, mx, my) }
+        if u.key(49u32) || u.key(97u32) { p.zoom = 0.0 }
+    }
+    if u.sway != 0.0 && p.zoom > 0.0 && area.has(u.x, u.y) && !u.down { p.cx = p.cx + u.sway * 90.0 / k }
+    let space = !writing && (u.pan || Os.key(32i32) < 0i16) && p.now.len() == 0 && u.active == ""
+    let hold = p.zoom > 0.0 && (u.mid || (space && u.down))
+    if hold && p.hold { p.cx = p.cx - (u.x - p.hx) / p.zoom; p.cy = p.cy - (u.y - p.hy) / p.zoom }
+    p.hold = hold || (space && p.zoom > 0.0)
+    p.hx = u.x
+    p.hy = u.y
+    if p.hold && area.has(u.x, u.y) { u.pointer = FIST }
+}
+/// Below the picture at the right: smaller, how large, larger, all of it.
+fn Paper.zoom_bar(mut p: Paper, mut u: Ui, area: Box, all: Box, whole: f64, k: f64) needs { Os, Com, std.Unsafe } {
+    let b = box(u.w - 16.0 - 178.0, u.tall - 43.0, 178.0, 34.0)
+    let (mx, my) = (area.x + area.w / 2.0, area.y + area.h / 2.0)
+    u.pool(b, 17.0)
+    if u.tool("smaller", box(b.x + 4.0, b.y + 4.0, 30.0, 26.0), 0xE738u32, "Smaller (Ctrl+Wheel)", 0) { p.zoom_to(area, all, whole, k, k / 1.25, mx, my); u.again = true }
+    let r = box(b.x + 36.0, b.y + 4.0, 62.0, 26.0)
+    u.hint(r, "Its real size (Ctrl+0)")
+    if u.button("real", r, 0u32, "${std.f64.round(k * u.k * 100.0).to_i64()}%", 0) { p.zoom_to(area, all, whole, k, 1.0 / u.k, mx, my); u.again = true }
+    if u.tool("larger", box(b.x + 100.0, b.y + 4.0, 30.0, 26.0), 0xE710u32, "Larger (Ctrl+Wheel)", 0) { p.zoom_to(area, all, whole, k, std.f64.min(k * 1.25, 16.0 / u.k), mx, my); u.again = true }
+    if u.tool("whole", box(b.x + 136.0, b.y + 4.0, 38.0, 26.0), 0xE9A6u32, "Show all of it (Ctrl+1)", if p.zoom <= 0.0 { 3 } else { 0 }) { p.zoom = 0.0; u.again = true }
+}
+/// Draws `base` anew when the marks, the crop or the window have changed.
+fn Paper.draw_base(mut p: Paper, mut u: Ui, v: Box, k: f64) needs { Os, Com, std.Unsafe } {
+    let now = "${u.face.w} ${u.face.h} ${v.x} ${v.y} $k"
+    if !p.old && now == p.base_at { return }
+    if p.base.w != u.face.w || p.base.h != u.face.h { drop_sheet(mut p.base); p.base = u.c.sheet(u.face.w, u.face.h) }
+    p.old = false
+    p.base_at = now
+    let all = p.whole()
+    u.c.onto(p.base)
+    u.c.clear(0u32)
+    u.c.place((v.x - all.x * k) * u.k, (v.y - all.y * k) * u.k, k * u.k)
+    u.c.picture(p.bitmap, box(0.0, 0.0, p.w, p.h), .None, 1.0, if k * u.k > 0.99 { NEAREST } else { SHARP })
+    for n in p.marks { u.c.mark(p, n) }
+    u.c.onto(u.face)
+    u.c.place(0.0, 0.0, u.k)
+}
+/// Ends text that is being written.
+fn Paper.done(mut p: Paper) {
+    if p.now.len() == 0 { return }
+    let k = p.now[0].clone()
+    p.now.clear()
+    if k.kind == MARK_WORDS && k.text == "" { return }
+    p.keep()
+    p.marks.push(k)
+}
+/// As thick on the screen as it is chosen, however large the picture is.
+fn Paper.width(p: Paper, k: f64) -> f64 { THICK[p.thick] / std.f64.max(k, 0.2) * (if p.tool == LIGHT { 4.0 } else if p.tool == MOSAIC || p.tool == BLUR { 8.0 } else { 1.0 }) }
+/// What the mouse and the keys do on the picture. `x` and `y` are in its points.
+fn Paper.draw_with(mut p: Paper, mut u: Ui, area: Box, x: f64, y: f64, k: f64) needs { Os, Com, std.Unsafe } {
+    let writing = p.now.len() > 0 && p.now[0].kind == MARK_WORDS
+    if writing {
+        if u.key(8u32) { let s = p.now[0].text.clone(); p.now[0].text = s[0..step_back(s, s.len())].clone() }
+        for c in u.typed.chars() { if c != 10u32 { p.now[0].text.push_scalar(c) } }
+        if u.key(13u32) || u.key(27u32) { p.done(); writing = false }
+    } else if u.key(27u32) { if p.now.len() > 0 { p.now.clear() } else { u.close = true } }
+    if !u.drag("paper", area, if p.tool == MARK_WORDS { 32513 } else { OWN }) { return }
+    if p.tool == ERASE {
+        // All that one pull of the eraser takes comes back together.
+        if u.hit { p.keep() }
+        let left = [n.clone() for n in p.marks if !n.met(x, y, 6.0 / k)]
+        if left.len() != p.marks.len() { p.marks = left; p.old = true } else if u.up && p.past.len() > 0 && p.past[p.past.len() - 1].len() == p.marks.len() { p.past.truncate(p.past.len() - 1) }
+        return
+    }
+    if u.hit {
+        p.done()
+        let ink = INKS[p.ink]
+        if p.tool == LIGHT { ink = faint(ink, 0.4) }
+        p.now.push(Mark { kind: p.tool, points: [(x, y)], ink, wide: p.width(k * u.k), boxed: u.shift && (p.tool == MOSAIC || p.tool == BLUR) })
+        return
+    }
+    if p.now.len() == 0 || p.now[0].kind == MARK_WORDS { return }
+    let last = p.now[0].points.len() - 1
+    let free = p.tool == PEN || p.tool == LIGHT || (p.now[0].hides() && !p.now[0].boxed)
+    if free { let q = p.now[0].points[last]; if std.f64.abs(q.0 - x) + std.f64.abs(q.1 - y) > 0.5 { p.now[0].points.push((x, y)) } }
+    else if last == 0 { p.now[0].points.push((x, y)) }
+    else {
+        let q = p.now[0].points[0]
+        let (dx, dy) = (x - q.0, y - q.1)
+        // Shift makes boxes and circles even.
+        if (p.tool == FRAME || p.tool == RING) && u.shift { let n = std.f64.max(std.f64.abs(dx), std.f64.abs(dy)); dx = if dx < 0.0 { -n } else { n }; dy = if dy < 0.0 { -n } else { n } }
+        p.now[0].points[1] = (q.0 + dx, q.1 + dy)
+    }
+    if u.up {
+        let b = p.now[0].place()
+        // A press without a pull is only something for the pens and brushes.
+        if !free && b.w * k < 3.0 && b.h * k < 3.0 { p.now.clear(); return }
+        if p.tool == CROP && (b.w < 4.0 || b.h < 4.0) { p.now.clear(); return }
+        p.done()
+    }
+}

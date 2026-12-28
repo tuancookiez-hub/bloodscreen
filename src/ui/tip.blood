@@ -1,0 +1,38 @@
+/// The words beside a sign of the bar. They have a small window of their own, because the bar has no room for them.
+namespace bloodscreen
+
+struct Tip { h: u64 = 0, words: str = "", at: Spot = Spot {} }
+fn Tip.close(mut t: Tip) needs { Os } { if t.h != 0 { let _ = Os.destroy(t.h) }; t = Tip {} }
+
+/// Shows the words of `u.tip` next to `u.tip_at`, above it or below, or takes them away.
+fn Ui.float_tip(mut u: Ui) needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    if u.tip == "" { if u.sheet.words != "" { let _ = Os.show(u.sheet.h, 0i32); u.sheet.words = "" }; return }
+    let _ = Os.outer(u.h, m + LIST)
+    let b = u.tip_at
+    let at = Spot { x: get_i(m + LIST) + u.px(b.x), y: get_i(m + LIST + 4) + u.px(b.y), w: u.px(b.w), h: u.px(b.h) }
+    if u.sheet.words == u.tip && u.sheet.at == at { return }
+    let (w, h, gap) = (u.px(u.c.width(12.0, 400i32, u.tip) + 24.0), u.px(26.0), u.px(20.0))
+    let area = spot_of(bounds_of(m, Os.monitor_of(u.h, 2u32), false))
+    let (x, y) = (inside_of(at.x + (at.w - w) / 2i32, area.x, area.w - w), if at.y - gap - h >= area.y { at.y - gap - h } else { at.y + at.h + gap })
+    if u.sheet.h == 0 {
+        let _ = put_text(m + TEXT, 100, "BloodscreenWindow")
+        let _ = put_text(m + TEXT2, 100, "Bloodscreen Words")
+        // Above all others, never pressed and never in front.
+        u.sheet.h = Os.window(0x080800A8u32, m + TEXT, m + TEXT2, 0x80000000u32, 0i32, 0i32, 1i32, 1i32, 0, 0, Os.module(0), 0)
+        if !u.shown { let _ = Os.hide_from_capture(u.sheet.h, 0x11u32) }
+    }
+    let c = canvas(m, w, h, 0)
+    let all = Spot { w, h }
+    c.round(all, 8.0 * u.k, mix(u.t.hole, u.t.bright, 0.35))
+    c.round(all.wider(-1i32), 7.0 * u.k, u.t.hole)
+    c.write(m, all, 12.0 * u.k, UI_FONT, u.t.ink, u.tip)
+    // Windows' letters leave the ground see-through where they stand.
+    for i in 0..(w * h).to_u64() { let v = get(c.bits + i * 4); if v != 0u32 && (v >> 24u32) == 0u32 { put(c.bits + i * 4, v | 0xff000000u32) } }
+    put_i(m, x); put_i(m + 4, y); put_i(m + 8, w); put_i(m + 12, h); put_long(m + 16, 0); put(m + 24, 0x01FF0000u32)
+    let _ = Os.layered(u.sheet.h, 0, m, m + 8, c.dc, m + 16, 0u32, m + 24, 2u32)
+    let _ = Os.show(u.sheet.h, 8i32)
+    c.drop()
+    u.sheet.words = u.tip.clone()
+    u.sheet.at = at
+}

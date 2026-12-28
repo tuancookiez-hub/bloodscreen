@@ -1,0 +1,111 @@
+/// Where the recording bar is, how long it is, and where its panels open. What is on it is in `bar`.
+namespace bloodscreen
+
+priv const BAR_WIDE: f64 = 64.0
+/// How long the bar is: with names, and with signs only.
+priv const NORMAL: f64 = 1109.0
+priv const COMPACT: f64 = 664.0
+/// How near to the middle of a screen the bar has to come to go there by itself.
+priv const PULL: f64 = 12.0
+
+priv fn inside_of(v: i32, from: i32, room: i32) -> i32 { std.num.max(std.num.min(v, from + std.num.max(room, 0i32)), from) }
+/// The left edge for something `w` wide that the user holds at `x`: in the middle of the screen when it is almost there.
+priv fn pulled(x: i32, w: i32, area: Spot, near: f64) -> i32 { let c = area.x + (area.w - w) / 2i32; if std.f64.abs((x - c).to_f64()) <= near { c } else { x } }
+fn Ui.px(u: Ui, v: f64) -> i32 { std.f64.round(v * u.k).to_i32() }
+fn Ui.outer(u: Ui) -> Spot needs { Os, std.Unsafe } {
+    let at = u.c.m + LIST
+    let _ = Os.outer(u.h, at)
+    Spot { x: get_i(at), y: get_i(at + 4), w: get_i(at + 8) - get_i(at), h: get_i(at + 12) - get_i(at + 4) }
+}
+fn Ui.screen(u: Ui) -> Spot needs { Os, std.Unsafe } { spot_of(bounds_of(u.c.m, Os.monitor_of(u.h, 2u32), false)) }
+
+fn Bar.usual(b: Bar) -> f64 { if b.small { COMPACT } else { NORMAL } }
+/// The bar's length as it is needed now. While it records there is less on it.
+fn Bar.long(b: Bar) -> f64 {
+    if b.board.len() == 0 { return b.usual() }
+    if b.small { 304.0 } else { 618.0 + if b.sound || b.mic { if b.sound && b.mic { 174.0 } else { 94.0 } } else { 0.0 } }
+}
+/// The bar itself in its window.
+fn Bar.body(b: Bar) -> Box { box(b.ox, b.oy, b.length, BAR_WIDE) }
+/// Where the bar itself is on the screens, without the panel beside it.
+fn Bar.corner(b: Bar, u: Ui) -> (i32, i32) needs { Os, std.Unsafe } { let o = u.outer(); (o.x + u.px(b.ox), o.y + u.px(b.oy)) }
+/// Puts the window around the bar, whose corner comes to `x` and `y`, and around the panel that is open.
+/// The panel lies above or below, where there is room, near what opened it and wholly on the screen. It can be longer than the bar.
+fn Bar.lay(mut b: Bar, mut u: Ui, x: i32, y: i32) needs { Os, std.Unsafe } {
+    b.ox = 0.0
+    b.oy = 0.0
+    let (w, h) = (b.length, BAR_WIDE)
+    if b.open > 0 {
+        let area = u.screen()
+        let (pw, ph) = b.panel_size()
+        let (over, under) = (y - area.y, area.y + area.h - y - u.px(BAR_WIDE))
+        let above = over >= u.px(ph) || over >= under
+        let left = if pw + 12.0 > b.length { (b.length - pw) / 2.0 } else { limit(b.anchor - pw / 2.0, 6.0, b.length - 6.0 - pw) }
+        let edge = (area.x - x).to_f64() / u.k + 6.0
+        left = limit(left, edge, std.f64.max(edge + area.w.to_f64() / u.k - 12.0 - pw, edge))
+        b.ox = std.f64.max(4.0 - left, 0.0)
+        if above { b.oy = ph + 5.0 }
+        b.panel = box(left + b.ox, if above { 4.0 } else { 65.0 }, pw, ph)
+        w = b.ox + std.f64.max(b.length, left + pw + 4.0)
+        h = h + ph + 5.0
+    }
+    let _ = Os.place(u.h, -1i64, x - u.px(b.ox), y - u.px(b.oy), u.px(w), u.px(h), 0x10u32)
+    u.again = true
+}
+fn Bar.panel_size(b: Bar) -> (f64, f64) {
+    if b.open == SOURCES { (860.0, 356.0) }
+    else if b.open == SETTINGS { (880.0, 264.0) }
+    else if b.open == CLOCK { (146.0, 152.0) }
+    else { (420.0, 16.0 + 34.0 * std.num.max(std.num.min((if b.open == MICS { b.mics } else { b.cams }).len(), 5), 1).to_f64()) }
+}
+/// Gives the bar the length it needs: less for a recording, and when it is made compact. Its middle stays.
+fn Bar.fit(mut b: Bar, mut u: Ui) needs { Os, std.Unsafe } {
+    let long = b.long()
+    if long == b.length { return }
+    let (p, by) = (b.corner(u), u.px((b.length - long) / 2.0))
+    b.length = long
+    b.lay(mut u, p.0 + by, p.1)
+}
+
+/// Begins to carry the bar when a free place of it is pressed. It goes anywhere, also over the edge of a screen.
+fn Ui.hold(mut u: Ui, b: Box) { if u.hit && u.active == "" && b.has(u.x, u.y) { u.active = "carry"; u.gx = u.x; u.gy = u.y }; if u.active == "carry" { u.pointer = FIST } }
+/// Follows the pointer while the bar is held.
+fn Bar.follow(mut b: Bar, mut u: Ui) needs { Os, std.Unsafe } {
+    let o = u.outer()
+    let (sx, sy) = (o.x + u.px(u.x), o.y + u.px(u.y))
+    let y = sy - u.px(u.gy)
+    let x = pulled(sx - u.px(u.gx) + u.px(b.ox), u.px(b.length), u.screen(), PULL * u.k) - u.px(b.ox)
+    if x != o.x || y != o.y {
+        let _ = Os.place(u.h, 0i64, x, y, 0i32, 0i32, 0x15u32)
+        // What the pointer holds is still below it, though the window is elsewhere now.
+        u.x = (sx - x).to_f64() / u.k
+        u.y = (sy - y).to_f64() / u.k
+        // Another screen can show things larger or smaller.
+        let k = u.k
+        u.measure()
+        if u.k != k { let p = (x + u.px(b.ox), y + u.px(b.oy)); b.lay(mut u, p.0, p.1) }
+    }
+    if u.up {
+        // Its panel may need another side now.
+        if b.open > 0 { let p = b.corner(u); b.lay(mut u, p.0, p.1) }
+        b.note(u)
+        b.keep(u.c.m)
+    }
+}
+/// Remembers the place, as it is without a recording.
+fn Bar.note(mut b: Bar, u: Ui) needs { Os, std.Unsafe } { let p = b.corner(u); b.spot = "${p.0 + u.px((b.length - b.usual()) / 2.0)} ${p.1}" }
+/// Puts the bar where it was the last time, unless that screen is gone.
+fn Bar.come_back(mut b: Bar, mut u: Ui) needs { Os, std.Unsafe } {
+    let p = b.spot.split(" ")
+    if p.len() != 2 { return }
+    let (x, y) = (std.num.parse_i32(p[0]) ?? 99999i32, std.num.parse_i32(p[1]) ?? 99999i32)
+    let m = u.c.m
+    // The handle has to be within reach.
+    put_i(m + OUT, x + u.px(20.0))
+    put_i(m + OUT + 4, y + u.px(20.0))
+    let screen = Os.monitor_at(get_long(m + OUT), 0u32)
+    if screen == 0 { return }
+    let _ = Os.monitor_dpi(screen, 0i32, m + OUT, m + OUT + 4)
+    u.k = std.f64.max(get(m + OUT).to_f64(), 96.0) / 96.0
+    b.lay(mut u, x, y)
+}

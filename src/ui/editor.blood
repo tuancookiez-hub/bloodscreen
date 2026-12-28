@@ -9,13 +9,17 @@ struct Editor {
     preview: Sheet = Sheet {}, drawn: bool = false, way: u64 = 0, crop: bool = false
     board: Vec<Board> = [], job: u64 = 0, out: str = "", said: str = "", said_at: f64 = 0.0, name: str = "", slot: i64 = -1i64, plan: str = "", pick: str = "", speed_text: str = ""
     marks: Vec<f64> = [], mark: f64 = -1.0, asks: i64 = -1i64, font_text: str = "", peek: bool = false, crop_ratio: str = ""
-    ears: Vec<Board> = [], ear_job: u64 = 0, ear_file: str = ""
+    ears: Vec<Board> = [], ear_job: u64 = 0, ear_file: str = "", no_model: bool = false
+    long: f64 = 0.0, fit: bool = true, follow: bool = false, grab: Grab = Grab {}
+    // How close the film is looked at, 1 when all of it is seen, and the place of it that is in the middle. `wish` asks for closer or wider.
+    near: f64 = 1.0, nx: f64 = 0.5, ny: f64 = 0.5, hx: f64 = 0.0, hy: f64 = 0.0, wish: f64 = 0.0, held: bool = false
+    strip: Vec<Film> = [], thumbs: Vec<Thumb> = [], wants: Vec<f64> = []
 }
 priv const TOP: f64 = 48.0
 priv const SIDE: f64 = 312.0
-priv const LINES: f64 = 243.0
+priv const LINES: f64 = 278.0
 priv const HEAD: f64 = 76.0
-priv const ROW: f64 = 34.0
+priv const ROW: f64 = 32.0
 priv const ROWS: [(str, u32, u32, str); 5] = [("Zoom", 0xE8A3u32, 0xff8f2d56u32, "Add a zoom (Z)"), ("Cut", 0xE8C6, 0xffa3222c, "Cut a part out (T)"), ("Speed", 0xEC4A, 0xffb0601b, "Change the speed (S)"), ("Notes", 0xE8D2, 0xff2f6f73, "Add text, a picture or an arrow (A)"), ("Blur", 0xE727, 0xff4b4f86, "Blur a part of the picture (B)")]
 priv const GRADIENTS: [str; 24] = [
     "linear-gradient( 111.6deg,  rgba(114,167,232,1) 9.4%, rgba(253,129,82,1) 43.9%, rgba(253,129,82,1) 54.8%, rgba(249,202,86,1) 86.3% )"
@@ -51,7 +55,7 @@ priv fn editor_new(move s: Session) -> Editor {
     let (saved, length) = (write_project(s.project), s.length)
     Editor { s, steady: l, saved, wide: length }
 }
-fn Editor.close(mut e: Editor, m: u64) needs { Os, Com, std.Unsafe } { e.player.stop(); if e.src.len() > 0 { e.src[0].close(); e.src.clear() }; drop_sheet(mut e.preview); if e.ears.len() > 0 { e.ears[0].set(JOB_HALT, 1); let _ = Os.wait_for(e.ear_job, 8000u32); delete_file(m, e.ear_file) }; e.s.close(); if e.board.len() > 0 { e.board[0].set(JOB_HALT, 1); let _ = Os.wait_for(e.job, 5000u32); delete_file(m, e.plan) } }
+fn Editor.close(mut e: Editor, m: u64) needs { Os, Com, std.Unsafe } { e.player.stop(); e.strip_close(); if e.src.len() > 0 { e.src[0].close(); e.src.clear() }; drop_sheet(mut e.preview); if e.ears.len() > 0 { e.ears[0].set(JOB_HALT, 1); let _ = Os.wait_for(e.ear_job, 8000u32); delete_file(m, e.ear_file) }; e.s.close(); if e.board.len() > 0 { e.board[0].set(JOB_HALT, 1); let _ = Os.wait_for(e.job, 5000u32); delete_file(m, e.plan) } }
 fn Editor.touch(mut e: Editor) { e.touched = true; e.drawn = false }
 fn Editor.say(mut e: Editor, m: u64, s: str) needs { Os, std.Unsafe } { e.said = s.clone(); e.said_at = now_s(m) }
 /// Keeps the state before a change, once the mouse is let go.
@@ -118,6 +122,8 @@ fn Editor.add(mut e: Editor, m: u64, row: u64) needs { Os, std.Unsafe } {
     let long = std.f64.min(std.f64.max(1000.0, std.f64.round(total * 0.05)), total)
     let a = std.f64.max(0.0, std.f64.min(std.f64.round(e.t), total - std.f64.min(long, 200.0)))
     let b = std.f64.min(a + long, total)
+    // A cut begins and ends with a whole picture.
+    if row == 1 { a = on_picture(e.t, e.s.film.every); b = std.f64.min(on_picture(a + long, e.s.film.every), total) }
     if row < 3 {
         for s in e.spans(row) {
             if a >= s.1 && a < s.2 { e.say(m, "There is already one here. Move the red line to a free place."); return }
@@ -130,7 +136,8 @@ fn Editor.add(mut e: Editor, m: u64, row: u64) needs { Os, std.Unsafe } {
         id = next_id("zoom", [z.id.clone() for z in e.s.project.look.zooms])
         let at = e.s.scene.trail.at(a) ?? (0.5, 0.5)
         e.s.project.look.zooms.push(Zoom { id: id.clone(), start: a, end: b, x: hold_in(at.0, 1.8), y: hold_in(at.1, 1.8), follow: e.s.project.look.follow_all })
-    } else if row == 1 { id = next_id("trim", [z.id.clone() for z in e.s.project.look.cuts]); e.s.project.look.cuts.push(Cut { id: id.clone(), start: a, end: b }) }
+    }
+    else if row == 1 { id = next_id("trim", [z.id.clone() for z in e.s.project.look.cuts]); e.s.project.look.cuts.push(Cut { id: id.clone(), start: a, end: b }) }
     else if row == 2 { id = next_id("speed", [z.id.clone() for z in e.s.project.look.paces]); e.s.project.look.paces.push(Pace { id: id.clone(), start: a, end: b }) }
     else {
         id = next_id(if row == 4 { "blur" } else { "annotation" }, [z.id.clone() for z in e.s.project.look.notes])
@@ -198,7 +205,7 @@ fn Editor.go(mut e: Editor, m: u64) -> bool needs { Os, Com, std.Unsafe } {
     if t < e.first || t > e.first + e.wide { e.first = limit(t, 0.0, std.f64.max(e.s.length - e.wide, 0.0)) }
     true
 }
-fn Editor.seek(mut e: Editor, t: f64) needs { Com, std.Unsafe } { if e.player.on { e.player.stop() }; e.t = limit(t, 0.0, std.f64.max(e.s.length - 1.0, 0.0)); e.drawn = false; e.s.scene.jump() }
+fn Editor.seek(mut e: Editor, t: f64) needs { Com, std.Unsafe } { if e.player.on { e.player.stop() }; e.t = limit(t, 0.0, std.f64.max(e.s.length - 1.0, 0.0)); e.drawn = false; e.follow = true; e.s.scene.jump() }
 
 // ---- Files ----
 
@@ -227,6 +234,7 @@ fn Editor.hear(mut e: Editor, m: u64) needs { Os, std.Unsafe } {
     e.ear_job = start_copy(m, "captions \"${e.s.project.video}\" \"${e.ear_file}\" $id")
     if e.ear_job == 0 { b.close(); e.say(m, "Could not generate captions."); return }
     e.ears.push(b)
+    e.no_model = false
 }
 fn Editor.hearing(mut e: Editor, m: u64, c: Conf) -> bool needs { Os, std.Unsafe } {
     if e.ears.len() == 0 { return false }
@@ -309,7 +317,8 @@ fn Editor.show(mut e: Editor, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
     u.measure()
     e.shortcuts(mut u)
     // The film first, on a sheet of its own.
-    let stage = box(0.0, TOP, u.w - SIDE, u.tall - TOP - LINES)
+    // While cropping, the picture makes room for the bar below it, so that no edge is hidden.
+    let stage = box(0.0, TOP, u.w - SIDE, u.tall - TOP - LINES - (if e.crop { if u.w - SIDE < 620.0 { 98.0 } else { 58.0 } } else { 0.0 }))
     let l = e.s.project.look.clone()
     let calm = l.clone()
     // A zoom is placed on the whole picture, and cropping needs all of it.
@@ -319,8 +328,11 @@ fn Editor.show(mut e: Editor, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
     let ratio = aspect_of(calm, e.s.film.w.to_f64(), e.s.film.h.to_f64())
     let (fw, fh) = (std.f64.max(stage.w - 40.0, 40.0), std.f64.max(stage.h - 28.0, 40.0))
     if fw / fh > ratio { fw = fh * ratio } else { fh = fw / ratio }
-    let film = box(std.f64.floor((stage.x + (stage.w - fw) / 2.0) * u.k) / u.k, std.f64.floor((stage.y + (stage.h - fh) / 2.0) * u.k) / u.k, fw, fh)
-    let (pw, ph) = (std.num.max(std.f64.round(fw * u.k).to_i32(), 16i32), std.num.max(std.f64.round(fh * u.k).to_i32(), 16i32))
+    let (glass, film) = e.look_closer(mut u, stage, fw, fh)
+    // Closer up it is drawn with more points, up to what a graphics card does easily many times a second.
+    let longest = std.f64.max(film.w, film.h) * u.k
+    let part = std.f64.min(std.f64.max(2880.0, std.f64.max(fw, fh) * u.k) / longest, 1.0) * u.k
+    let (pw, ph) = (std.num.max(std.f64.round(film.w * part).to_i32(), 16i32), std.num.max(std.f64.round(film.h * part).to_i32(), 16i32))
     if e.preview.w != pw || e.preview.h != ph { drop_sheet(mut e.preview); e.preview = u.c.sheet(pw, ph); e.drawn = false }
     let way: u64 = if e.crop { 2 } else if placing { 1 } else { 0 }
     if !e.drawn || e.way != way {
@@ -329,8 +341,16 @@ fn Editor.show(mut e: Editor, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
         e.way = way
     }
     u.begin()
-    u.c.picture(e.preview.bitmap, box(film.x, film.y, pw.to_f64() / u.k, ph.to_f64() / u.k), .None, 1.0, NEAREST)
-    if e.crop { e.cropping(mut u, film) } else if !e.player.on { e.handles(mut u, film, stage) }
+    if e.near > 1.0 { e.look_bars(mut u, glass, film) }
+    // What is larger than its place ends there, and so do its handles.
+    u.inside(glass)
+    u.c.picture(e.preview.bitmap, box(film.x, film.y, pw.to_f64() / part, ph.to_f64() / part), .None, 1.0, if part == u.k { NEAREST } else { SHARP })
+    if e.crop { e.cropping(mut u, film, stage) } else { if !e.player.on { e.handles(mut u, film, glass) }; u.free() }
+    if e.near > 1.0 {
+        // Where there is nothing to take hold of, the film itself is taken.
+        if u.hit && u.active == "" && e.chosen == "" && glass.has(u.x, u.y) { u.active = "look" }
+        if u.active == "look" || ((u.pan || u.mid || (u.active == "" && u.pointer == 32512)) && glass.has(u.x, u.y)) { u.pointer = FIST }
+    }
 
     // Above: files at the left, export at the right.
     u.pool(box(6.0, 5.0, 376.0, 38.0), 19.0)
@@ -340,8 +360,9 @@ fn Editor.show(mut e: Editor, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
     if u.tool("undo", box(312.0, 9.0, 32.0, 30.0), 0xE7A7u32, "Undo (Ctrl+Z)", 0) { e.back(false) }
     if u.tool("redo", box(346.0, 9.0, 32.0, 30.0), 0xE7A6u32, "Redo (Ctrl+Y)", 0) { e.back(true) }
     let title = name_of(if e.s.file != "" { e.s.file.clone() } else { e.s.project.video.clone() })
-    let room = std.f64.max(u.w - 390.0 - 330.0, 0.0)
+    let room = std.f64.max(u.w - 390.0 - 330.0 - 142.0, 0.0)
     if room > 60.0 { let cut = u.c.fit(13.0, 400i32, room, if e.changed() { "$title  \u{2022}" } else { title }); u.c.write(box(390.0, 0.0, room, TOP), 13.0, 400i32, 0i32, u.t.dim, cut) }
+    if u.w - SIDE > 390.0 + 150.0 { e.look_tools(mut u) }
     if e.board.len() > 0 {
         let (done, all) = (e.board[0].get(JOB_DONE).to_f64(), std.f64.max(e.board[0].get(JOB_ALL).to_f64(), 1.0))
         let b = box(u.w - SIDE + 12.0, 9.0, SIDE - 24.0 - 38.0, 30.0)
@@ -403,13 +424,22 @@ fn Editor.shortcuts(mut e: Editor, mut u: Ui) needs { Os, Com, std.Unsafe } {
             if k == 89u32 { e.back(true) }
             if k == 83u32 { let _ = e.save(mut u, u.shift) }
             if k == 69u32 { e.export(mut u) }
+            if k == 187u32 || k == 107u32 { e.wish = 1.25 }
+            if k == 189u32 || k == 109u32 { e.wish = 0.8 }
+            if k == 48u32 || k == 96u32 { e.wish = -1.0 }
             continue
         }
         if k == 46u32 || k == 8u32 { e.remove() }
-        if k == 37u32 { let t = e.t; e.seek(t - (if u.shift { 1000.0 } else { 1000.0 / 60.0 })) }
-        if k == 39u32 { let t = e.t; e.seek(t + (if u.shift { 1000.0 } else { 1000.0 / 60.0 })) }
-        if k == 36u32 { e.seek(0.0) }
-        if k == 35u32 { let t = e.s.length; e.seek(t) }
+        // One picture, or a second with Shift. Up and down go from cut to cut.
+        if k == 37u32 { e.step(if u.shift { -1000.0 } else { -e.s.film.every }) }
+        if k == 39u32 { e.step(if u.shift { 1000.0 } else { e.s.film.every }) }
+        if k == 38u32 { e.to_joint(false) }
+        if k == 40u32 { e.to_joint(true) }
+        // The ends of the chosen cut come to the red line.
+        if k == 219u32 { let t = e.t; e.cut_end(false, t) }
+        if k == 221u32 { let t = e.t; e.cut_end(true, t) }
+        if k == 36u32 { e.to_end(false) }
+        if k == 35u32 { e.to_end(true) }
         if k == 27u32 { e.mark = -1.0; if e.crop { e.crop = false } else { e.chosen = "" }; e.drawn = false }
         if k == 9u32 {
             // On to the next note that is seen now.
@@ -440,6 +470,61 @@ priv fn grip(mut u: Ui, id: str, film: Box, b: Box, stretch: bool) -> Option<Box
     u.c.round_edge(r, 3.0, 1.5, u.t.bright)
     if stretch { for i in 0..4u64 { u.c.dot(if i % 2 == 1 { r.x + r.w } else { r.x }, if i >= 2 { r.y + r.h } else { r.y }, 5.0, u.t.ink) } }
     out
+}
+
+/// How large the film is and where: all of it, or closer. Ctrl and the wheel go closer to the place under the pointer; the wheel alone moves it up
+/// and down, with Alt or Shift sideways. Alt and the mouse, or the wheel pressed, take hold of it.
+fn Editor.look_closer(mut e: Editor, mut u: Ui, stage: Box, fw: f64, fh: f64) -> (Box, Box) {
+    let here = stage.has(u.x, u.y)
+    let to = e.near
+    if e.wish < 0.0 { to = 1.0 } else if e.wish > 0.0 { to = e.near * e.wish }
+    let (px, py) = if here && e.wish == 0.0 { (u.x, u.y) } else { (stage.x + stage.w / 2.0, stage.y + stage.h / 2.0) }
+    e.wish = 0.0
+    if here && u.wheel != 0.0 && !u.down && u.ctrl { to = e.near * std.f64.pow(1.25, u.wheel) }
+    to = limit(to, 1.0, 12.0)
+    if to < 1.02 { to = 1.0 }
+    if to != e.near {
+        let was = film_box(looking_glass(stage, e.near), fw * e.near, fh * e.near, e.nx, e.ny)
+        let g = looking_glass(stage, to)
+        // The same place of the film stays under the pointer.
+        e.nx = (px - was.x) / was.w + (g.x + g.w / 2.0 - px) / (fw * to)
+        e.ny = (py - was.y) / was.h + (g.y + g.h / 2.0 - py) / (fh * to)
+        e.near = to
+    }
+    let (g, w, h) = (looking_glass(stage, e.near), fw * e.near, fh * e.near)
+    if e.near > 1.0 {
+        if here && !u.down {
+            if u.wheel != 0.0 && !u.ctrl { if u.shift || u.pan { e.nx = e.nx - u.wheel * 90.0 / w } else { e.ny = e.ny - u.wheel * 90.0 / h } }
+            e.nx = e.nx + u.sway * 90.0 / w
+        }
+        if u.hit && u.pan && here && u.active == "" { u.active = "look" }
+        let hold = (u.active == "look" && !u.hit) || (u.mid && (here || e.held))
+        if hold && (e.held || u.active == "look") { e.nx = e.nx - (u.x - e.hx) / w; e.ny = e.ny - (u.y - e.hy) / h }
+        e.held = hold
+    } else { e.held = false }
+    e.hx = u.x
+    e.hy = u.y
+    e.nx = if w <= g.w { 0.5 } else { limit(e.nx, g.w / 2.0 / w, 1.0 - g.w / 2.0 / w) }
+    e.ny = if h <= g.h { 0.5 } else { limit(e.ny, g.h / 2.0 / h, 1.0 - g.h / 2.0 / h) }
+    let f = film_box(g, w, h, e.nx, e.ny)
+    (g, box(std.f64.floor(f.x * u.k) / u.k, std.f64.floor(f.y * u.k) / u.k, w, h))
+}
+/// The part of the window the film is seen in. Closer up there is room for the scroll bars beside it.
+priv fn looking_glass(stage: Box, near: f64) -> Box { if near > 1.0 { box(stage.x + 8.0, stage.y, stage.w - 26.0, stage.h - 16.0) } else { stage } }
+priv fn film_box(g: Box, w: f64, h: f64, nx: f64, ny: f64) -> Box { box(g.x + g.w / 2.0 - nx * w, g.y + g.h / 2.0 - ny * h, w, h) }
+fn Editor.look_bars(mut e: Editor, mut u: Ui, g: Box, film: Box) needs { Com, std.Unsafe } {
+    if film.w > g.w + 0.5 { if u.scroll_bar("look-across", box(g.x, g.y + g.h + 3.0, g.w, 10.0), true, (g.x - film.x) / film.w, g.w / film.w) is .Some(v) { e.nx = v + g.w / 2.0 / film.w; u.again = true } }
+    if film.h > g.h + 0.5 { if u.scroll_bar("look-down", box(g.x + g.w + 4.0, g.y, 10.0, g.h), false, (g.y - film.y) / film.h, g.h / film.h) is .Some(v) { e.ny = v + g.h / 2.0 / film.h; u.again = true } }
+}
+/// Above at the right: smaller, how close, larger.
+fn Editor.look_tools(mut e: Editor, mut u: Ui) needs { Com, std.Unsafe } {
+    let b = box(u.w - SIDE - 144.0, 5.0, 138.0, 38.0)
+    u.pool(b, 19.0)
+    if u.tool("look-wider", box(b.x + 5.0, 9.0, 32.0, 30.0), 0xE738u32, "Smaller (Ctrl+Wheel)", 0) { e.wish = 0.8; u.again = true }
+    let r = box(b.x + 38.0, 9.0, 62.0, 30.0)
+    u.hint(r, "Show the whole picture (Ctrl+0)")
+    if u.button("look-whole", r, 0u32, "${std.f64.round(e.near * 100.0).to_i64()}%", 0) { e.wish = -1.0; u.again = true }
+    if u.tool("look-nearer", box(b.x + 101.0, 9.0, 32.0, 30.0), 0xE710u32, "Larger (Ctrl+Wheel)", 0) { e.wish = 1.25; u.again = true }
 }
 
 /// Darkens `all` except for `b`, whose places are parts of it.
@@ -497,7 +582,7 @@ fn Editor.handles(mut e: Editor, mut u: Ui, film: Box, stage: Box) needs { Os, C
     }
     let cam = e.s.scene.layout.cam
     if e.s.cam.len() > 0 && e.s.project.look.cam_layout == "picture-in-picture" && e.chosen == "" && cam is .Some(spot) {
-        let s = u.k / 1.0
+        let s = e.preview.w.to_f64() / film.w
         let r = box(film.x + spot.0.x / s, film.y + spot.0.y / s, spot.0.w / s, spot.0.h / s)
         if u.drag("face", r, 32646) && !u.hit {
             e.s.project.look.cam_at = .Some((limit((u.x - u.gx + r.w / 2.0 - film.x) / film.w, 0.0, 1.0), limit((u.y - u.gy + r.h / 2.0 - film.y) / film.h, 0.0, 1.0)))
@@ -551,10 +636,11 @@ fn Editor.crop_shape(mut e: Editor, whole: bool) {
     e.s.project.look.crop_x = x; e.s.project.look.crop_y = y; e.s.project.look.crop_w = w; e.s.project.look.crop_h = h
     e.touch()
 }
-fn Editor.cropping(mut e: Editor, mut u: Ui, film: Box) needs { Os, Com, std.Unsafe } {
+fn Editor.cropping(mut e: Editor, mut u: Ui, film: Box, stage: Box) needs { Os, Com, std.Unsafe } {
     let l = e.s.project.look.clone()
     let s = e.s.scene.layout.screen
-    let all = box(film.x + s.x / u.k, film.y + s.y / u.k, s.w / u.k, s.h / u.k)
+    let n = e.preview.w.to_f64() / film.w
+    let all = box(film.x + s.x / n, film.y + s.y / n, s.w / n, s.h / n)
     let b = box(l.crop_x, l.crop_y, l.crop_w, l.crop_h)
     u.dark_around(all, b, 0xa0000000u32)
     if grip(mut u, "crop", all, b, true) is .Some(r) {
@@ -567,172 +653,15 @@ fn Editor.cropping(mut e: Editor, mut u: Ui, film: Box) needs { Os, Com, std.Uns
         if !moved && e.crop_ratio != "" { e.crop_shape(false) }
         e.touched = true
     }
-    u.pool(box(film.x + film.w / 2.0 - 183.0, film.y + film.h - 84.0, 363.0, 82.0), 22.0)
-    let shapes: Vec<str> = ["", "16:9", "9:16", "4:3", "3:4", "1:1", "21:9"]
-    for i in 0..7u64 { if u.button("shape$i", box(film.x + film.w / 2.0 - 175.0 + i.to_f64() * 50.0, film.y + film.h - 76.0, 47.0, 28.0), 0u32, if i == 0 { "Free" } else { shapes[i] }, if e.crop_ratio == shapes[i] { 3 } else { 1 }) { e.crop_ratio = shapes[i].clone(); if i > 0 { e.crop_shape(true) } } }
-    if u.button("cropped", box(film.x + film.w / 2.0 - 100.0, film.y + film.h - 40.0, 96.0, 30.0), 0u32, "Done", 2) { e.crop = false; e.drawn = false }
-    if u.button("uncrop", box(film.x + film.w / 2.0 + 4.0, film.y + film.h - 40.0, 96.0, 30.0), 0u32, "Whole", 1) { e.s.project.look.crop_x = 0.0; e.s.project.look.crop_y = 0.0; e.s.project.look.crop_w = 1.0; e.s.project.look.crop_h = 1.0; e.touched = true }
-}
-
-// ---- The time line ----
-
-fn Editor.timeline(mut e: Editor, mut u: Ui) needs { Os, Com, std.Unsafe } {
-    let m = u.c.m
-    let y = u.tall - LINES
-    u.pool(box(6.0, y + 2.0, u.w - SIDE - 10.0, LINES - 9.0), 23.5)
-    // Playing and time.
-    if u.tool("home", box(15.0, y + 10.0, 30.0, 30.0), 0xE892u32, "To the beginning", 0) { e.seek(0.0) }
-    if u.tool("play", box(48.0, y + 8.0, 34.0, 34.0), if e.player.on { 0xE769u32 } else { 0xE768u32 }, "Play / Pause (${bind_text(u.conf.keys[8])})", 2) { e.play(m) }
-    let parts = parts_of(e.s.project.look, e.s.length)
-    u.c.write(box(94.0, y + 10.0, 180.0, 30.0), 13.0, 500i32, 0i32, u.t.ink, "${clock_text(to_film(parts, e.t))}  /  ${clock_text(played_length(parts))}")
-    // What fits the width of the window best.
-    let x = u.w - SIDE - 12.0
-    if u.w > 1040.0 {
-        for i in 0..8u64 {
-            let k = 7 - i
-            x = x - 48.0
-            if u.button("aspect$k", box(x, y + 11.0, 45.0, 26.0), 0u32, if k == 7 { "Own" } else { ASPECTS[k] }, if e.s.project.look.aspect == ASPECTS[k] { 3 } else { 0 }) { e.s.project.look.aspect = ASPECTS[k].clone(); e.touch() }
-        }
-    }
-    if u.tool("wand", box(x - 38.0, y + 10.0, 30.0, 28.0), 0xE945u32, "Zooms by themselves where the pointer rested", if e.s.project.look.wand { 3 } else { 0 }) {
-        let on = !e.s.project.look.wand
-        e.s.project.look.wand = on
-        if on { e.s.add_zooms() } else { e.s.project.look.zooms = [z.clone() for z in e.s.project.look.zooms if !z.wand]; if e.chosen.starts_with("zoom") { e.chosen = "" } }
-        e.touch()
-    }
-    if u.tool("talk", box(x - 106.0, y + 10.0, 30.0, 28.0), 0xE7F0u32, "Auto captions", if e.ears.len() > 0 || e.tab == 6 { 3 } else { 0 }) { e.chosen = ""; e.tab = 6; e.scroll = 0.0 }
-    if u.tool("key", box(x - 140.0, y + 10.0, 30.0, 28.0), 0xE7C1u32, "Add Keyframe (${bind_text(u.conf.keys[6])})", 0) { e.add_mark() }
-    if u.tool("chase", box(x - 72.0, y + 10.0, 30.0, 28.0), 0xE8B0u32, "Let all zooms follow the pointer", if e.s.project.look.follow_all { 3 } else { 0 }) {
-        let on = !e.s.project.look.follow_all
-        e.s.project.look.follow_all = on
-        for i in 0..e.s.project.look.zooms.len() { e.s.project.look.zooms[i].follow = on }
-        e.touch()
-    }
-
-    // The ruler. Pressing it moves the red line.
-    let line = box(HEAD, y + 44.0, u.w - SIDE - HEAD - 13.0, LINES - 49.0)
-    if e.wide <= 0.0 || e.wide > e.s.length { e.wide = e.s.length }
-    if u.over(box(0.0, line.y, u.w - SIDE, line.h)) && u.wheel != 0.0 {
-        if u.ctrl && !u.shift {
-            let at = e.first + (u.x - line.x) / line.w * e.wide
-            let wide = limit(e.wide * std.f64.pow(0.8, u.wheel), std.f64.min(500.0, e.s.length), e.s.length)
-            e.first = limit(at - (at - e.first) * wide / e.wide, 0.0, e.s.length - wide)
-            e.wide = wide
-        } else { e.first = limit(e.first - u.wheel * e.wide * 0.12, 0.0, e.s.length - e.wide) }
-    }
-    let per = line.w / e.wide
-    let steps: Vec<f64> = [100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 30000.0, 60000.0, 300000.0, 600000.0]
-    let step = 600000.0
-    let i = steps.len()
-    while i > 0 { i = i - 1; if steps[i] * per >= 64.0 { step = steps[i] } }
-    let ruler = box(line.x, line.y, line.w, 20.0)
-    u.c.clip(box(line.x - 24.0, line.y - 4.0, line.w + 32.0, line.h))
-    let t = std.f64.ceil(e.first / step) * step
-    while t <= e.first + e.wide { let tx = line.x + (t - e.first) * per; u.c.fill(box(tx, line.y + 14.0, 1.0, 6.0), u.t.edge); u.c.write(box(tx - 40.0, line.y - 2.0, 80.0, 16.0), 10.5, 400i32, 1i32, u.t.dim, clock_text(t)); t = t + step }
-    u.c.clip_end()
-    for i in 0..e.marks.len() {
-        let x = line.x + (e.marks[i] - e.first) * per
-        if x < line.x - 1.0 || x > line.x + line.w + 1.0 { continue }
-        if u.drag("mark$i", box(x - 6.0, line.y + 12.0, 12.0, 11.0), 32644) {
-            let to = limit(std.f64.round(e.first + (u.x - line.x) / per), 0.0, e.s.length)
-            if u.hit { to = e.marks[i] }
-            e.marks[i] = to
-            e.mark = to
-            e.chosen = ""
-        }
-    }
-    if u.drag("line", box(ruler.x - 6.0, ruler.y - 4.0, ruler.w + 12.0, ruler.h + 4.0), 32512) { let to = e.first + (u.x - line.x) / line.w * e.wide; for k in e.marks { if std.f64.abs(k - to) < 150.0 && std.f64.abs(k - to) * per < 8.0 { to = k } }; e.mark = -1.0; if to != e.t { e.seek(to) } }
-
-    for r in 0..5u64 {
-        let row = ROWS[r]
-        let b = box(line.x, line.y + 22.0 + r.to_f64() * (ROW - 1.0), line.w, ROW - 5.0)
-        if u.button("add$r", box(15.0, b.y, HEAD - 23.0, b.h), row.1, "", 1) { e.add(m, r) }
-        if u.over(box(15.0, b.y, HEAD - 23.0, b.h)) && !u.down { u.tip = "${u.tr(ACTIONS[r + 1])} (${bind_text(u.conf.keys[r + 1])})" }
-        u.c.round(b, b.h / 2.0, u.t.hollow)
-        // The sound of the recording lies under the cuts.
-        if r == 1 && e.s.project.look.waveform && e.wave.len() > 0 {
-            let px: f64 = 0.0
-            while px < b.w {
-                let (a, z) = (((e.first + px / per) / 10.0).to_u64(), ((e.first + (px + 2.0) / per) / 10.0).to_u64() + 1)
-                let top = 0u8
-                let k = a
-                while k < z && k < e.wave.len() { if e.wave[k] > top { top = e.wave[k] }; k = k + std.num.max((z - a) / 16, 1) }
-                let h = std.f64.sqrt(top.to_f64() / 255.0) * (b.h - 6.0)
-                if h > 0.5 { u.c.fill(box(b.x + px, b.y + (b.h - h) / 2.0, 1.2, h), faint(u.t.bright, 0.56)) }
-                px = px + 2.0
-            }
-        }
-        e.row(mut u, r, b, per)
-        let bare = u.hit && u.active == "" && u.over(b)
-        if bare { e.chosen = ""; let to = e.first + (u.x - line.x) / line.w * e.wide; e.seek(to) }
-    }
-    for t in e.marks {
-        let x = line.x + (t - e.first) * per
-        if x < line.x - 1.0 || x > line.x + line.w + 1.0 { continue }
-        let g = u.c.path([x, line.y + 12.0, x + 5.0, line.y + 17.0, x, line.y + 22.0, x - 5.0, line.y + 17.0], true)
-        if g != 0 { u.c.shape(g, if t == e.mark { u.t.ink } else { 0xffffc247u32 }); let_go(g) }
-        u.c.fill(box(x - 0.5, line.y + 22.0, 1.0, line.h - 22.0), 0x50ffc247u32)
-    }
-    let at = line.x + (e.t - e.first) * per
-    if at >= line.x - 1.0 && at <= line.x + line.w + 1.0 { u.c.fill(box(at - 0.75, line.y + 12.0, 1.5, line.h - 12.0), u.t.bright); u.c.dot(at, line.y + 14.0, 5.0, u.t.bright) }
-}
-/// The parts of one row, which can be moved and made longer or shorter.
-fn Editor.row(mut e: Editor, mut u: Ui, r: u64, b: Box, per: f64) needs { Os, Com, std.Unsafe } {
-    let list = e.spans(r)
-    let (first, wide, now, total) = (e.first, e.wide, e.t, e.s.length)
-    // Notes may lie over each other; they share the height then.
-    let lanes: Vec<f64> = []
-    let lane_of: Vec<u64> = []
-    for s in list {
-        let k: u64 = 0
-        if r >= 3 { while k < lanes.len() && lanes[k] > s.1 { k = k + 1 } }
-        if k >= lanes.len() { lanes.push(s.2) } else { lanes[k] = s.2 }
-        lane_of.push(k)
-    }
-    let many = std.num.max(lanes.len(), 1).to_f64()
-    u.inside(b)
-    for i in 0..list.len() {
-        let (id, a, z) = list[i].clone()
-        let h = if r >= 3 { b.h / many } else { b.h }
-        let p = box(b.x + (a - first) * per, b.y + (if r >= 3 { lane_of[i].to_f64() * h } else { 0.0 }), std.f64.max((z - a) * per, 3.0), h)
-        if p.x > b.x + b.w || p.x + p.w < b.x { continue }
-        let chosen = e.chosen == id
-        let edge = std.f64.min(7.0, p.w / 3.0)
-        let (left, right) = (u.drag("l-$id", box(p.x, p.y, edge, p.h), 32644), u.drag("r-$id", box(p.x + p.w - edge, p.y, edge, p.h), 32644))
-        let middle = u.drag("m-$id", p, 32512)
-        if (left || right || middle) && u.hit {
-            if !chosen { e.chosen = id.clone(); e.mark = -1.0; e.scroll = 0.0; e.drawn = false; u.focus = "" }
-            // Where it was taken, in milliseconds.
-            u.gx = first + (u.x - b.x) / per - (if right { z } else { a })
-        } else if left || right || middle {
-            let to = first + (u.x - b.x) / per - u.gx
-            let long = z - a
-            // Edges of other parts and the red line hold on to it.
-            let near = 6.0 / per
-            let (best, by) = (to, near)
-            let marks: Vec<f64> = [now, 0.0, total]
-            for t in e.marks { marks.push(t) }
-            for q in 0..5u64 { for s in e.spans(q) { if s.0 != id { marks.push(s.1); marks.push(s.2) } } }
-            for k in marks {
-                if std.f64.abs(k - to) < by { by = std.f64.abs(k - to); best = k }
-                if middle && std.f64.abs(k - to - long) < by { by = std.f64.abs(k - to - long); best = k - long }
-            }
-            let (lo, hi) = (0.0f64, total)
-            if r < 3 { for s in list { if s.0 != id { if s.2 <= a { lo = std.f64.max(lo, s.2) } else if s.1 >= z { hi = std.f64.min(hi, s.1) } } } }
-            let (na, nz) = (a, z)
-            if left { na = limit(best, lo, z - 100.0) } else if right { nz = limit(best, a + 100.0, hi) } else { na = limit(best, lo, std.f64.max(hi - long, lo)); nz = na + long }
-            if std.f64.round(na) != a || std.f64.round(nz) != z { e.set_span(id, na, nz) }
-        }
-        let colour = ROWS[r].2
-        u.c.round(p.shrink(0.5), b.h / 2.0 - 0.5, if chosen { mix(colour, 0xffffffffu32, 0.18) } else if u.over(p) { mix(colour, 0xffffffffu32, 0.08) } else { faint(colour, 0.92) })
-        if chosen { u.c.round_edge(p.shrink(1.25), b.h / 2.0 - 1.25, 1.5, u.t.ink) }
-        if p.w > 34.0 && p.h > 11.0 { let words = e.words_for(r, id); let size = std.f64.min(12.0, p.h * 0.62); let cut = u.c.fit(size, 500i32, p.w - 20.0, words); u.c.write(box(std.f64.max(p.x, b.x) + 10.0, p.y, p.w, p.h), size, 500i32, 0i32, u.t.ink, cut) }
-    }
     u.free()
-}
-fn Editor.words_for(e: Editor, r: u64, id: str) -> str {
-    if r == 0 { for z in e.s.project.look.zooms { if z.id == id { return "${std.text.fmt_f64_fixed(z.scale, 2)}\u{00D7}${if z.follow { " follows" } else { "" }}" } } }
-    if r == 2 { for z in e.s.project.look.paces { if z.id == id { return "${num(z.speed)}\u{00D7}" } } }
-    if r >= 3 { for z in e.s.project.look.notes { if z.id == id { return if z.kind == "text" { z.content.replace("\n", " ") } else if z.kind == "image" { "Picture" } else if z.kind == "figure" { "Arrow" } else { "Blur" } } } }
-    "Cut"
+    // Below the picture and never on it: in one row, or in two when there is no room for that.
+    let narrow = stage.w < 620.0
+    let wide = if narrow { 363.0 } else { 573.0 }
+    let bar = box(stage.x + (stage.w - wide) / 2.0, stage.y + stage.h - 2.0, wide, if narrow { 90.0 } else { 50.0 })
+    u.pool(bar, 22.0)
+    let shapes: Vec<str> = ["", "16:9", "9:16", "4:3", "3:4", "1:1", "21:9"]
+    for i in 0..7u64 { if u.button("shape$i", box(bar.x + 8.0 + i.to_f64() * 50.0, bar.y + 10.0, 47.0, 30.0), 0u32, if i == 0 { "Free" } else { shapes[i] }, if e.crop_ratio == shapes[i] { 3 } else { 1 }) { e.crop_ratio = shapes[i].clone(); if i > 0 { e.crop_shape(true) } } }
+    let (x, y) = if narrow { (bar.x + (wide - 200.0) / 2.0, bar.y + 50.0) } else { (bar.x + 365.0, bar.y + 10.0) }
+    if u.button("cropped", box(x, y, 98.0, 30.0), 0u32, "Done", 2) { e.crop = false; e.drawn = false }
+    if u.button("uncrop", box(x + 102.0, y, 98.0, 30.0), 0u32, "Whole", 1) { e.s.project.look.crop_x = 0.0; e.s.project.look.crop_y = 0.0; e.s.project.look.crop_w = 1.0; e.s.project.look.crop_h = 1.0; e.touched = true; e.drawn = false }
 }

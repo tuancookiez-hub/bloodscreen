@@ -1,0 +1,286 @@
+/// The small copy of the program that waits beside the clock for the screenshot key. It never starts the graphics card.
+/// The picture is saved and shown by another copy that ends afterwards, so that all its memory goes back to Windows.
+namespace bloodscreen
+
+/// Another copy asks for a screenshot, or asks this one to end.
+priv const ASK_SNAP: u32 = 0x8003u32
+priv const ASK_END: u32 = 0x8004u32
+/// The settings were changed.
+priv const ASK_READ: u32 = 0x8005u32
+/// The answer to a window that asked for a screenshot: 1 when there is one, 0 when it was left.
+priv const SNAPPED: u32 = 0x8006u32
+/// A window for drawing is given the next picture, by the process of this number. See `hand_over`.
+priv const GIVEN: u32 = 0x8007u32
+
+/// PrtSc alone takes a screenshot, and so does `key`, which the user chooses; it is opened for drawing at once, or shown as a small preview;
+/// and the keys stay ready when the program is closed.
+@derive(Copy) struct ShotConf { print: bool = false, stay: bool = true, open: bool = true, key: Bind = Bind { key: 44u32, with: 1u32 } }
+priv fn shot_conf(m: u64) -> ShotConf needs { Os, std.Unsafe } { shot_parse(read_words(m, "${data_folder(m)}\\screenshots.txt") ?? "") }
+priv fn shot_parse(s: str) -> ShotConf {
+    let c = ShotConf { print: s.contains("print=on"), stay: !s.contains("stay=off"), open: !s.contains("after=preview") }
+    for l in s.split("\n") {
+        if !l.starts_with("key=") { continue }
+        let p = l[4..l.len()].trim().split(" ")
+        if p.len() != 2 { continue }
+        let b = Bind { key: std.num.parse_u32(p[0]) ?? 0u32, with: std.num.parse_u32(p[1]) ?? 8u32 }
+        if b.key > 0u32 && b.key < 255u32 && b.with < 8u32 && is_shortcut(b) { c.key = b }
+    }
+    c
+}
+fn ShotConf.text(c: ShotConf) -> str { "print=${if c.print { "on" } else { "off" }}\nstay=${if c.stay { "on" } else { "off" }}\nafter=${if c.open { "markup" } else { "preview" }}\nkey=${c.key.key} ${c.key.with}\n" }
+fn ShotConf.keep(c: ShotConf, m: u64) needs { Os, std.Unsafe } { let _ = write_words(m, "${data_folder(m)}\\screenshots.txt", c.text()); tray_read(m, false) }
+/// The copy that waits reads the settings again. `rest`: it lets go of the chosen shortcut meanwhile, so that it can be pressed to be chosen.
+priv fn tray_read(m: u64, rest: bool) needs { Os, std.Unsafe } { let h = tray_there(m); if h != 0 { let _ = Os.post(h, ASK_READ, if rest { 1 } else { 0 }, 0i64) } }
+/// Starts the copy that waits, when there is none.
+priv fn tray_ready(m: u64) needs { Os, std.Unsafe } { if tray_there(m) == 0 { let p = start_copy(m, "tray"); if p != 0 { let _ = Os.close_handle(p) } } }
+/// Ends it with the program, when the user wants that.
+priv fn tray_leave(m: u64) needs { Os, std.Unsafe } { if !shot_conf(m).stay { let h = tray_there(m); if h != 0 { let _ = Os.post(h, ASK_END, 0, 0i64) } } }
+/// Asks for a screenshot of this kind. The window `from`, when there is one, is told how it ended.
+priv fn ask_snap(m: u64, kind: u64, from: u64) -> bool needs { Os, std.Unsafe } {
+    tray_ready(m)
+    for _ in 0..60u64 {
+        let h = tray_there(m)
+        if h != 0 {
+            // It has to get the keyboard, for Escape.
+            let _ = Os.window_process(h, m + OUT)
+            let _ = Os.may_come(get(m + OUT))
+            return Os.post(h, ASK_SNAP, kind, from.to_i64()) != 0i32
+        }
+        Os.sleep(50u32)
+    }
+    false
+}
+
+struct Tray { m: u64, h: u64 = 0, hook: u64 = 0, icon: u64 = 0, conf: ShotConf = ShotConf {}, asked: u64 = 0, job: u64 = 0, file: u64 = 0, picture: Canvas = Canvas {}, count: u64 = 0 }
+
+/// The window of the copy that waits, or 0.
+priv fn tray_there(m: u64) -> u64 needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, 100, "BloodscreenTray"); let _ = put_text(m + TEXT2, 100, "Bloodscreen Tray"); Os.find(m + TEXT, m + TEXT2) }
+
+priv fn tray(snap: bool) -> u8 needs { Os, std.Unsafe } {
+    let m = Os.memory(BIG)
+    let there = tray_there(m)
+    if there != 0 { if snap { let _ = Os.post(there, ASK_SNAP, 0, 0i64) }; return 0u8 }
+    let t = Tray { m }
+    let module = Os.module(0)
+    let _ = put_text(m + TEXT, 100, "BloodscreenTray")
+    let _ = put_text(m + TEXT2, 100, "Bloodscreen Tray")
+    wipe(m, 80)
+    put(m, 80u32)
+    put_long(m + 8, Os.procedure().raw())
+    put_long(m + 24, module)
+    put_long(m + 64, m + TEXT)
+    let _ = Os.class(m)
+    t.h = Os.window(0x80u32, m + TEXT, m + TEXT2, 0x80000000u32, 0i32, 0i32, 0i32, 0i32, 0, 0, module, 0)
+    if t.h == 0 { return 1u8 }
+    let _ = put_text(m + TEXT, TEXT_ROOM, "${folder_of(own_path(m))}\\assets\\bloodscreen.ico")
+    let n = std.num.max(Os.metric(49i32), 16i32)
+    t.icon = Os.icon(0, m + TEXT, 1u32, n, n, 0x10u32)
+    t.conf = shot_conf(m)
+    t.sign(0u32)
+    t.keys()
+    if snap { let _ = t.snap(0u32, AREA) }
+    let msg = m + LIST + 1024
+    loop {
+        // Sleeps until something happens, or until the copy that shows the picture has ended.
+        put_long(m + LIST, t.job)
+        let woke = Os.wait(if t.job != 0 { 1u32 } else { 0u32 }, m + LIST, if t.asked < 4 { 3000u32 } else { 0xFFFFFFFFu32 }, 0x1CFFu32, 4u32)
+        // A taskbar that was busy, or one that took the place of Windows' own, may have missed the sign.
+        if woke == 258u32 { t.asked = t.asked + 1; t.sign(1u32) }
+        if t.job != 0 && woke == 0u32 { t.forget() }
+        while Os.peek(msg, 0, 0u32, 0u32, 1u32) != 0i32 {
+            let (what, wp, lp) = (get(msg + 8), get_long(msg + 16), get_long(msg + 24).to_i64())
+            if what == 0x12u32 || what == ASK_END { t.leave(); return 0u8 }
+            // Windows is about to end, or did not after all.
+            else if what == TOLD { if (wp & 0xFFFF) == 0x11 { snipping(m, true) } else if wp == 0x16 { t.keys() } }
+            // Windows lets go of a catcher that was slow too often, so it is set anew after each picture.
+            else if what == 0x312u32 { let _ = t.snap(0u32, AREA); t.keys() }
+            else if what == ASK_SNAP { let got = t.snap(0u32, std.num.min(wp, FREE)); if lp != 0i64 { let _ = Os.post(lp.to_u64(), SNAPPED, if got { 1 } else { 0 }, 0i64) }; t.keys() }
+            else if what == ASK_READ { t.conf = shot_conf(m); t.keys(); if wp == 1 { let _ = Os.hotkey_free(0, 2i32) } else { t.sign(1u32) } }
+            else if what == TRAY {
+                // Explorer began anew.
+                if lp == 0i64 && wp == 0 { t.sign(0u32) }
+                if lp == 0x202i64 { t.program() }
+                if lp == 0x205i64 { if !t.menu() { t.leave(); return 0u8 } }
+            }
+            else { let _ = Os.dispatch(msg) }
+        }
+    }
+}
+fn Tray.leave(mut t: Tray) needs { Os, std.Unsafe } { if t.hook != 0 { let _ = Os.unhook(t.hook) }; snipping(t.m, true); t.sign(2u32); t.forget() }
+fn Tray.sign(t: Tray, how: u32) needs { Os, std.Unsafe } { put_sign(t.m, t.h, t.icon, "Bloodscreen \u{2022} Screenshot: ${bind_text(t.conf.key)}", how) }
+/// A sign beside the clock: 0 puts it there, 1 changes it, 2 takes it away. One that is not there cannot be changed and is put there.
+priv fn put_sign(m: u64, h: u64, icon: u64, words: str, how: u32) needs { Os, std.Unsafe } {
+    let a = m + LIST + 2048
+    wipe(a, 976)
+    put(a, 976u32)
+    put_long(a + 8, h)
+    put(a + 16, 1u32)
+    put(a + 20, 7u32)
+    put(a + 24, TRAY)
+    put_long(a + 32, icon)
+    let _ = put_text(a + 40, 120, words)
+    if Os.tray(how, a) == 0i32 && how == 1u32 { let _ = Os.tray(0u32, a) }
+}
+/// The chosen shortcut always, and PrtSc alone when the user wants it.
+/// They belong to the program and not to its window: Windows gives PrtSc to a second program as well when only a window has it.
+/// PrtSc alone is caught before others see it, because Snipping Tool takes it while it is open, whoever has the key. Over a program
+/// of the administrator nothing can be caught; there the key itself and Windows' switch have to do.
+fn Tray.keys(mut t: Tray) needs { Os, std.Unsafe } {
+    let _ = Os.hotkey_free(0, 1i32)
+    let _ = Os.hotkey_free(0, 2i32)
+    let _ = Os.hotkey(0, 2i32, t.conf.key.held(), t.conf.key.key)
+    if t.hook != 0 { let _ = Os.unhook(t.hook); t.hook = 0 }
+    if t.conf.print {
+        let _ = Os.hotkey(0, 1i32, 0x4000u32, 0x2Cu32)
+        t.hook = Os.hook(13i32, Os.key_procedure().raw(), Os.module(0), 0u32)
+    }
+    snipping(t.m, !t.conf.print)
+}
+/// Waits, and lets the keys through meanwhile: a program that sleeps would hold up all typing. What was sent stays for later.
+fn Tray.rest(t: Tray, ms: u32) needs { Os, std.Unsafe } {
+    let end = now_s(t.m) + ms.to_f64() / 1000.0
+    loop {
+        let left = end - now_s(t.m)
+        if left <= 0.0 { return }
+        let _ = Os.wait(0u32, 0, (left * 1000.0).to_u32() + 1u32, 0x40u32, 0u32)
+        let _ = Os.peek(t.m + LIST + 1024, 0, 0u32, 0u32, 0u32)
+    }
+}
+
+priv const KEYBOARD: str = "Control Panel\\Keyboard"
+priv const SNIPPING: str = "PrintScreenKeyForSnippingEnabled"
+/// Windows itself opens Snipping Tool with PrtSc unless this switch of Windows is off. With `on` false it is
+/// switched off and its old state noted; with true it gets that state back. A switch the user had off already is left alone.
+priv fn snipping(m: u64, on: bool) needs { Os, std.Unsafe } {
+    let note = "${data_folder(m)}\\prtsc.txt"
+    let old = read_words(m, note) ?? ""
+    let _ = put_text(m + TEXT, 200, KEYBOARD)
+    let _ = put_text(m + TEXT2, 100, SNIPPING)
+    if on {
+        if old == "" { return }
+        if old.trim() == "none" { let _ = Os.setting_drop(USER_KEY, m + TEXT, m + TEXT2) }
+        else { put(m + OUT, 1u32); let _ = Os.setting_put(USER_KEY, m + TEXT, m + TEXT2, 4u32, m + OUT, 4u32) }
+        delete_file(m, note)
+        return
+    }
+    put(m + OUT + 8, 4u32)
+    let there = Os.setting(USER_KEY, m + TEXT, m + TEXT2, 0x10u32, 0, m + OUT, m + OUT + 8) == 0i32
+    if there && get(m + OUT) == 0u32 { return }
+    // Without the note it could not be put back.
+    if old == "" && !write_words(m, note, if there { "on" } else { "none" }) { return }
+    let _ = put_text(m + TEXT, 200, KEYBOARD)
+    let _ = put_text(m + TEXT2, 100, SNIPPING)
+    put(m + OUT, 0u32)
+    let _ = Os.setting_put(USER_KEY, m + TEXT, m + TEXT2, 4u32, m + OUT, 4u32)
+}
+/// Gives back what was kept for the copy that shows the picture.
+fn Tray.forget(mut t: Tray) needs { Os } {
+    if t.job != 0 { let _ = Os.close_handle(t.job); t.job = 0 }
+    t.picture.drop()
+    if t.file != 0 { let _ = Os.close_handle(t.file); t.file = 0 }
+}
+
+priv const RUN: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+priv const USER_KEY: u64 = 0xFFFFFFFF80000001
+priv fn starts_with_windows(m: u64) -> bool needs { Os, std.Unsafe } {
+    let _ = put_text(m + TEXT, 200, RUN)
+    let _ = put_text(m + TEXT2, 100, "Bloodscreen")
+    Os.setting(USER_KEY, m + TEXT, m + TEXT2, 2u32, 0, 0, 0) == 0i32
+}
+priv fn start_with_windows(m: u64, on: bool) needs { Os, std.Unsafe } {
+    let line = "\"${own_path(m)}\" tray"
+    let _ = put_text(m + TEXT, 200, RUN)
+    let _ = put_text(m + TEXT2, 100, "Bloodscreen")
+    if on { let n = put_text(m + 65536, 4000, line); let _ = Os.setting_put(USER_KEY, m + TEXT, m + TEXT2, 1u32, m + 65536, (n * 2 + 2).to_u32()) }
+    else { let _ = Os.setting_drop(USER_KEY, m + TEXT, m + TEXT2) }
+}
+priv fn shot_folder(m: u64) -> str needs { Os, std.Unsafe } {
+    let f = known_folder(m, (0x46764E1E33E28130u64, 0xBBC33B5C39985A83u64))
+    if f == "" { return data_folder(m) }
+    f = "$f\\Screenshots"
+    make_folder(m, f)
+    f
+}
+/// Brings the program to the front, or starts it.
+fn Tray.program(t: Tray) needs { Os, std.Unsafe } {
+    let m = t.m
+    let _ = put_text(m + TEXT, 100, "BloodscreenWindow")
+    let _ = put_text(m + TEXT2, 100, "Bloodscreen")
+    let open = Os.find(m + TEXT, m + TEXT2)
+    if open != 0 { let _ = Os.show(open, if Os.minimised(open) != 0i32 { 9i32 } else { 5i32 }); let _ = Os.to_front(open) } else { let p = start_copy(m, "--bar"); if p != 0 { let _ = Os.close_handle(p) } }
+}
+/// False when the program shall end.
+fn Tray.menu(mut t: Tray) -> bool needs { Os, std.Unsafe } {
+    let m = t.m
+    let menu = Os.menu()
+    let auto = starts_with_windows(m)
+    let lines: Vec<(u64, str, bool)> = [(1, "Take a screenshot\t${bind_text(t.conf.key)}", false), (2, "Screenshot in 3 seconds", false), (3, "Screenshot in 10 seconds", false), (0, "", false), (4, "Open Bloodscreen", false), (5, "Open the screenshots folder", false), (0, "", false), (6, "Use the PrtSc key", t.conf.print), (7, "Start with Windows", auto), (0, "", false), (8, "Quit", false)]
+    for l in lines { let _ = put_text(m + TEXT, 200, l.1); let _ = Os.menu_add(menu, if l.0 == 0 { 0x800u32 } else if l.2 { 8u32 } else { 0u32 }, l.0, m + TEXT) }
+    let _ = Os.pointer(m + OUT)
+    let (x, y) = (get_i(m + OUT), get_i(m + OUT + 4))
+    let _ = Os.to_front(t.h)
+    let n = Os.menu_ask(menu, 0x182u32, x, y, 0i32, t.h, 0)
+    let _ = Os.menu_end(menu)
+    // The menu fades out first, or it would be in the picture.
+    if n == 1i32 { let _ = t.snap(250u32, AREA) }
+    if n == 2i32 { let _ = t.snap(3000u32, AREA) }
+    if n == 3i32 { let _ = t.snap(10000u32, AREA) }
+    if n == 4i32 { t.program() }
+    if n == 5i32 { let _ = put_text(m + TEXT, TEXT_ROOM, shot_folder(m)); let _ = Os.run_file(0, 0, m + TEXT, 0, 0, 1i32) }
+    if n == 6i32 { let c = shot_conf(m); c.print = !t.conf.print; c.keep(m) }
+    if n == 7i32 { start_with_windows(m, !auto) }
+    n != 8i32
+}
+
+/// True when a picture was taken.
+fn Tray.snap(mut t: Tray, first: u32, kind: u64) -> bool needs { Os, std.Unsafe } {
+    let (m, ms) = (t.m, first)
+    loop {
+        if ms > 0u32 { t.rest(ms) }
+        let s = freeze(m, theme_of(!(read_words(m, "${data_folder(m)}\\preferences.txt") ?? "").contains("theme=blood")))
+        if s.shot.dc == 0 { return false }
+        s.mode = if kind == SCREEN { AREA } else { kind }
+        s.prepare()
+        // A whole screen needs no choosing: the one the pointer is on.
+        let _ = Os.pointer(m + OUT)
+        let how = if kind == SCREEN { s.chosen = s.screen_at(get_i(m + OUT) - s.x, get_i(m + OUT + 4) - s.y); SCREEN } else { s.choose() }
+        if how <= FREE { t.keep(mut s, how == FREE) }
+        s.close()
+        if how != DELAY { return how <= FREE }
+        ms = s.wait * 1000u32
+    }
+}
+/// Copies the picture to the clipboard and hands it to a copy that saves and shows it.
+fn Tray.keep(mut t: Tray, mut s: Snap, free: bool) needs { Os, std.Unsafe } {
+    let m = t.m
+    t.forget()
+    t.count = t.count + 1
+    let name = "shot-${Os.own_process()}-${t.count}"
+    let _ = put_text(m + TEXT, 200, "Local\\bloodscreen-$name")
+    let size = s.chosen.w.to_u64() * s.chosen.h.to_u64() * 4
+    t.file = Os.shared(-1i64, 0, 4u32, (size >> 32).to_u32(), (size & 0xFFFFFFFF).to_u32(), m + TEXT)
+    if t.file == 0 { return }
+    t.picture = canvas(m, s.chosen.w, s.chosen.h, t.file)
+    if t.picture.dc == 0 { t.forget(); return }
+    s.cut(t.picture, free)
+    let copied = clip_picture(t.h, s.chosen.w.to_u64(), s.chosen.h.to_u64(), t.picture.bits)
+    // The frozen screen goes away before the preview comes.
+    // Its window may take the keyboard, which only the program in front can allow.
+    let _ = Os.may_come(0xFFFFFFFFu32)
+    let _ = Os.destroy(s.h)
+    s.h = 0
+    t.job = start_copy(m, "shown $name ${s.chosen.w} ${s.chosen.h} ${if copied { "1" } else { "0" }}")
+    if t.job == 0 { t.forget() }
+}
+
+/// Saves a picture as PNG without starting the graphics card.
+priv fn save_picture(m: u64, from: u64, w: u64, h: u64, name: str) -> bool needs { Os, Com, std.Unsafe } {
+    let _ = put_id(m, ID_WIC_CLASS)
+    if Os.com_make(m, 0, 1u32, put_id(m + 16, ID_WIC), m + OUT) < 0i32 { return false }
+    let c = Card { m, styles: [], wic: get_long(m + OUT) }
+    let data = Vec.filled<u32>(w * h, 0u32)
+    let _ = Os.copy_words_out(mut data.slice_mut(0, w * h), from, w * h * 4)
+    let b = c.png(w, h, data)
+    let_go(c.wic)
+    b.len() > 0 && write_file(m, name, b.view_of())
+}

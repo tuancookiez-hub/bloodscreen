@@ -158,8 +158,13 @@ fn Camera.step(mut c: Camera, l: Look, w: f64, h: f64, t: f64, pointer: Option<(
     v
 }
 
-/// The recorded pointer. `kind` is a number in `KINDS`, `art` one of its pictures or -1; `press` is 1 where the button went down.
+/// The recorded pointer. `kind` is a number in `KINDS`, `art` one of its pictures or -1; `press` is 1, 2 or 3 where the left, right or
+/// middle button went down and LET_GO where it came up.
 struct Trail { t: Vec<f64> = [], x: Vec<f64> = [], y: Vec<f64> = [], seen: Vec<bool> = [], kind: Vec<i32> = [], art: Vec<i32> = [], press: Vec<u8> = [], arts: Vec<Art> = [] }
+priv const LET_GO: u8 = 4u8
+/// What OpenScreen calls them, in the order of `press`.
+priv const PRESSES: [str; 5] = ["move", "click", "right-click", "middle-click", "mouseup"]
+priv fn press_of(name: str) -> u8 { for i in 0..5u64 { if PRESSES[i] == name { return i.to_u8() } }; if name == "double-click" { 1u8 } else { 0u8 } }
 struct Art { id: str, image: str, w: f64, h: f64, hx: f64, hy: f64, kind: i32 }
 priv const KINDS: [str; 16] = ["arrow", "text", "pointer", "crosshair", "open-hand", "closed-hand", "resize-ew", "resize-ns", "resize-nesw", "resize-nwse", "move", "not-allowed", "wait", "app-starting", "help", "up-arrow"]
 priv fn kind_of(name: str) -> i32 { for i in 0..16u64 { if KINDS[i] == name { return i.to_i32() } }; -1i32 }
@@ -189,13 +194,23 @@ fn Trail.click(r: Trail, t: f64, bounce: f64) -> f64 {
         let k = i.to_u64()
         let age = t - r.t[k]
         if age > 260.0 { return 1.0 }
-        if r.press[k] == 1u8 {
+        if r.press[k] > 0u8 && r.press[k] < LET_GO {
             let (much, p) = (limit(bounce, 0.0, 5.0) / 5.0, age / 260.0)
             return if p < 0.38 { 1.0 - std.f64.sin(p / 0.38 * std.f64.PI) * much * 0.24 } else { 1.0 + std.f64.sin((p - 0.38) / 0.62 * std.f64.PI) * much * 0.16 }
         }
         i = i - 1
     }
     1.0
+}
+
+/// Whether a button is held at this time, as far as the notes tell: it went down before and comes up later.
+fn Trail.held(r: Trail, t: f64) -> bool {
+    let i = r.find(t)
+    while i >= 0 && r.press[i.to_u64()] == 0u8 { i = i - 1 }
+    if i < 0 || r.press[i.to_u64()] == LET_GO { return false }
+    let k = i.to_u64() + 1
+    while k < r.press.len() && r.press[k] == 0u8 { k = k + 1 }
+    k < r.press.len() && r.press[k] == LET_GO
 }
 
 /// The pointer's way made smooth, 240 places a second. A part ends where the pointer was hidden.
@@ -360,4 +375,13 @@ priv fn layout_of(l: Look, w: f64, h: f64, vw: f64, vh: f64, cam: Option<(f64, f
     let r = if l.cam_shape == "rounded" { short * 0.3 } else if l.cam_shape == "circle" { short / 2.0 } else { limit(short * 0.12, 12.0 * unit, 24.0 * unit) }
     plain.cam = .Some((box(x, y, bw, bh), r))
     plain
+}
+
+/// The beginning of the picture nearest to this time. Whole milliseconds, never before the picture is there.
+priv fn on_picture(t: f64, every: f64) -> f64 { std.f64.max(std.f64.ceil(std.f64.round(t / every) * every - 0.01), 0.0) }
+
+/// Hundredths of a second, for finding one picture.
+priv fn clock_fine(ms: f64) -> str {
+    let t = std.f64.max(ms, 0.0).to_u64()
+    "${t / 60000}:${pair(t / 1000 % 60)}.${pair(t / 10 % 100)}"
 }

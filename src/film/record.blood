@@ -214,9 +214,11 @@ fn Eye.look(mut e: Eye, mut c: Card, to: Sheet) -> bool needs { Os, Com, std.Uns
 }
 
 /// Notes about the pointer while recording.
-struct Watch { trail: Trail = Trail {}, known: Vec<(u64, i32)> = [], inks: Vec<u64> = [], down: bool = false, ups: Vec<bool> = [] }
+struct Watch { trail: Trail = Trail {}, known: Vec<(u64, i32)> = [], inks: Vec<u64> = [], down: u32 = 0u32 }
 priv const SHAPES: [(u64, i32); 14] = [(32512u64, 0i32), (32513, 1), (32649, 2), (32515, 3), (32644, 6), (32645, 7), (32643, 8), (32642, 9), (32646, 10), (32648, 11), (32514, 12), (32650, 13), (32651, 14), (32516, 15)]
-priv fn watch_new() -> Watch needs { Os } { let w = Watch {}; for s in SHAPES { w.known.push((Os.pointer_load(0, s.0), s.1)) }; w }
+/// Left, right and middle, with their numbers in `Trail.press`.
+priv const BUTTONS: [(i32, u8); 3] = [(1i32, 1u8), (2, 2), (4, 3)]
+priv fn watch_new() -> Watch needs { Os } { let w = Watch {}; for s in SHAPES { w.known.push((Os.pointer_load(0, s.0), s.1)) }; for b in BUTTONS { let _ = Os.key_now(b.0) }; w }
 fn Watch.note(mut w: Watch, mut c: Card, t: f64, left: f64, top: f64, wide: f64, high: f64) needs { Os, Com, std.Unsafe } {
     let m = c.m
     wipe(m, 24)
@@ -231,19 +233,23 @@ fn Watch.note(mut w: Watch, mut c: Card, t: f64, left: f64, top: f64, wide: f64,
     if art < 0i32 && ink != 0 && w.inks.len() < 200 {
         if pointer_art(mut c, ink, kind) is .Some(a) { w.inks.push(ink); w.trail.arts.push(a); art = (w.inks.len() - 1).to_i32() }
     }
-    // Bit 1: pressed since the last look, however short.
-    let k = Os.key_now(1i32).to_i32()
-    let now = (k & 0x8000i32) != 0i32
-    let press = (now || (k & 1i32) != 0i32) && !w.down
-    w.ups.push(w.down && !now)
-    w.down = now
+    let (press, was, bit) = (0u8, w.down, 1u32)
+    for b in BUTTONS {
+        // Bit 1: pressed since the last look, however short.
+        let k = Os.key_now(b.0).to_i32()
+        let now = (k & 0x8000i32) != 0i32
+        if (now || (k & 1i32) != 0i32) && (w.down & bit) == 0u32 && press == 0u8 { press = b.1 }
+        w.down = if now { w.down | bit } else { w.down & (7u32 ^ bit) }
+        bit = bit * 2u32
+    }
+    if press == 0u8 && was != 0u32 && w.down == 0u32 { press = LET_GO }
     w.trail.t.push(t)
     w.trail.x.push(limit(px, 0.0, 1.0))
     w.trail.y.push(limit(py, 0.0, 1.0))
     w.trail.seen.push((flags & 1u32) != 0u32 && px >= 0.0 && px <= 1.0 && py >= 0.0 && py <= 1.0)
     w.trail.kind.push(kind)
     w.trail.art.push(art)
-    w.trail.press.push(if press { 1u8 } else { 0u8 })
+    w.trail.press.push(press)
 }
 /// The picture of a pointer. It is drawn on black and on white, and the difference says how see-through it is.
 priv fn pointer_art(mut c: Card, ink: u64, kind: i32) -> Option<Art> needs { Os, Com, std.Unsafe } {
@@ -295,11 +301,15 @@ priv fn pointer_art(mut c: Card, ink: u64, kind: i32) -> Option<Art> needs { Os,
 /// The same file as OpenScreen writes beside its recordings.
 priv fn write_trail(w: Watch) -> str {
     let r = w.trail.clone()
+    // The click that ended the recording is not part of it.
+    let last = r.press.len()
+    while last > 0 && r.press[last - 1] == 0u8 { last = last - 1 }
+    if last > 0 && r.press[last - 1] != LET_GO { r.press[last - 1] = 0u8 }
     let s = "{\"version\":2,\"provider\":\"native\",\"samples\":["
     for i in 0..r.t.len() {
         if i > 0 { s.push(",") }
         let art = if r.art[i] >= 0i32 { js(r.arts[r.art[i].to_u64()].id) } else { "null" }
-        let does = if r.press[i] == 1u8 { "click" } else if w.ups[i] { "mouseup" } else { "move" }
+        let does = PRESSES[r.press[i].to_u64()]
         s.push("{\"timeMs\":${std.text.fmt_f64_fixed(r.t[i], 1)},\"cx\":${std.text.fmt_f64_fixed(r.x[i], 6)},\"cy\":${std.text.fmt_f64_fixed(r.y[i], 6)},\"assetId\":$art,\"visible\":${r.seen[i]}")
         if r.kind[i] >= 0i32 { s.push(",\"cursorType\":\"${KINDS[r.kind[i].to_u64()]}\"") }
         s.push(",\"interactionType\":\"$does\"}")
@@ -465,6 +475,7 @@ priv fn film_webcam(mut c: Card, link: str, name: str, b: Board) -> Result<(), s
 }
 /// Webcams: what they are called and the name Windows knows them by.
 priv fn cameras(m: u64) -> Vec<(str, str)> needs { Os, Com, std.Unsafe } {
+    let _ = Os.media_start(0x20070u32, 0u32)
     let out: Vec<(str, str)> = []
     let a = attributes(m, 1u32)
     set_id(m, a, MO_DEVICE_KIND, MO_DEVICE_CAMERA)

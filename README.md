@@ -5,16 +5,17 @@
 </picture>
 </h1>
 
-**Bloodscreen records your screen and turns it into a demo video.** It zooms in where your pointer rests, writes captions on your own PC, and exports MP4 or GIF.
-It is [OpenScreen](https://github.com/siddharthvaddem/openscreen) rewritten in [Blood](https://blood-lang.org): one program of 1.5 MB that talks straight to Windows,
+**Bloodscreen records your screen and turns it into a demo video, and takes screenshots you can draw on.** It zooms in where your pointer rests, writes captions on
+your own PC, and exports MP4 or GIF.
+It is [OpenScreen](https://github.com/siddharthvaddem/openscreen) rewritten in [Blood](https://blood-lang.org): one program of 1.9 MB that talks straight to Windows,
 with no Electron, no ffmpeg and no C.
 
-**[Download Bloodscreen.zip](https://github.com/tuancookiez-hub/bloodscreen/releases/latest/download/Bloodscreen.zip)** (30 MB, Windows 11). Unpack it anywhere, keep its files together, and start `Bloodscreen.exe`.
+**[Download Bloodscreen.zip](https://github.com/tuancookiez-hub/bloodscreen/releases/latest/download/Bloodscreen.zip)** (4 MB, Windows 11). Unpack it anywhere, keep its files together, and start `Bloodscreen.exe`.
 
 **Windows may warn you** about an unknown publisher, because the program is not signed: *More info*, then *Run anyway*. The checksum of the file is on the
 [release page](https://github.com/tuancookiez-hub/bloodscreen/releases/latest).
 
-Version 0.1.0, the first release. It was made on one PC with an NVIDIA card, so [some things are untried](#not-done-yet). An independent project, not affiliated with
+Version 0.2.0. It was made on one PC with an NVIDIA card, so [some things are untried](#not-done-yet). An independent project, not affiliated with
 OpenScreen or the Blood team.
 
 [What it does](#what-it-does) · [How it is built](#how-it-is-built) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
@@ -25,16 +26,40 @@ OpenScreen or the Blood team.
 
 - **Records** a screen or a window at 60 pictures a second, with the PC's sound. Countdown, pause, restart, and a sign beside the clock that turns red.
 - **Zooms by itself** where the pointer rested. It picked the same moments as OpenScreen on the six recordings that were compared.
-- **Writes captions** with Whisper, on the processor. Nothing is uploaded.
-- **Edits:** cut, speed, crop, blur, notes, pictures, keyframes, backgrounds, a larger and smoother pointer.
+- **Writes captions** with Whisper, on the processor. Nothing is uploaded. The first time it downloads the speech model, 41 MB, and keeps it.
+- **Cuts to the frame.** Each cut is a red piece on a line of its own, below a strip of the film's pictures. While you drag an end, the preview shows the frame that stays
+  beside it. Hold `Shift` for ten times finer.
+- **Edits:** speed, crop, blur, notes, pictures, keyframes, backgrounds, a larger and smoother pointer, and rings where you clicked. The preview zooms in for exact work.
 - **Keeps what it recorded.** The film is written in finished pieces, so it still opens when the program is killed. Only the pointer's track is lost then. When a recording breaks off, what there is stays.
 - **Notices lost sound.** When a microphone or the speakers are unplugged, it warns you, goes on, and takes the device again once it is back. It follows when you
   change to a headset.
 - **Long films stay light:** sound is read bit by bit. A film of one hour takes about 180 MB in the editor.
 - **Opens `.openscreen` projects** and saves them. OpenScreen opens them again, but sets free zoom amounts to its own six steps.
+- **Goes where you put it.** Drag the bar by its dots to any place on any screen. It settles in the middle when it is almost there, and stays anywhere else. It comes in two sizes: with names, or compact with signs only.
 - **Two looks:** Glass, as it comes, and Blood.
 
-Keys: `Space` play, `Z` zoom, `T` cut, `S` speed, `A` note, `B` blur, `Del` delete, `Ctrl+E` export. `Ctrl+Shift+F9` stops a recording from anywhere. Most can be changed.
+<img src="docs/assets/draw.webp" width="100%" alt="The drawing window: a screenshot with a red arrow and frame on it, and two numbers hidden under a mosaic.">
+
+- **Takes screenshots.** Press `Ctrl+PrtSc`, or a shortcut of your own. The screen freezes, and you choose an area, a window, a whole screen or a free shape. The picture is
+  copied and saved at once.
+- **Draws on them:** pen, highlighter, lines, arrows, shapes, words, crop, and a mosaic or blur to paint over what is private. The next screenshot takes the place of the last one
+  in the same window. It asks first when a drawing is not saved.
+- **Can take over `PrtSc`.** That is a switch behind the gear on the bar, off at first. Windows' own switch for Snipping Tool is then off for as long as Bloodscreen waits, and is put
+  back afterwards. It holds back no other key and notes none.
+- **Waits lightly.** A small copy of the program stays beside the clock for the key, without the graphics card.
+
+| Keys | |
+|---|---|
+| `Space` | play |
+| `Z` `T` `S` `A` `B` | add a zoom, a cut, a speed, a note, a blur |
+| `[` `]` | begin or end the chosen cut at the playhead |
+| `Left` `Right` | one frame back or on |
+| `Del`, `Ctrl+E` | delete, export |
+| `Ctrl+wheel` | closer, in the preview and on a screenshot |
+| `Alt+wheel`, `Alt` and drag | sideways, and in any direction |
+| `Ctrl+Shift+F9` | stop a recording from anywhere |
+
+The letters, `Space` and the screenshot key can be changed.
 
 <h2 id="how-it-is-built"><img src="docs/assets/built.webp" width="100%" alt="How it is built"></h2>
 
@@ -54,22 +79,24 @@ Recording and exporting are programs of their own, so the window can go without 
 | `src/main.blood`, `src/seal.blood` | the commands; putting the icon into the program |
 | `src/windows` | Windows' functions (`os`) and the numbers of its objects' methods (`names`, made by a tool) |
 | `src/film` | everything about films: drawing (`card`), reading and writing (`film`), the project file (`project`), zooms, pointer and cuts (`camera`), one moment of the film (`scene`, `session`), `record`, `export`, `player`, sound in pieces (`sound`), captions (`speech`) and the pointers (`themes`, made by a tool) |
-| `src/ui` | the window: `app` runs it, `ui` has the buttons and the look, then the recording bar (`bar`), the editor (`editor`, `side`) and the settings (`conf`) |
+| `src/shot` | screenshots: waiting beside the clock (`tray`), choosing (`snap`), the preview and drawing on it (`shown`) |
+| `src/ui` | the window: `app` runs it, `ui` has the buttons and the look, then the recording bar (`bar`), the editor (`editor`, `timeline`, `side`) and the settings (`conf`) |
 | `tests` | tests of the arithmetic, project files and captions |
 | `tools` | Python scripts that prepare pictures, translations and the speech model |
 | `assets` | what belongs beside the program |
 
-The only thing it fetches from the internet is a Google font, when you add one.
+It fetches two things from the internet, and only when you ask for them: the speech model with your first captions, and a Google font when you add one.
 
 <h2 id="numbers"><img src="docs/assets/numbers.webp" width="100%" alt="Numbers"></h2>
 
 <img src="docs/assets/obs.webp" width="100%" alt="Recording the same window. OBS 33.0.3: 617 MB on disk, 173 MB of memory, 18% processor. Bloodscreen: 56 MB, 58 MB, 7.8%.">
 
-**Early numbers.** Measured on 25 and 26 December 2026 on one busy PC, with few runs. They show the direction, not the last digit.
+**Early numbers.** Measured on 25 and 26 December 2026 with version 0.1.0, on one busy PC and with few runs. They show the direction, not the last digit. Only the size on disk
+is that of 0.2.0; the picture above still has the old one.
 
 | | Bloodscreen | OpenScreen 1.5.0 | OBS 33.0.3 |
 |---|---|---|---|
-| Size on disk | **56 MB** | 1,024 MB | 617 MB |
+| Size on disk | **5 MB**, 46 MB with captions | 1,024 MB | 617 MB |
 | Memory, recording | **58 MB** | 326 MB | 173 MB |
 | Processor, recording | **7.8%** | 64% | 18% |
 | Memory, editor open | **87 MB** | 334 MB | no editor |
@@ -107,6 +134,7 @@ Recordings go to `Videos/Bloodscreen`, settings to `%APPDATA%/bloodscreen`. With
 
 - [ ] **Microphone and webcam:** written, never tried with a real one. Make a short test first.
 - [ ] **Other graphics cards** than the NVIDIA one it was written on.
+- [ ] **Copying text out of a screenshot,** which Snipping Tool can.
 - [ ] **An updater.** New versions are on the [releases page](https://github.com/tuancookiez-hub/bloodscreen/releases).
 - [ ] **All texts in 12 other languages:** what OpenScreen has no translation for stays English.
 - [ ] **macOS and Linux:** not planned. OpenScreen runs there.

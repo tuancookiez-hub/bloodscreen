@@ -14,26 +14,33 @@ fn Box.shrink(b: Box, n: f64) -> Box { Box { x: b.x + n, y: b.y + n, w: b.w - n 
 
 pub struct Card {
     m: u64
-    device: u64 = 0, context: u64 = 0, lock: u64 = 0, dx: u64 = 0, manager: u64 = 0
+    device: u64 = 0, context: u64 = 0, lock: u64 = 0, dx: u64 = 0, manager: u64 = 0, video: u64 = 0, video_context: u64 = 0
     painter: u64 = 0, painter_device: u64 = 0, pen: u64 = 0, ink: u64 = 0, stroke: u64 = 0
     writer: u64 = 0, own: u64 = 0, wic: u64 = 0, styles: Vec<Style>
     shadow: u64 = 0, blur: u64 = 0, streak: u64 = 0
-    trouble: i32 = 0i32, lost: bool = false
+    trouble: i32 = 0i32, lost: bool = false, light: bool = false
 }
 priv const UI_FONT: str = "Segoe UI Variable Text"
 priv const ICON_FONT: str = "Segoe Fluent Icons"
 
-pub fn Card.open() -> Result<Card, i32> needs { Os, Com, std.Unsafe } {
-    let c = Card { m: Os.memory(BIG), styles: [] }
-    let (m, out) = (c.m, c.m + OUT)
+/// For films: the graphics card, with effects and Windows' film parts.
+pub fn Card.open() -> Result<Card, i32> needs { Os, Com, std.Unsafe } { card_open(false, Os.memory(BIG)) }
+/// For small windows: Windows draws by itself, which starts in a tenth of a second and needs a quarter of the memory.
+pub fn Card.light() -> Result<Card, i32> needs { Os, Com, std.Unsafe } { card_open(true, Os.memory(BIG)) }
+/// `m` is memory for what goes to Windows and comes back.
+priv fn card_open(light: bool, m: u64) -> Result<Card, i32> needs { Os, Com, std.Unsafe } {
+    let c = Card { m, light, styles: [] }
+    let out = m + OUT
     // The card with video, for blue-green-red pictures; or Windows' own drawing when there is none.
-    if Os.graphics(0, 1u32, 0, 0x820u32, 0, 0u32, 7u32, out, 0, out + 8) < 0i32 { if !c.ok(Os.graphics(0, 5u32, 0, 0x20u32, 0, 0u32, 7u32, out, 0, out + 8)) { return .Err(c.trouble) } }
+    if light || Os.graphics(0, 1u32, 0, 0x820u32, 0, 0u32, 7u32, out, 0, out + 8) < 0i32 { if !c.ok(Os.graphics(0, 5u32, 0, 0x20u32, 0, 0u32, 7u32, out, 0, out + 8)) { return .Err(c.trouble) } }
     c.device = get_long(out)
     c.context = get_long(out + 8)
     c.lock = as_kind(m, c.context, ID_MULTITHREAD)
     // The decoder and the encoder work on threads of their own.
     if c.lock != 0 { let _ = Com.c1(at(c.lock, MT_ON), c.lock, 1) }
     c.dx = as_kind(m, c.device, ID_DXGI_DEVICE)
+    // Both or none.
+    if !light { c.video = as_kind(m, c.device, (0x4689975a10ec4d5bu64, 0x33e30fc3aad0e4b9u64)); if c.video != 0 { c.video_context = as_kind(m, c.context, (0x4a743c0e61f21c45u64, 0xe4d59a0d1067ea9cu64)); if c.video_context == 0 { let_go(c.video); c.video = 0 } } }
     if !c.ok(Os.painter(1u32, put_id(m, ID_D2_FACTORY), 0, out)) { return .Err(c.trouble) }
     c.painter = get_long(out)
     if !c.ok(Com.c2(at(c.painter, D2_DEVICE), c.painter, c.dx, out)) { return .Err(c.trouble) }
@@ -57,6 +64,7 @@ pub fn Card.open() -> Result<Card, i32> needs { Os, Com, std.Unsafe } {
     let _ = put_id(m, ID_WIC_CLASS)
     if !c.ok(Os.com_make(m, 0, 1u32, put_id(m + 16, ID_WIC), out)) { return .Err(c.trouble) }
     c.wic = get_long(out)
+    if light { return .Ok(c) }
     for (id, n) in [(FX_SHADOW, 0u64), (FX_BLUR, 1u64), (FX_STREAK, 2u64)] {
         if !c.ok(Com.c2(at(c.pen, DC_EFFECT), c.pen, put_id(m, id), out)) { return .Err(c.trouble) }
         let fx = get_long(out)
@@ -68,6 +76,12 @@ pub fn Card.open() -> Result<Card, i32> needs { Os, Com, std.Unsafe } {
     if !c.ok(Com.c2(at(c.manager, MM_RESET), c.manager, c.device, get(m).to_u64())) { return .Err(c.trouble) }
     c.fonts_again(conf_parse(read_words(m, "${data_folder(m)}\\preferences.txt") ?? "").fonts)
     .Ok(c)
+}
+/// Gives everything back but the memory.
+fn Card.close(mut c: Card) needs { Com, std.Unsafe } {
+    for s in c.styles { let_go(s.format) }
+    for p in [c.video, c.video_context, c.shadow, c.blur, c.streak, c.manager, c.wic, c.own, c.writer, c.stroke, c.ink, c.pen, c.painter_device, c.painter, c.dx, c.lock, c.context, c.device] { let_go(p) }
+    c = Card { m: c.m, styles: [] }
 }
 /// Remembers the first thing that went wrong.
 fn Card.ok(mut c: Card, r: i32) -> bool { if r < 0i32 && c.trouble == 0i32 { c.trouble = r }; r >= 0i32 }
@@ -164,6 +178,7 @@ fn Card.paths(mut c: Card, parts: Vec<Vec<f64>>, closed: bool) -> u64 needs { Co
     g
 }
 fn Card.shape(c: Card, g: u64, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); let _ = Com.c3(at(c.pen, DC_SHAPE), c.pen, g, c.ink, 0) }
+fn Card.shape_edge_with(c: Card, g: u64, width: f64, brush: u64) needs { Com, std.Unsafe } { let _ = Com.edge(at(c.pen, DC_SHAPE_EDGE), c.pen, g, brush, width.to_f32(), c.stroke) }
 fn Card.shape_edge(c: Card, g: u64, width: f64, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); let _ = Com.edge(at(c.pen, DC_SHAPE_EDGE), c.pen, g, c.ink, width.to_f32(), c.stroke) }
 
 /// Until `clip_end` only what is inside this box is drawn.
@@ -219,6 +234,14 @@ fn Card.cast(c: Card, of: u64, soft: f64, dark: f64, down: f64) needs { Com, std
     c.effect(c.shadow, of)
 }
 
+/// Paints with a picture that is `k` times larger than its points, with hard squares or smoothly. Let it go after use.
+fn Card.paint_of(mut c: Card, bitmap: u64, k: f64, smooth: bool) -> u64 needs { Com, std.Unsafe } {
+    wipe(c.m, 48)
+    put(c.m + 8, if smooth { 1u32 } else { 0u32 })
+    for (i, v) in [(4u64, 1.0f64), (5u64, k), (8u64, k)] { put_f(c.m + i * 4, v) }
+    // The seventh of a drawing surface is CreateBitmapBrush.
+    if c.ok(Com.c4(at(c.pen, 7), c.pen, bitmap, c.m, c.m + 16, c.m + OUT)) { get_long(c.m + OUT) } else { 0 }
+}
 /// Colours that run into each other between two points. Let it go after use.
 fn Card.gradient(mut c: Card, round: bool, x0: f64, y0: f64, x1: f64, y1: f64, stops: Vec<(f64, u32)>) -> u64 needs { Com, std.Unsafe } {
     let list = c.m + LIST

@@ -1,5 +1,5 @@
 /// Turns speech into text on this computer: OpenAI's Whisper (tiny), worked out in Blood. Only arithmetic; nothing is sent anywhere.
-/// The weights are in assets/speech/whisper-tiny.bin, made by tools/make_speech.py.
+/// The weights are in whisper-tiny.bin, made by tools/make_speech.py; `model` fetches it.
 namespace bloodscreen
 
 priv const WIDE: u64 = 384

@@ -36,8 +36,9 @@ if ($Words[0] -eq 'dist') {
   $needs = & "$L\bin\llvm-readobj.exe" --coff-imports $to\Bloodscreen.exe | Select-String '^\s+Name: (\S+\.dll)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
   $bad = $needs | Where-Object { $_ -match '^(vcruntime|msvcp|ucrtbase|api-ms-win-crt)' }
   if (-not $needs -or $bad) { Write-Output "Not fit to hand out, it needs: $($bad -join ', ')"; exit 1 }
-  Copy-Item assets\*.ico $to\assets
-  Copy-Item -Recurse assets\speech, assets\words $to\assets
+  Copy-Item assets\*.ico, assets\*.cur $to\assets
+  # The speech model stays out: the program fetches it when captions are first asked for.
+  Copy-Item -Recurse assets\words $to\assets
   Copy-Item -Recurse assets\cursors\default $to\assets\cursors
   python tools\make_wallpapers.py $to\assets
   if ($LASTEXITCODE -ne 0) { exit 1 }
