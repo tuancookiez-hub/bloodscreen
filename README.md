@@ -1,3 +1,5 @@
+[![BloodPkg](https://bloodpkg.org/badge/tuancookiez-hub/bloodscreen.svg)](https://bloodpkg.org/pkg/tuancookiez-hub/bloodscreen/)
+
 <h1 align="center">
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/banner.png">
