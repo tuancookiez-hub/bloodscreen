@@ -44,6 +44,19 @@ priv fn paper_test(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio
     u.face = copy
     p.show(mut u)
     let good = u.c.save(copy, "${a[1]}-window.png")
+    // The size: dragged to its end, back by keys, and a line drawn with it.
+    p.tool = PEN
+    let bar = (u.w - (if u.w < 1040.0 { 938.0 } else { 1022.0 })) / 2.0 + (if u.w < 1040.0 { 658.0 } else { 742.0 })
+    u.x = bar + 50.0; u.y = 36.0; u.hit = true; u.down = true; p.show(mut u); u.hit = false
+    let middle = p.thick
+    u.x = bar + 200.0; p.show(mut u); p.show(mut u)
+    good = good && u.c.save(copy, "${a[1]}-size.png")
+    let most = p.thick
+    u.up = true; u.down = false; p.show(mut u); u.up = false; u.active = ""
+    u.keys.push(219u32); p.show(mut u); u.keys.clear()
+    say("size $middle then $most then ${p.thick}, width ${p.width(1.0)}")
+    good = good && middle > 3 && middle < 8 && most == 11 && p.thick == 10
+    p.thick = 4
     // Closer around one place, which has to stay below the mouse; then pulled aside, and a line drawn there.
     u.x = 700.0; u.y = 300.0; u.wheel = 5.0; u.ctrl = true
     let area = box(16.0, 72.0, u.w - 32.0, u.tall - 72.0 - FOOT)

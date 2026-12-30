@@ -15,7 +15,7 @@ with no Electron, no ffmpeg and no C.
 **Windows may warn you** about an unknown publisher, because the program is not signed: *More info*, then *Run anyway*. The checksum of the file is on the
 [release page](https://github.com/tuancookiez-hub/bloodscreen/releases/latest).
 
-Version 0.2.2. It was made on one PC with an NVIDIA card, so [some things are untried](#not-done-yet). An independent project, not affiliated with
+Version 0.2.3. It was made on one PC with an NVIDIA card, so [some things are untried](#not-done-yet). An independent project, not affiliated with
 OpenScreen or the Blood team.
 
 [What it does](#what-it-does) · [How it is built](#how-it-is-built) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
@@ -43,7 +43,7 @@ OpenScreen or the Blood team.
 
 - **Takes screenshots.** Press `Ctrl+PrtSc`, or a shortcut of your own. The screen freezes, and you choose an area, a window, a whole screen or a free shape. The picture is
   copied and saved at once.
-- **Draws on them:** pen, highlighter, lines, arrows, shapes, words, crop, and a mosaic or blur to paint over what is private. What you draw goes to the clipboard by itself, so pasting gives the marked picture. The saved screenshot stays as it was; `Ctrl+S` saves the marked one beside it.
+- **Draws on them** in twelve sizes: pen, highlighter, lines, arrows, shapes, words, crop, and a mosaic or blur to paint over what is private. What you draw goes to the clipboard by itself, so pasting gives the marked picture. The saved screenshot stays as it was; `Ctrl+S` saves the marked one beside it.
 - **Reads the text in a picture,** with Windows on your PC. Select words to copy them, copy all, or hide the emails and phone numbers it finds. Look over the result: it can miss some.
 - **Goes on from there:** put emoji on it, share it, open the folder, save somewhere else, open it in Paint, or print. The screenshots folder can be changed.
 - **Keeps one window.** The next screenshot takes the place of the last one

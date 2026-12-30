@@ -19,7 +19,7 @@ priv const FACES: [str; 24] = ["👍", "👎", "👏", "🙏", "👀", "🔥", "
 /// The mosaic has a sign of its own, which is drawn.
 priv const TOOLS: [(u32, str); 11] = [(0xE76Du32, "Pen"), (0xE7E6u32, "Highlighter"), (0xE738u32, "Line"), (0xE72Au32, "Arrow"), (0xE739u32, "Box"), (0xEA3Au32, "Circle"), (0xE8D2u32, "Text"), (0u32, "Mosaic. Paint over it, or hold Shift for a box"), (0xEB42u32, "Blur. Paint over it, or hold Shift for a box"), (0xE7A8u32, "Crop"), (0xE75Cu32, "Eraser")]
 priv const INKS: [u32; 6] = [0xffe5232eu32, 0xffffc21au32, 0xff2fbf62u32, 0xff2f8fffu32, 0xffffffffu32, 0xff111417u32]
-priv const THICK: [f64; 3] = [3.0, 6.0, 12.0]
+priv const THICK: [f64; 12] = [1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 28.0, 40.0]
 /// How many points of the picture become one where something is hidden.
 priv const SQUARE: f64 = 18.0
 /// The blur is kept at a third of the picture's size.
@@ -53,7 +53,7 @@ fn Mark.met(k: Mark, x: f64, y: f64, near: f64) -> bool {
 }
 
 /// `base` is the picture with all finished marks as large as it is on the screen, so that one stroke does not draw everything anew.
-struct Paper { bitmap: u64, w: f64, h: f64, small: Sheet = Sheet {}, soft: Sheet = Sheet {}, ready: bool = false, base: Sheet = Sheet {}, base_at: str = "", old: bool = true, zoom: f64 = 0.0, cx: f64 = 0.0, cy: f64 = 0.0, hold: bool = false, hx: f64 = 0.0, hy: f64 = 0.0, seen: Box = Box {}, fresh: bool = false, took: bool = false, marks: Vec<Mark> = [], now: Vec<Mark> = [], past: Vec<Vec<Mark>> = [], ahead: Vec<Vec<Mark>> = [], tool: u64 = 0, ink: u64 = 0, thick: u64 = 1, name: str, said: str = "", said_at: f64 = 0.0, changed: bool = false, uncopied: bool = false, kept: str = "", list: bool = false, sharer: u64 = 0, faces: bool = false, face: u64 = 0, reading: bool = false, words: Vec<Word> = [], from: u64 = 0, to: u64 = 0, some: bool = false, since: f64 = 0.0 }
+struct Paper { bitmap: u64, w: f64, h: f64, small: Sheet = Sheet {}, soft: Sheet = Sheet {}, ready: bool = false, base: Sheet = Sheet {}, base_at: str = "", old: bool = true, zoom: f64 = 0.0, cx: f64 = 0.0, cy: f64 = 0.0, hold: bool = false, hx: f64 = 0.0, hy: f64 = 0.0, seen: Box = Box {}, fresh: bool = false, took: bool = false, marks: Vec<Mark> = [], now: Vec<Mark> = [], past: Vec<Vec<Mark>> = [], ahead: Vec<Vec<Mark>> = [], tool: u64 = 0, ink: u64 = 0, thick: u64 = 4, name: str, said: str = "", said_at: f64 = 0.0, changed: bool = false, uncopied: bool = false, kept: str = "", list: bool = false, sharer: u64 = 0, faces: bool = false, face: u64 = 0, reading: bool = false, words: Vec<Word> = [], from: u64 = 0, to: u64 = 0, some: bool = false, since: f64 = 0.0 }
 /// What is left of the picture after cropping.
 fn Paper.whole(p: Paper) -> Box { let b = box(0.0, 0.0, p.w, p.h); for k in p.marks { if k.kind == CROP { b = k.place() } }; b }
 fn Paper.keep(mut p: Paper) { p.old = true; p.past.push(p.marks.clone()); p.ahead.clear(); p.changed = true; p.uncopied = true; p.since = 0.0 }
@@ -568,13 +568,7 @@ fn Paper.show(mut p: Paper, mut u: Ui) needs { Os, Com, std.Unsafe } {
         bx = bx + 28.0
     }
     bx = bx + 8.0
-    for i in 0..3u64 {
-        let b = box(bx, bar.y + 11.0, 30.0, 30.0)
-        if u.press("thick$i", b) { p.thick = i }
-        if p.thick == i { u.c.round(b, 7.0, u.t.chosen) }
-        u.c.dot(b.x + 15.0, b.y + 15.0, 2.0 + i.to_f64() * 2.0, u.t.ink)
-        bx = bx + 32.0
-    }
+    p.size_bar(mut u, box(bx, bar.y + 8.0, 98.0, 36.0), k)
     let ctrl = u.ctrl && p.now.len() == 0
     let right = bar.x + bar.w - 6.0
     if u.tool("back", box(right - 166.0, bar.y + 6.0, 40.0, 40.0), 0xE7A7u32, "Undo (Ctrl+Z)", 0) || (ctrl && !u.shift && u.key(90u32)) { p.done(); p.reading = false; p.back(); u.again = true }
@@ -681,6 +675,34 @@ fn Paper.done(mut p: Paper) {
     if k.kind == MARK_WORDS && k.text == "" { return }
     p.keep()
     p.marks.push(k)
+}
+/// How thick the tools draw: a wedge from thin to thick. It is dragged, the wheel turns it, and [ and ] go one step.
+fn Paper.size_bar(mut p: Paper, mut u: Ui, b: Box, k: f64) needs { Com, std.Unsafe } {
+    let last = THICK.len() - 1
+    u.hint(b, "Size ([ and ])")
+    let on = u.drag("thick", b, 32649)
+    let (x, w, y) = (b.x + 9.0, b.w - 18.0, b.y + b.h / 2.0)
+    if on { p.thick = std.f64.round(limit((u.x - x) / w, 0.0, 1.0) * last.to_f64()).to_u64() }
+    // Letters that are being written take the keys.
+    let free = !u.ctrl && !(p.now.len() > 0 && p.now[0].kind == MARK_WORDS)
+    let turn = if u.over(b) && !u.down { u.wheel } else { 0.0 }
+    if (turn < 0.0 || (free && u.key(219u32))) && p.thick > 0 { p.thick = p.thick - 1 }
+    if (turn > 0.0 || (free && u.key(221u32))) && p.thick < last { p.thick = p.thick + 1 }
+    let at = x + w * p.thick.to_f64() / last.to_f64()
+    let g = u.c.path([x, y - 1.0, x + w, y - 6.0, x + w, y + 6.0, x, y + 1.0], true)
+    if g != 0 { u.c.shape(g, u.t.edge); let_go(g) }
+    u.c.dot(at, y, if on { 8.5 } else { 7.5 }, u.t.ink)
+    // While it is dragged: the line as it will be on the screen, and its number.
+    if on {
+        let r = p.width(1.0) / 2.0
+        let wide = std.f64.max(r * 2.0, 34.0) + 24.0
+        let z = box(at - wide / 2.0, b.y + b.h + 14.0, wide, r * 2.0 + 44.0)
+        u.c.round(z, 12.0, u.t.hole)
+        u.ring(z, 12.0, 1.0, u.t.edge)
+        let ink = if p.tool == ERASE || p.tool == CROP || p.tool == MOSAIC || p.tool == BLUR || p.tool == EMOJI { u.t.ink } else { INKS[p.ink] }
+        u.c.dot(at, z.y + 12.0 + r, r, ink)
+        u.c.write(box(z.x, z.y + z.h - 26.0, z.w, 20.0), 12.5, 600i32, 1i32, u.t.ink, "${THICK[p.thick].to_i64()}")
+    }
 }
 /// As thick on the screen as it is chosen, however large the picture is.
 fn Paper.width(p: Paper, k: f64) -> f64 { THICK[p.thick] / std.f64.max(k, 0.2) * (if p.tool == LIGHT { 4.0 } else if p.tool == MOSAIC || p.tool == BLUR { 8.0 } else { 1.0 }) }
