@@ -5,6 +5,14 @@
 </picture>
 </h1>
 
+<p align="center">
+  <a href="https://github.com/tuancookiez-hub/bloodscreen/blob/main/LICENSE"><img src="https://img.shields.io/github/license/tuancookiez-hub/bloodscreen?style=flat-square&color=8B0000" alt="MIT License"></a>
+  <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/written%20in-Blood-8B0000?style=flat-square" alt="Written in Blood"></a>
+  <a href="https://github.com/tuancookiez-hub/bloodscreen/releases/latest"><img src="https://img.shields.io/badge/platform-Windows%2011-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 11"></a>
+  <a href="https://github.com/tuancookiez-hub/bloodscreen/releases/latest"><img src="https://img.shields.io/github/v/release/tuancookiez-hub/bloodscreen?style=flat-square&color=8B0000" alt="Latest release"></a>
+  <a href="https://github.com/tuancookiez-hub/bloodscreen/commits/main"><img src="https://img.shields.io/github/last-commit/tuancookiez-hub/bloodscreen?style=flat-square" alt="Last commit"></a>
+</p>
+
 **Bloodscreen records your screen and turns it into a demo video, and takes screenshots you can draw on.** It zooms in where your pointer rests, writes captions on
 your own PC, and exports MP4 or GIF.
 It is [OpenScreen](https://github.com/siddharthvaddem/openscreen) rewritten in [Blood](https://blood-lang.org): one program of 1.9 MB that talks straight to Windows,
