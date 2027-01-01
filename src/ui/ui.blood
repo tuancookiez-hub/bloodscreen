@@ -1,12 +1,6 @@
 /// The window and its parts. Everything is drawn anew for each picture, and a part answers at once whether it was used.
 namespace bloodscreen
 
-/// The two looks of Blood Bar: glass, and bone on deep, wet red.
-@derive(Copy) struct Theme { glass: bool, ink: u32, dim: u32, floor: u32, pool: u32, rim: u32, raised: u32, hollow: u32, edge: u32, chosen: u32, main: u32, bright: u32, hole: u32, frame: u32, floor_bgr: u32 }
-priv fn theme_of(glass: bool) -> Theme {
-    if glass { return Theme { glass, ink: 0xfff1f4f6u32, dim: 0xffa9b6beu32, floor: 0xff090c0fu32, pool: 0xdb0b0f13u32, rim: 0xff1a2129u32, raised: 0x1cffffffu32, hollow: 0x78000000u32, edge: 0x30ffffffu32, chosen: 0xff2f5f86u32, main: 0xff2f7fc4u32, bright: 0xff8fc7ffu32, hole: 0xff10151au32, frame: 0x00392c22u32, floor_bgr: 0x000F0C09u32 } }
-    Theme { glass, ink: 0xffefe6dcu32, dim: 0xffb9a7a0u32, floor: 0xff0c0405u32, pool: 0xff3c0103u32, rim: 0xff1b0001u32, raised: 0x1cffffffu32, hollow: 0x78000000u32, edge: 0x30ffffffu32, chosen: 0xff8c141du32, main: 0xffd3202au32, bright: 0xffff5a5cu32, hole: 0xff140204u32, frame: 0x00060238u32, floor_bgr: 0x0005040Cu32 }
-}
 
 // Windows' composer, by the numbers of its methods.
 priv const ID_COMPOSER: (u64, u64) = (0x450de7aac37ea93au64, 0xf30704cb46976fb1u64)
@@ -172,8 +166,6 @@ fn Ui.measure(mut u: Ui) needs { Os, std.Unsafe } {
     u.w = std.f64.max(get_i(m + LIST + 8).to_f64(), 8.0) / u.k
     u.tall = std.f64.max(get_i(m + LIST + 12).to_f64(), 8.0) / u.k
 }
-fn Ui.w_px(u: Ui) -> i32 { std.f64.round(u.w * u.k).to_i32() }
-fn Ui.h_px(u: Ui) -> i32 { std.f64.round(u.tall * u.k).to_i32() }
 fn Ui.face_new(mut u: Ui) needs { Com, std.Unsafe } {
     let m = u.c.m
     if !u.c.ok(Com.c3(at(u.chain, CHAIN_BUFFER), u.chain, 0, put_id(m, ID_TEXTURE), m + OUT)) { return }
@@ -280,108 +272,10 @@ fn Ui.end(mut u: Ui) needs { Os, Com, std.Unsafe } {
     if u.up { u.active = "" }
     u.stale = false
 }
-/// Until `free` parts outside of this box neither show nor answer.
-fn Ui.inside(mut u: Ui, b: Box) needs { Com, std.Unsafe } { u.area = b; u.c.clip(b) }
-fn Ui.free(mut u: Ui) needs { Com, std.Unsafe } { u.area = Box { x: -100000.0, y: -100000.0, w: 200000.0, h: 200000.0 }; u.c.clip_end() }
 
-fn Ui.over(u: Ui, b: Box) -> bool { b.has(u.x, u.y) && u.area.has(u.x, u.y) }
-/// True when a press that began in this box also ended there.
-fn Ui.press(mut u: Ui, id: str, b: Box) -> bool {
-    let on = u.over(b)
-    if on && (u.active == "" || u.active == id) { u.pointer = 32649 }
-    if u.hit && on { u.active = id.clone() }
-    u.up && u.active == id && on
-}
-/// True while the thing is dragged, from the first press on.
-fn Ui.drag(mut u: Ui, id: str, b: Box, pointer: u64) -> bool {
-    if u.over(b) && u.active == "" { u.pointer = pointer }
-    if u.hit && u.over(b) && u.active == "" { u.active = id.clone(); u.gx = u.x - b.x; u.gy = u.y - b.y }
-    let on = u.active == id && (u.down || u.up)
-    if on { u.pointer = pointer }
-    on
-}
-/// A bar for moving about in something larger than its window. `at` and `seen` are parts of the whole. Gives the new place while it is dragged.
-fn Ui.scroll_bar(mut u: Ui, id: str, b: Box, across: bool, at: f64, seen: f64) -> Option<f64> needs { Com, std.Unsafe } {
-    let (long, mouse) = if across { (b.w, u.x - b.x) } else { (b.h, u.y - b.y) }
-    let thumb = std.f64.min(std.f64.max(long * seen, 32.0), long)
-    let (travel, rest) = (std.f64.max(long - thumb, 0.001), std.f64.max(1.0 - seen, 0.0001))
-    let place = limit(at / rest, 0.0, 1.0) * travel
-    let out: Option<f64> = .None
-    let on = u.drag(id, b, 32512)
-    if on {
-        // Pressed beside the handle, that comes to the pointer.
-        if u.hit { u.gx = if mouse >= place && mouse <= place + thumb { mouse - place } else { thumb / 2.0 } }
-        place = limit(mouse - u.gx, 0.0, travel)
-        out = .Some(place / travel * rest)
-    }
-    let lit = on || (u.over(b) && u.active == "")
-    u.c.round(b, 5.0, u.t.hollow)
-    let n = if lit { 1.0 } else { 2.0 }
-    let h = if across { box(b.x + place + n, b.y + n, thumb - n * 2.0, b.h - n * 2.0) } else { box(b.x + n, b.y + place + n, b.w - n * 2.0, thumb - n * 2.0) }
-    u.c.round(h, 5.0 - n, faint(u.t.ink, if on { 0.85 } else if lit { 0.65 } else { 0.42 }))
-    out
-}
-fn Ui.key(u: Ui, k: u32) -> bool { for x in u.keys { if x == k { return true } }; false }
 
-/// A pool of blood or a pane of glass, as Blood Bar's islands. Blood is darkest at the rim, where the surface turns away, with one lamp above it.
-fn Ui.pool(mut u: Ui, b: Box, r: f64) needs { Com, std.Unsafe } {
-    let r = std.f64.min(r, b.h / 2.0)
-    for i in 0..3u64 { let n = 3.0 - i.to_f64(); u.c.round(box(b.x - n, b.y - n + 1.0, b.w + n * 2.0, b.h + n * 2.0), r + n, 0x28000000u32) }
-    if u.t.glass {
-        // Dark glass one can see through, with the light caught at its rim, most of it above.
-        u.c.round(b, r, u.t.pool)
-        for i in 0..4u64 { let n = i.to_f64() + 0.5; u.c.round_edge(b.shrink(n), r - n, 1.0, faint(0xff8ca6b8u32, 0.34 * std.f64.exp(-n * 0.9))) }
-        let (x0, x1) = (b.x + r * 0.6, b.x + b.w - r * 0.6)
-        let top = u.c.gradient(false, x0, 0.0, x1, 0.0, [(0.0, 0x00dceaf4u32), (0.12, 0x70dceaf4u32), (0.88, 0x40dceaf4u32), (1.0, 0x00dceaf4u32)])
-        if top != 0 { u.c.fill_with(box(x0, b.y + 0.5, x1 - x0, 1.0), top); let_go(top) }
-        return
-    }
-    for i in 0..10u64 {
-        let t = i.to_f64() / 9.0
-        u.c.round(b.shrink(i.to_f64() * 1.1), r - i.to_f64() * 1.1, mix(u.t.rim, u.t.pool, t * t * (3.0 - 2.0 * t)))
-    }
-    let (x0, x1) = (b.x + r * 0.55, b.x + b.w - r * 0.55)
-    let top = u.c.gradient(false, x0, 0.0, x1, 0.0, [(0.0, 0x00ffb0a8u32), (0.05, 0xe0ffdcd6u32), (0.16, 0x80f07068u32), (0.6, 0x60d04840u32), (0.94, 0x90ff9a90u32), (1.0, 0x00ffb0a8u32)])
-    if top != 0 { u.c.fill_with(box(x0, b.y + 2.0, x1 - x0, 1.5), top); let_go(top) }
-    let low = u.c.gradient(false, x0, 0.0, x1, 0.0, [(0.0, 0x00a01018u32), (0.3, 0x70a01018u32), (0.8, 0x90b0141cu32), (1.0, 0x00a01018u32)])
-    if low != 0 { u.c.fill_with(box(x0, b.y + b.h - 3.0, x1 - x0, 1.2), low); let_go(low) }
-}
 
-/// A frame just inside a shape with corners of radius `r`. Corners share their middle: what lies `n` further in is `n` less round.
-fn Ui.ring(mut u: Ui, b: Box, r: f64, width: f64, colour: u32) needs { Com, std.Unsafe } { let n = width / 2.0; u.c.round_edge(b.shrink(n), r - n, width, colour) }
 
-/// `kind`: 0 quiet, 1 raised, 2 the main one, 3 chosen, 4 chosen with its ground drawn already.
-fn Ui.button(mut u: Ui, id: str, b: Box, icon: u32, label: str, kind: u64) -> bool needs { Com, std.Unsafe } {
-    let used = u.press(id, b)
-    let label = if label == "" { "" } else { u.tr(label) }
-    if icon == 0u32 && label != "" { label = u.c.fit(13.0, 500i32, b.w - 8.0, label) }
-    let warm: f64 = if u.over(b) { if u.active == id { 0.2 } else { 0.1 } } else { 0.0 }
-    let bare = kind == 0 || kind == 4
-    let base = if bare { 0x00ffffffu32 } else if kind == 1 { u.t.raised } else if kind == 2 { u.t.main } else { u.t.chosen }
-    let r = std.f64.min(u.curve, std.f64.min(b.h / 2.0, b.w / 2.0))
-    if bare { if warm > 0.0 && kind == 0 { u.c.round(b, r, faint(0xffffffffu32, warm)) } } else { u.c.round(b, r, mix(base, 0xffffffffu32, warm)) }
-    // Fresh blood shines.
-    if kind == 2 && b.w > r * 2.0 { u.c.round(box(b.x + r * 0.7, b.y + 2.5, b.w - r * 1.4, 1.5), 0.75, 0x70ffe0dcu32) }
-    let ink = if kind == 0 { mix(u.t.dim, u.t.ink, if warm > 0.0 { 1.0 } else { 0.4 }) } else { u.t.ink }
-    if label == "" { u.c.sign(b, 15.0, ink, icon) }
-    else if icon == 0u32 { u.c.write(b, 13.0, 500i32, 1i32, ink, label) }
-    else {
-        label = u.c.fit(13.0, 500i32, b.w - 34.0, label)
-        let w = u.c.width(13.0, 500i32, label) + 22.0
-        let x = b.x + (b.w - w) / 2.0
-        u.c.sign(box(x, b.y, 16.0, b.h), 14.0, ink, icon)
-        u.c.write(box(x + 22.0, b.y, w, b.h), 13.0, 500i32, 0i32, ink, label)
-    }
-    used
-}
-/// The ground of a small list above a button.
-fn Ui.panel(mut u: Ui, b: Box) needs { Com, std.Unsafe } { u.c.round(b, 14.0, u.t.hole); u.ring(b, 14.0, 1.0, u.t.edge) }
-/// Whether a panel shall close: Escape, or a press that is neither on it nor on the button it belongs to.
-fn Ui.left_panel(u: Ui, b: Box, button: Box) -> bool { u.key(27u32) || (u.hit && !u.over(b) && !u.over(button)) }
-/// A button with only a sign, explained when the pointer rests on it.
-fn Ui.tool(mut u: Ui, id: str, b: Box, icon: u32, about: str, kind: u64) -> bool needs { Com, std.Unsafe } { u.hint(b, about); u.button(id, b, icon, "", kind) }
-/// Explains a place while the pointer rests on it.
-fn Ui.hint(mut u: Ui, b: Box, about: str) { if u.over(b) && !u.down { u.tip = u.tr(about); u.tip_at = b } }
 /// Whether the pointer really is on the window. Windows does not tell when it leaves, so what it rested on is forgotten here.
 fn Ui.pointed(mut u: Ui) -> bool needs { Os, std.Unsafe } {
     let m = u.c.m
@@ -391,131 +285,6 @@ fn Ui.pointed(mut u: Ui) -> bool needs { Os, std.Unsafe } {
     if u.x >= 0.0 && !u.down { u.x = -1.0; u.y = -1.0; u.again = true }
     false
 }
-fn Ui.label(mut u: Ui, b: Box, text: str) needs { Com, std.Unsafe } { let text = u.tr(text); let text = u.c.fit(12.0, 400i32, b.w, text); u.c.write(b, 12.0, 400i32, 0i32, u.t.dim, text) }
 
-/// This text in the chosen language. What stands in brackets at its end is kept.
-fn Ui.tr(u: Ui, s: str) -> str {
-    if u.conf.words.len() == 0 { return s.clone() }
-    for w in u.conf.words { if w.0 == s { return w.1.clone() } }
-    if s.ends_with(")") { let i = s.find(" (") catch { _ => { return s.clone() } }; let head = s[0..i].clone(); for w in u.conf.words { if w.0 == head { return "${w.1}${s[i..s.len()]}" } } }
-    s.clone()
-}
-/// The name of a group of settings.
-fn Ui.title(mut u: Ui, b: Box, text: str) needs { Com, std.Unsafe } { let text = u.tr(text); u.c.write(b, 12.5, 600i32, 0i32, u.t.bright, text) }
 
-/// A number between `lo` and `hi`. Gives the new one while it is moved.
-fn Ui.slider(mut u: Ui, id: str, b: Box, name: str, shown: str, v: f64, lo: f64, hi: f64, step: f64) -> Option<f64> needs { Com, std.Unsafe } {
-    let name = u.tr(name)
-    u.c.write(box(b.x, b.y, b.w, 18.0), 12.5, 400i32, 0i32, u.t.ink, name)
-    u.c.write(box(b.x, b.y, b.w, 18.0), 12.5, 400i32, 2i32, u.t.dim, shown)
-    let (x, y, w) = (b.x + 7.0, b.y + 29.0, b.w - 14.0)
-    let on = u.drag(id, box(b.x, b.y + 19.0, b.w, 20.0), 32649)
-    let out: Option<f64> = .None
-    if on { let n = lo + limit((u.x - x) / w, 0.0, 1.0) * (hi - lo); n = limit(std.f64.round(n / step) * step, lo, hi); if n != v { out = .Some(n) } }
-    let p = limit(((out ?? v) - lo) / (hi - lo), 0.0, 1.0)
-    u.c.round(box(x, y - 2.0, w, 4.0), 2.0, u.t.edge)
-    u.c.round(box(x, y - 2.0, w * p, 4.0), 2.0, u.t.bright)
-    u.c.dot(x + w * p, y, if on { 8.0 } else { 7.0 }, u.t.ink)
-    out
-}
-/// A switch. True when it was used.
-fn Ui.switch(mut u: Ui, id: str, b: Box, name: str, on: bool) -> bool needs { Com, std.Unsafe } {
-    let used = u.press(id, b)
-    let name = u.tr(name)
-    let name = u.c.fit(12.5, 400i32, b.w - 46.0, name)
-    u.c.write(b, 12.5, 400i32, 0i32, u.t.ink, name)
-    let t = box(b.x + b.w - 36.0, b.y + b.h / 2.0 - 10.0, 36.0, 20.0)
-    let now = on != used
-    u.c.round(t, 10.0, if now { u.t.bright } else { u.t.edge })
-    u.c.dot(if now { t.x + 26.0 } else { t.x + 10.0 }, t.y + 10.0, 7.0, u.t.ink)
-    used
-}
-/// One of several, in rows of `across`. Gives the number of the one that was pressed.
-fn Ui.choice(mut u: Ui, id: str, b: Box, names: Vec<str>, across: u64, chosen: str, values: Vec<str>) -> Option<u64> needs { Com, std.Unsafe } {
-    let out: Option<u64> = .None
-    let w = (b.w - 6.0 * (across - 1).to_f64()) / across.to_f64()
-    for i in 0..names.len() {
-        let r = box(b.x + (i % across).to_f64() * (w + 6.0), b.y + (i / across).to_f64() * 34.0, w, 28.0)
-        if u.button("$id$i", r, 0u32, names[i], if values[i] == chosen { 3 } else { 1 }) { out = .Some(i) }
-    }
-    out
-}
 
-/// Text that can be changed. Gives the new one when it was.
-fn Ui.field(mut u: Ui, id: str, b: Box, text: str, many: bool) -> Option<str> needs { Os, Com, std.Unsafe } {
-    let on = u.focus == id
-    u.c.round(b, 12.0, u.t.hollow)
-    u.ring(b, 12.0, 1.0, if on { u.t.bright } else { u.t.edge })
-    let f = u.c.style(13.0, 400i32, false, UI_FONT, 0i32, many)
-    let room = b.shrink(8.0)
-    let m = u.c.m
-    let n = put_text(m + TEXT, TEXT_ROOM, text)
-    if Com.c6(at(u.c.writer, DW_LAYOUT), u.c.writer, m + TEXT, n, f, fb(room.w), fb(room.h), m + OUT) < 0i32 { return .None }
-    let l = get_long(m + OUT)
-    defer let_go(l)
-    let _ = Com.c1(at(l, TF_DOWN), l, if many { 0 } else { 2 })
-    if u.over(b) && u.active == "" { u.pointer = 32513 }
-    if u.hit && u.over(b) {
-        u.focus = id.clone()
-        u.all = u.twice
-        let _ = Com.hit(at(l, TL_HIT), l, (u.x - room.x).to_f32(), (u.y - room.y).to_f32(), m + LIST, m + LIST + 4, m + LIST + 8)
-        // Counted in units of Windows, kept in bytes.
-        let want = get(m + LIST + 8).to_u64() + (if get(m + LIST) != 0u32 { 1 } else { 0 })
-        u.caret = bytes_at(text, want)
-        on = true
-    } else if u.hit && on { u.focus = ""; on = false }
-    let s = text.clone()
-    let changed = false
-    if on {
-        u.caret = std.num.min(u.caret, s.len())
-        let put_in = ""
-        for k in u.keys {
-            if u.ctrl {
-                if k == 65u32 { u.all = true }
-                if (k == 67u32 || k == 88u32) && u.all { clip_put(m, u.h, s); if k == 88u32 { s = ""; u.caret = 0; u.all = false; changed = true } }
-                if k == 86u32 { put_in = clip_text(m, u.h).replace("\r", "") }
-                continue
-            }
-            if k == 8u32 || k == 46u32 {
-                if u.all { s = ""; u.caret = 0; changed = true }
-                else if k == 8u32 && u.caret > 0 { let p = step_back(s, u.caret); s = "${s[0..p]}${s[u.caret..s.len()]}"; u.caret = p; changed = true }
-                else if k == 46u32 && u.caret < s.len() { let p = u.caret + std.text.decode_char(s, u.caret).len; s = "${s[0..u.caret]}${s[p..s.len()]}"; changed = true }
-                u.all = false
-            }
-            if k == 37u32 { u.caret = step_back(s, u.caret); u.all = false }
-            if k == 39u32 && u.caret < s.len() { u.caret = u.caret + std.text.decode_char(s, u.caret).len; u.all = false }
-            if k == 36u32 { u.caret = 0; u.all = false }
-            if k == 35u32 { u.caret = s.len(); u.all = false }
-            if k == 27u32 || (k == 13u32 && !many) { u.focus = "" }
-        }
-        if !u.ctrl { put_in = "$put_in${u.typed}" }
-        if !many { put_in = put_in.replace("\n", " ").trim_end() }
-        if u.typed == " " && !many { put_in = " " }
-        if put_in != "" && u.focus != "" {
-            if u.all { s = ""; u.caret = 0; u.all = false }
-            s = "${s[0..u.caret]}$put_in${s[u.caret..s.len()]}"
-            u.caret = u.caret + put_in.len()
-            changed = true
-        }
-        if changed { u.again = true }
-    }
-    u.c.clip(b.shrink(2.0))
-    if on && u.all && s.len() > 0 { u.c.fill(room, faint(u.t.main, 0.5)) }
-    u.c.colour(u.t.ink)
-    put_f(m, room.x); put_f(m + 4, room.y)
-    let _ = Com.c4(at(u.c.pen, DC_LAYOUT), u.c.pen, get_long(m), l, u.c.ink, 0)
-    if on && !changed {
-        let _ = Com.c5(at(l, TL_RANGE_METRICS), l, units_at(s, u.caret), 0, m + LIST, m + LIST + 4, m + LIST + 16)
-        u.c.fill(box(room.x + get_f(m + LIST), room.y + get_f(m + LIST + 4), 1.5, 17.0), u.t.bright)
-    }
-    u.c.clip_end()
-    if changed { .Some(s) } else { .None }
-}
-priv fn step_back(s: str, i: u64) -> u64 { if i == 0 { return 0 }; let p = i - 1; while p > 0 && (s.byte(p) & 0xC0u8) == 0x80u8 { p = p - 1 }; p }
-priv fn bytes_at(s: str, units: u64) -> u64 { let (i, n) = (0u64, 0u64); while i < s.len() && n < units { let d = std.text.decode_char(s, i); i = i + d.len; n = n + if d.c >= 0x10000u32 { 2 } else { 1 } }; i }
-priv fn units_at(s: str, bytes: u64) -> u64 { let (i, n) = (0u64, 0u64); while i < s.len() && i < bytes { let d = std.text.decode_char(s, i); i = i + d.len; n = n + if d.c >= 0x10000u32 { 2 } else { 1 } }; n }
-priv fn clock_text(ms: f64) -> str {
-    let t = std.f64.max(ms, 0.0).to_u64()
-    let (minutes, seconds, tenths) = (t / 60000, t / 1000 % 60, t / 100 % 10)
-    "$minutes:${if seconds < 10 { "0" } else { "" }}$seconds.$tenths"
-}

@@ -1,0 +1,16 @@
+/// Boxes and colours, for every system.
+namespace bloodscreen
+
+@derive(Copy) struct Box { x: f64 = 0.0, y: f64 = 0.0, w: f64 = 0.0, h: f64 = 0.0 }
+priv fn box(x: f64, y: f64, w: f64, h: f64) -> Box { Box { x, y, w, h } }
+fn Box.has(b: Box, x: f64, y: f64) -> bool { x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h }
+/// Something `w` by `h`, `k` times as large, in the middle of this box.
+fn Box.middle(b: Box, w: f64, h: f64, k: f64) -> Box { box(b.x + (b.w - w * k) / 2.0, b.y + (b.h - h * k) / 2.0, w * k, h * k) }
+fn Box.shrink(b: Box, n: f64) -> Box { Box { x: b.x + n, y: b.y + n, w: b.w - n * 2.0, h: b.h - n * 2.0 } }
+/// The same colour, more see-through.
+priv fn faint(colour: u32, alpha: f64) -> u32 { (colour & 0xFFFFFFu32) | ((((colour >> 24u32).to_f64() * std.f64.clamp(alpha, 0.0, 1.0)).to_u32()) << 24u32) }
+priv fn mix(a: u32, b: u32, t: f64) -> u32 {
+    let out: u32 = 0
+    for shift in [0u32, 8u32, 16u32, 24u32] { let (x, y) = (((a >> shift) & 255u32).to_f64(), ((b >> shift) & 255u32).to_f64()); out = out | ((x + (y - x) * std.f64.clamp(t, 0.0, 1.0) + 0.5).to_u32() << shift) }
+    out
+}

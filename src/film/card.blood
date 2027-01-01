@@ -5,12 +5,6 @@ namespace bloodscreen
 struct Style { size: f64, weight: i32, slant: bool, family: str, align: i32, wrap: bool, format: u64 }
 /// A picture in the card's memory that can be drawn on and drawn from.
 @derive(Copy) struct Sheet { texture: u64 = 0, bitmap: u64 = 0, w: i32 = 0, h: i32 = 0 }
-@derive(Copy) struct Box { x: f64 = 0.0, y: f64 = 0.0, w: f64 = 0.0, h: f64 = 0.0 }
-priv fn box(x: f64, y: f64, w: f64, h: f64) -> Box { Box { x, y, w, h } }
-fn Box.has(b: Box, x: f64, y: f64) -> bool { x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h }
-/// Something `w` by `h`, `k` times as large, in the middle of this box.
-fn Box.middle(b: Box, w: f64, h: f64, k: f64) -> Box { box(b.x + (b.w - w * k) / 2.0, b.y + (b.h - h * k) / 2.0, w * k, h * k) }
-fn Box.shrink(b: Box, n: f64) -> Box { Box { x: b.x + n, y: b.y + n, w: b.w - n * 2.0, h: b.h - n * 2.0 } }
 
 pub struct Card {
     m: u64
@@ -142,13 +136,6 @@ fn Card.turn(c: Card, a: f64, b: f64, d: f64, e: f64, x: f64, y: f64) needs { Co
 priv fn put_box(at: u64, b: Box) needs { std.Unsafe } { put_f(at, b.x); put_f(at + 4, b.y); put_f(at + 8, b.x + b.w); put_f(at + 12, b.y + b.h) }
 priv fn put_colour(at: u64, c: u32) needs { std.Unsafe } { for (i, shift) in [(0u64, 16u32), (1u64, 8u32), (2u64, 0u32), (3u64, 24u32)] { put_f(at + i * 4, ((c >> shift) & 255u32).to_f64() / 255.0) } }
 fn Card.colour(c: Card, colour: u32) needs { Com, std.Unsafe } { put_colour(c.m + 128, colour); let _ = Com.c1(at(c.ink, INK_COLOUR), c.ink, c.m + 128) }
-/// The same colour, more see-through.
-priv fn faint(colour: u32, alpha: f64) -> u32 { (colour & 0xFFFFFFu32) | ((((colour >> 24u32).to_f64() * std.f64.clamp(alpha, 0.0, 1.0)).to_u32()) << 24u32) }
-priv fn mix(a: u32, b: u32, t: f64) -> u32 {
-    let out: u32 = 0
-    for shift in [0u32, 8u32, 16u32, 24u32] { let (x, y) = (((a >> shift) & 255u32).to_f64(), ((b >> shift) & 255u32).to_f64()); out = out | ((x + (y - x) * std.f64.clamp(t, 0.0, 1.0) + 0.5).to_u32() << shift) }
-    out
-}
 
 fn Card.fill(c: Card, b: Box, colour: u32) needs { Com, std.Unsafe } { c.colour(colour); put_box(c.m, b); let _ = Com.c2(at(c.pen, DC_BOX), c.pen, c.m, c.ink) }
 fn Card.fill_with(c: Card, b: Box, brush: u64) needs { Com, std.Unsafe } { put_box(c.m, b); let _ = Com.c2(at(c.pen, DC_BOX), c.pen, c.m, brush) }

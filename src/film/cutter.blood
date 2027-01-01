@@ -1,0 +1,141 @@
+/// The sound of a recording, cut and sped up like its picture. Only arithmetic.
+namespace bloodscreen
+
+/// Pairs of 16 bit numbers a second.
+priv const RATE: u64 = 48000
+/// Numbers in a second: two for each pair.
+priv const SECOND: u64 = 96000
+/// The number after the last one that was read.
+fn Source.end(s: Source) -> u64 { s.base + s.data.len() }
+fn Source.finished(s: Source) -> bool { s.ended && s.hole == 0 }
+/// How many numbers of a piece that begins at this time, in ten millionths of a second, lie before the film.
+priv fn too_early(t: i64) -> u64 { if t >= 0i64 { 0 } else { ((0i64 - std.num.max(t, -100000000000i64)).to_u64() * RATE + 5000000) / 10000000 * 2 } }
+/// Reads until pair `upto` is there or the sound is over, and forgets what lies before pair `from`.
+fn Source.need(mut s: Source, m: u64, from: u64, upto: u64) needs { Os, Com, std.Unsafe } {
+    s.forget(from)
+    while s.end() < upto * 2 && !s.finished() { s.more(m); s.forget(from) }
+}
+fn Source.forget(mut s: Source, pair: u64) {
+    // Not for each little piece, because the rest has to be moved.
+    if pair * 2 < s.base + SECOND { return }
+    let n = std.num.min(pair * 2 - s.base, s.data.len())
+    s.data = s.data.slice(n, s.data.len())
+    s.base = s.base + n
+}
+/// One number of a pair, silence outside of what is held.
+fn Source.side(s: Source, pair: i64, side: u64) -> i16 {
+    if pair < 0 { return 0i16 }
+    let i = pair.to_u64() * 2 + side
+    if i < s.base || i >= s.end() { 0i16 } else { s.data[i - s.base] }
+}
+fn Source.tone(s: Source, pair: i64) -> f64 { s.side(pair, 0).to_f64() + s.side(pair, 1).to_f64() }
+/// Pairs looked at and laid over each other where the speed is changed.
+priv const HOP: u64 = 720
+priv const REACH: i64 = 480
+/// How much before the present place stays in reach.
+priv const BEHIND: u64 = 4800
+/// The recording's sound, cut and sped up like the picture, made from the beginning to the end as it is asked for. Voices keep their pitch.
+/// `i` is the part, which begins at pair `have` of the film and has `n` pairs, `j` of them made. `skips` jumps over long cuts.
+struct Cutter { src: Source, parts: Vec<Part>, i: u64 = 0, have: u64 = 0, n: u64 = 0, j: u64 = 0, ends: f64 = 0.0, past: i64 = 0i64, joined: bool = false, skips: bool = false, out: Vec<i16> = [] }
+/// How many pairs the finished sound has.
+priv fn pairs_in(parts: Vec<Part>) -> u64 {
+    let (ends, all) = (0.0f64, 0u64)
+    for p in parts { ends = ends + (p.to - p.from) / p.speed; all = std.num.max(all, std.f64.round(ends * 48.0).to_u64()) }
+    all
+}
+/// Begins at pair `from` of the finished film.
+priv fn cutter_new(m: u64, move src: Source, parts: Vec<Part>, from: u64, skips: bool) -> Cutter needs { Os, Com, std.Unsafe } {
+    let c = Cutter { src, parts: parts.clone(), skips }
+    c.begin()
+    while c.i < c.parts.len() && c.have + c.n <= from { c.next_part() }
+    if from > c.have && c.i < c.parts.len() {
+        c.j = from - c.have
+        let over: u64 = 0
+        if c.parts[c.i].speed != 1.0 { over = c.j % HOP; c.j = c.j - over }
+        if over > 0 { let _ = c.take(m, over) }
+    }
+    c
+}
+fn Cutter.begin(mut c: Cutter) {
+    c.j = 0; c.n = 0; c.joined = false
+    if c.i >= c.parts.len() { return }
+    let p = c.parts[c.i]
+    c.ends = c.ends + (p.to - p.from) / p.speed
+    let want = std.f64.round(c.ends * 48.0).to_u64()
+    if want > c.have { c.n = want - c.have }
+}
+fn Cutter.next_part(mut c: Cutter) { c.have = c.have + c.n; c.i = c.i + 1; c.begin() }
+/// Has the recording's sound at hand from a little before pair `at` until `upto`.
+fn Cutter.reach(mut c: Cutter, m: u64, at: i64, upto: i64) needs { Os, Com, std.Unsafe } {
+    let from = std.num.max(at - BEHIND.to_i64(), 0i64).to_u64()
+    // A second is taken along, because a decoder needs a moment to find its voice.
+    if c.skips && from * 2 > c.src.end() + SECOND * 5 { c.src.jump(m, from - std.num.min(from, RATE)) }
+    c.src.need(m, from, std.num.max(upto, 0i64).to_u64())
+}
+/// Makes some more. False when nothing is left.
+fn Cutter.step(mut c: Cutter, m: u64) -> bool needs { Os, Com, std.Unsafe } {
+    if c.i >= c.parts.len() { return false }
+    if c.j >= c.n { c.next_part(); return true }
+    let p = c.parts[c.i]
+    let first = std.f64.round(p.from * 48.0).to_i64()
+    let (at, many) = (c.out.len(), std.num.min(c.n - c.j, if p.speed == 1.0 { BEHIND } else { HOP }))
+    if p.speed == 1.0 {
+        let from = first + c.j.to_i64()
+        c.reach(m, from, from + many.to_i64())
+        for k in 0..many { let q = from + k.to_i64(); c.out.push(c.src.side(q, 0)); c.out.push(c.src.side(q, 1)) }
+    } else { c.quicker(m, first, p.speed, many) }
+    // No click where two parts meet.
+    let soft = std.num.min(c.n / 2, 96)
+    for k in 0..many {
+        let (q, last) = (c.j + k, c.n - 1 - (c.j + k))
+        for side in [0u64, 1u64] {
+            let o = at + k * 2 + side
+            if q < soft && c.have > 0 { c.out[o] = (c.out[o].to_f64() * (q.to_f64() / soft.to_f64())).to_i16() }
+            if last < soft { c.out[o] = (c.out[o].to_f64() * (last.to_f64() / soft.to_f64())).to_i16() }
+        }
+    }
+    c.j = c.j + many
+    true
+}
+/// Lays short pieces of the sound over each other, each moved to where it fits the one before.
+fn Cutter.quicker(mut c: Cutter, m: u64, first: i64, speed: f64, many: u64) needs { Os, Com, std.Unsafe } {
+    let aim = first + (c.j.to_f64() * speed).to_i64()
+    let hop = HOP.to_i64()
+    let past = if c.joined { c.past } else { aim }
+    c.reach(m, std.num.min(past, aim - REACH), std.num.max(past, aim + REACH) + hop + 12)
+    let best = aim
+    if c.joined {
+        let most = -1.0f64
+        let d = -REACH
+        while d <= REACH {
+            let (same, power, i) = (0.0f64, 1.0f64, 0i64)
+            while i < hop {
+                let (a, b) = (c.src.tone(past + i), c.src.tone(aim + d + i))
+                same = same + a * b
+                power = power + b * b
+                i = i + 12
+            }
+            let score = same / std.f64.sqrt(power)
+            if d == -REACH || score > most { most = score; best = aim + d }
+            d = d + 12
+        }
+    }
+    for i in 0..many {
+        let k = i.to_f64() / HOP.to_f64()
+        for side in [0u64, 1u64] {
+            let new = c.src.side(best + i.to_i64(), side).to_f64()
+            let old = if c.joined { c.src.side(past + i.to_i64(), side).to_f64() } else { new }
+            c.out.push((old + (new - old) * k).to_i16())
+        }
+    }
+    c.past = best + hop
+    c.joined = true
+}
+/// The next `pairs` pairs, fewer at the end.
+fn Cutter.take(mut c: Cutter, m: u64, pairs: u64) -> Vec<i16> needs { Os, Com, std.Unsafe } {
+    while c.out.len() < pairs * 2 { if !c.step(m) { break } }
+    let n = std.num.min(pairs * 2, c.out.len())
+    let piece = c.out.slice(0, n)
+    c.out = c.out.slice(n, c.out.len())
+    piece
+}
