@@ -117,6 +117,7 @@ pub shareable extern service Os {
     priv fn blend(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, sx: i32, sy: i32, sw: i32, sh: i32, how: u32) -> i32 = "GdiAlphaBlend";
     priv fn draw_now() -> i32 = "GdiFlush";
     priv fn font(how: u64) -> u64 = "CreateFontIndirectW";
+    priv fn font_name(dc: u64, room: i32, to: u64) -> i32 = "GetTextFaceW";
     priv fn text_ground(dc: u64, how: i32) -> i32 = "SetBkMode";
     priv fn text_colour(dc: u64, c: u32) -> u32 = "SetTextColor";
     priv fn text_draw(dc: u64, text: u64, n: i32, place: u64, how: u32) -> i32 = "DrawTextW";

@@ -1,14 +1,14 @@
 <h1 align="center">
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/banner.png">
-  <img src="docs/assets/banner.webp" width="100%" alt="Bloodscreen: a screen recorder and editor for Windows 11, written in Blood. A sheet of blood parts to black as the name is written into it.">
+  <img src="docs/assets/banner.webp" width="100%" alt="Bloodscreen: a screen recorder and editor for Windows 11 and 10, written in Blood. A sheet of blood parts to black as the name is written into it.">
 </picture>
 </h1>
 
 <p align="center">
   <a href="https://github.com/tuancookiez-hub/bloodscreen/blob/main/LICENSE"><img src="https://img.shields.io/github/license/tuancookiez-hub/bloodscreen?style=flat-square&color=8B0000" alt="MIT License"></a>
   <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/written%20in-Blood-8B0000?style=flat-square" alt="Written in Blood"></a>
-  <a href="https://github.com/tuancookiez-hub/bloodscreen/releases/latest"><img src="https://img.shields.io/badge/platform-Windows%2011-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 11"></a>
+  <a href="https://github.com/tuancookiez-hub/bloodscreen/releases/latest"><img src="https://img.shields.io/badge/platform-Windows%2011%20%7C%2010-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 11 and 10"></a>
   <a href="https://github.com/tuancookiez-hub/bloodscreen/releases/latest"><img src="https://img.shields.io/github/v/release/tuancookiez-hub/bloodscreen?style=flat-square&color=8B0000" alt="Latest release"></a>
   <a href="https://github.com/tuancookiez-hub/bloodscreen/commits/main"><img src="https://img.shields.io/github/last-commit/tuancookiez-hub/bloodscreen?style=flat-square" alt="Last commit"></a>
 </p>
@@ -18,12 +18,12 @@ your own PC, and exports MP4 or GIF.
 It is [OpenScreen](https://github.com/siddharthvaddem/openscreen) rewritten in [Blood](https://blood-lang.org): one program of 1.9 MB that talks straight to Windows,
 with no Electron, no ffmpeg and no C.
 
-**[Download Bloodscreen.zip](https://github.com/tuancookiez-hub/bloodscreen/releases/latest/download/Bloodscreen.zip)** (4 MB, Windows 11). Unpack it anywhere, keep its files together, and start `Bloodscreen.exe`.
+**[Download Bloodscreen.zip](https://github.com/tuancookiez-hub/bloodscreen/releases/latest/download/Bloodscreen.zip)** (4 MB, Windows 11, or Windows 10 from version 2004). Unpack it anywhere, keep its files together, and start `Bloodscreen.exe`.
 
 **Windows may warn you** about an unknown publisher, because the program is not signed: *More info*, then *Run anyway*. The checksum of the file is on the
 [release page](https://github.com/tuancookiez-hub/bloodscreen/releases/latest).
 
-Version 0.2.3. It was made on one PC with an NVIDIA card, so [some things are untried](#not-done-yet). An independent project, not affiliated with
+Version 0.2.4. It was made on one PC with an NVIDIA card, so [some things are untried](#not-done-yet). An independent project, not affiliated with
 OpenScreen or the Blood team.
 
 [What it does](#what-it-does) · [How it is built](#how-it-is-built) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
@@ -146,6 +146,7 @@ Recordings go to `Videos/Bloodscreen`, settings to `%APPDATA%/bloodscreen`. With
 
 - [ ] **Microphone and webcam:** written, never tried with a real one. Make a short test first.
 - [ ] **Other graphics cards** than the NVIDIA one it was written on.
+- [ ] **Windows 10 itself.** The program was tried on Windows Server 2022, which is close to it and has the same older fonts. Windows 10 shows a yellow frame around what is recorded.
 - [ ] **An updater.** New versions are on the [releases page](https://github.com/tuancookiez-hub/bloodscreen/releases).
 - [ ] **All texts in 12 other languages:** what OpenScreen has no translation for stays English.
 - [ ] **macOS and Linux:** not planned. OpenScreen runs there.

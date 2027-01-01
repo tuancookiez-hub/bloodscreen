@@ -19,9 +19,13 @@ pub struct Card {
     writer: u64 = 0, own: u64 = 0, wic: u64 = 0, styles: Vec<Style>
     shadow: u64 = 0, blur: u64 = 0, streak: u64 = 0
     trouble: i32 = 0i32, lost: bool = false, light: bool = false
+    text: str = UI_FONT, icons: str = ICON_FONT
 }
 priv const UI_FONT: str = "Segoe UI Variable Text"
 priv const ICON_FONT: str = "Segoe Fluent Icons"
+/// Windows 10 has neither of the two. These it has, and the signs have the same numbers in both.
+priv const OLD_UI_FONT: str = "Segoe UI"
+priv const OLD_ICON_FONT: str = "Segoe MDL2 Assets"
 
 /// For films: the graphics card, with effects and Windows' film parts.
 pub fn Card.open() -> Result<Card, i32> needs { Os, Com, std.Unsafe } { card_open(false, Os.memory(BIG)) }
@@ -61,6 +65,8 @@ priv fn card_open(light: bool, m: u64) -> Result<Card, i32> needs { Os, Com, std
     c.stroke = get_long(out)
     if !c.ok(Os.writer(0u32, put_id(m, ID_DW_FACTORY), out)) { return .Err(c.trouble) }
     c.writer = get_long(out)
+    if !c.has_font(UI_FONT) { c.text = OLD_UI_FONT }
+    if !c.has_font(ICON_FONT) { c.icons = OLD_ICON_FONT }
     let _ = put_id(m, ID_WIC_CLASS)
     if !c.ok(Os.com_make(m, 0, 1u32, put_id(m + 16, ID_WIC), out)) { return .Err(c.trouble) }
     c.wic = get_long(out)
@@ -296,7 +302,8 @@ fn Card.has_font(c: Card, name: str) -> bool needs { Com, std.Unsafe } {
     let_go(all)
     has
 }
-fn Card.style(mut c: Card, size: f64, weight: i32, slant: bool, family: str, align: i32, wrap: bool) -> u64 needs { Com, std.Unsafe } {
+fn Card.style(mut c: Card, size: f64, weight: i32, slant: bool, wanted: str, align: i32, wrap: bool) -> u64 needs { Com, std.Unsafe } {
+    let family = if wanted == UI_FONT { c.text.clone() } else if wanted == ICON_FONT { c.icons.clone() } else { wanted.clone() }
     for t in c.styles { if t.size == size && t.weight == weight && t.slant == slant && t.align == align && t.wrap == wrap && t.family == family { return t.format } }
     let all = if c.own_font(family) { c.own } else { 0 }
     let (font, none) = (c.m + LIST, c.m + LIST - 8)
@@ -326,7 +333,12 @@ fn Card.letters_how(mut c: Card, f: u64, b: Box, colour: u32, text: str, how: u6
 /// Text: `align` 0 begins at the left, 1 is in the middle, 2 ends at the right.
 fn Card.write(mut c: Card, b: Box, size: f64, weight: i32, align: i32, colour: u32, text: str) needs { Com, std.Unsafe } { let f = c.style(size, weight, false, UI_FONT, align, false); c.letters(f, b, colour, text) }
 /// A sign from the font Windows draws its own with, in the middle of a box.
-fn Card.sign(mut c: Card, b: Box, size: f64, colour: u32, code: u32) needs { Com, std.Unsafe } { let f = c.style(size, 400i32, false, ICON_FONT, 1i32, false); c.letters(f, b, colour, std.text.from_scalar(code)) }
+fn Card.sign(mut c: Card, b: Box, size: f64, colour: u32, code: u32) needs { Com, std.Unsafe } {
+    let f = c.style(size, 400i32, false, ICON_FONT, 1i32, false)
+    // The crossed eye is the only sign the older font lacks. A lock says it there.
+    let code = if code == 0xED1Au32 && c.icons == OLD_ICON_FONT { 0xE72Eu32 } else { code }
+    c.letters(f, b, colour, std.text.from_scalar(code))
+}
 fn Card.measure(mut c: Card, f: u64, text: str) -> f64 needs { Com, std.Unsafe } {
     let n = put_text(c.m + TEXT, TEXT_ROOM, text)
     if f == 0 || Com.c6(at(c.writer, DW_LAYOUT), c.writer, c.m + TEXT, n, f, fb(100000.0), fb(100.0), c.m + OUT) < 0i32 { return 0.0 }

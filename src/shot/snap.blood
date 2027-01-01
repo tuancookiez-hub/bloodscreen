@@ -94,6 +94,17 @@ fn Canvas.write_as(c: Canvas, m: u64, s: Spot, size: f64, font: str, colour: u32
     let _ = put_text(m + 28, 32, font)
     let f = Os.font(m)
     let old = Os.choose(c.dc, f)
+    // Windows quietly takes another font for one it does not have.
+    if font == UI_FONT || font == ICON_FONT {
+        let _ = Os.font_name(c.dc, 64i32, m + TEXT)
+        if get_text(m + TEXT, 64) != font {
+            let _ = put_text(m + 28, 32, if font == ICON_FONT { OLD_ICON_FONT } else { OLD_UI_FONT })
+            let second = Os.font(m)
+            let _ = Os.choose(c.dc, second)
+            let _ = Os.delete(f)
+            f = second
+        }
+    }
     let _ = Os.text_ground(c.dc, 1i32)
     let _ = Os.text_colour(c.dc, ((colour & 255u32) << 16u32) | (colour & 0xFF00u32) | ((colour >> 16u32) & 255u32))
     put_i(m, s.x); put_i(m + 4, s.y); put_i(m + 8, s.x + s.w); put_i(m + 12, s.y + s.h)
