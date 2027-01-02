@@ -99,6 +99,22 @@ Recording and exporting are programs of their own, so the window can go without 
 
 It fetches two things from the internet, and only when you ask for them: the speech model with your first captions, and a Google font when you add one.
 
+### Linux and macOS
+
+**An untested beta.** It compiles for Linux (x86-64 and arm64) and for Macs with Apple silicon, and that is all that is known about most of it. Only the film engine was run on Linux, where
+an early version drew and exported the same film as Windows. The window, recording and everything on the Mac have never been started by anyone. Please try it on something
+unimportant, and [report what breaks](https://github.com/tuancookiez-hub/bloodscreen/issues).
+
+| | Linux | macOS 15 or newer |
+|---|---|---|
+| Needs | FFmpeg, Cairo, Pango, PulseAudio or PipeWire, and Zenity or KDialog | `brew install ffmpeg cairo pango fontconfig` |
+| Records | screen, window, the computer's sound, microphone, webcam | a screen, microphone, webcam |
+| Wayland | also GStreamer with PipeWire, and the desktop's portal | |
+| Missing | screenshots, the sign beside the clock | the same, the computer's sound, single windows |
+
+Their own code is in `unix` (what both share), `linux` and `mac`. `sh tools/pack.sh linux NAME.tar.gz` or `sh tools/pack.sh mac NAME.zip` builds them with Blood 0.0.28. What is done and
+what is not: [docs/PLATFORMS.md](docs/PLATFORMS.md).
+
 <h2 id="numbers"><img src="docs/assets/numbers.webp" width="100%" alt="Numbers"></h2>
 
 <img src="docs/assets/obs.webp" width="100%" alt="Recording the same window. OBS 33.0.3: 617 MB on disk, 173 MB of memory, 18% processor. Bloodscreen: 56 MB, 58 MB, 7.8%.">
@@ -149,7 +165,7 @@ Recordings go to `Videos/Bloodscreen`, settings to `%APPDATA%/bloodscreen`. With
 - [ ] **Windows 10 itself.** The program was tried on Windows Server 2022, which is close to it and has the same older fonts. Windows 10 shows a yellow frame around what is recorded.
 - [ ] **An updater.** New versions are on the [releases page](https://github.com/tuancookiez-hub/bloodscreen/releases).
 - [ ] **All texts in 12 other languages:** what OpenScreen has no translation for stays English.
-- [ ] **macOS and Linux:** not planned. OpenScreen runs there.
+- [ ] **Linux and macOS:** a [beta](#linux-and-macos) that nobody has tried yet.
 
 Tried: recordings and exports of ten minutes, the latter in 2560x1440. Films made by ffmpeg can end up with the picture up to 30 ms behind the sound.
 

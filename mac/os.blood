@@ -3,7 +3,7 @@ namespace bloodscreen
 
 /// An object of the Mac, and the name of something it can be asked.
 @derive(Copy)
-@repr(transparent) pub struct Apple { raw: u64 }
+@repr(transparent) pub struct Apple { priv raw: u64 }
 @repr(C) @derive(Copy)
 struct AppleTwo { x: f64, y: f64 }
 @repr(C) @derive(Copy)
