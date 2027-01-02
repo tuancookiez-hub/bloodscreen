@@ -2,6 +2,9 @@
 
 Rule for a tick: `[x]` only after it was seen working on that system, with where. `[~]` is built or only compiled. `[ ]` is open.
 
+The owner's decision: build everything first and only compile it, without trials. Linux and macOS go out as a beta that says so and asks for bug reports, so `[~]` is enough
+for them. Windows keeps its tests.
+
 ## How it is split
 
 - `src` holds the program. What only works on Windows is in files of its own there.
