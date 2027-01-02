@@ -1,0 +1,110 @@
+/// Asks a desktop with Wayland for its screen. Only the desktop itself can give it, after the user said so in a window of the desktop: the portal
+/// `org.freedesktop.portal.ScreenCast`. The picture then comes through PipeWire.
+namespace bloodscreen
+
+/// `file` is the open door to PipeWire, `node` the picture behind it. Both hold as long as `line`, the connection to the desktop.
+struct Gate { line: u64 = 0, session: str = "", file: i32 = -1i32, node: u64 = 0 }
+
+pub shareable extern service Bus {
+    priv fn open(kind: i32, stop: u64, fault: u64) -> u64 = "g_bus_get_sync";
+    priv fn name(line: u64) -> u64 = "g_dbus_connection_get_unique_name";
+    priv fn hear(line: u64, from: u64, side: u64, member: u64, @ptr path: [u8], word: u64, how: i32, call: std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>, to: u64, end: u64) -> u32 = "g_dbus_connection_signal_subscribe";
+    priv fn hear_end(line: u64, id: u32) = "g_dbus_connection_signal_unsubscribe";
+    priv fn ask(line: u64, @ptr who: [u8], @ptr path: [u8], @ptr side: [u8], @ptr what: [u8], values: u64, answer: u64, how: i32, ms: i32, files: u64, files_out: u64, stop: u64, fault: u64) -> u64 = "g_dbus_connection_call_with_unix_fd_list_sync";
+    priv fn file(list: u64, i: i32, fault: u64) -> i32 = "g_unix_fd_list_get";
+    priv fn kind(@ptr s: [u8]) -> u64 = "g_variant_type_new";
+    priv fn kind_end(k: u64) = "g_variant_type_free";
+    priv fn values(kind: u64, @ptr s: [u8], end: u64, rest: u64, fault: u64) -> u64 = "g_variant_parse";
+    priv fn hold(v: u64) -> u64 = "g_variant_ref";
+    priv fn drop(v: u64) = "g_variant_unref";
+    priv fn print(v: u64, kinds: i32) -> u64 = "g_variant_print";
+    priv fn turn(context: u64, wait: i32) -> i32 = "g_main_context_iteration";
+    priv fn free(p: u64) = "g_free";
+    priv fn give_back(o: u64) = "g_object_unref";
+    priv fn inherit(file: i32, what: i32, how: i64) -> i32 = "fcntl";
+    @c_symbol("bs_portal_said") priv fn said() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+}
+/// The desktop's answer, which comes later and by itself. It is kept in the place that was named when asking.
+@c_fn("bs_portal_said")
+pub fn portal_said(_line: u64, _from: u64, _path: u64, _side: u64, _member: u64, values: u64, to: u64) -> i32 {
+    provide { std.Unsafe } { provide { Bus } { if get_long(to) == 0 { put_long(to, Bus.hold(values)) } } }
+    0i32
+}
+
+priv const PORTAL: str = "org.freedesktop.portal.Desktop"
+priv const PORTAL_AT: str = "/org/freedesktop/portal/desktop"
+priv const PORTAL_SIDE: str = "org.freedesktop.portal.ScreenCast"
+
+/// What stands between `a` and `b` in `s`.
+priv fn between_words(s: str, a: str, b: str) -> str { let p = s.split(a); if p.len() < 2 { return "" }; p[1].split(b)[0].clone() }
+/// One question. `values` are written as GLib writes them. Gives the answer in words.
+priv fn portal_ask(m: u64, line: u64, what: str, kind: str, values: str, files: u64) -> str needs { Bus, std.Unsafe } {
+    let (k, v) = (zero(kind), zero(values))
+    let t = Bus.kind(k.view_of())
+    let all = Bus.values(t, v.view_of(), 0, 0, 0)
+    Bus.kind_end(t)
+    if all == 0 { return "" }
+    let (who, path, side, name) = (zero(PORTAL), zero(PORTAL_AT), zero(PORTAL_SIDE), zero(what))
+    let r = Bus.ask(line, who.view_of(), path.view_of(), side.view_of(), name.view_of(), all, 0, 0i32, 20000i32, 0, files, 0, 0)
+    if r == 0 { return "" }
+    let p = Bus.print(r, 0i32)
+    let s = get_words(p, 20000)
+    Bus.free(p)
+    Bus.drop(r)
+    if s == "" { "()" } else { s }
+}
+/// A question whose answer the user gives in a window of the desktop. Waits for it two minutes.
+priv fn portal_wait(m: u64, line: u64, me: str, token: str, what: str, kind: str, values: str) -> str needs { Os, Bus, std.Unsafe } {
+    let at = Os.memory(8)
+    put_long(at, 0)
+    let path = zero("/org/freedesktop/portal/desktop/request/$me/$token")
+    let id = Bus.hear(line, 0, 0, 0, path.view_of(), 0, 0i32, Bus.said(), at, 0)
+    let out = ""
+    if portal_ask(m, line, what, kind, values, 0) != "" {
+        let end = now_s(m) + 120.0
+        while get_long(at) == 0 && now_s(m) < end { while Bus.turn(0, 0i32) != 0i32 { }; let _ = Os.nap(10000u32) }
+        if get_long(at) != 0 { let p = Bus.print(get_long(at), 0i32); out = get_words(p, 20000); Bus.free(p); Bus.drop(get_long(at)) }
+    }
+    Bus.hear_end(line, id)
+    // `at` is not given back: an answer that comes too late may still be on its way there.
+    out
+}
+/// `m` has room for the answers at `OUT`.
+priv fn gate_ask(m: u64) -> Result<Gate, str> needs { Os, Bus, std.Unsafe } {
+    let missing = "This desktop does not share its screen with programs. Install xdg-desktop-portal for it, or sign in with X11."
+    let g = Gate { line: Bus.open(2i32, 0, 0) }
+    if g.line == 0 { return .Err(missing) }
+    // :1.42 becomes 1_42 in the paths of its answers.
+    let own = get_words(Bus.name(g.line), 200)
+    let me = own[1..own.len()].clone().replace(".", "_")
+    let n = "bs${date_ms(m)}"
+    let a = portal_wait(m, g.line, me, "${n}a", "CreateSession", "(a{sv})", "({'handle_token': <'${n}a'>, 'session_handle_token': <'${n}s'>},)")
+    g.session = between_words(a, "'session_handle': <'", "'")
+    if g.session == "" { return .Err(missing) }
+    // 3: screens and windows. 2: the pointer is part of the picture.
+    let b = portal_wait(m, g.line, me, "${n}b", "SelectSources", "(oa{sv})", "('${g.session}', {'handle_token': <'${n}b'>, 'types': <uint32 3>, 'multiple': <false>, 'cursor_mode': <uint32 2>})")
+    if b == "" { return .Err(missing) }
+    let c = portal_wait(m, g.line, me, "${n}c", "Start", "(osa{sv})", "('${g.session}', '', {'handle_token': <'${n}c'>})")
+    g.node = std.num.parse_u64(between_words(between_words(c, "'streams': <[(", ">"), "uint32 ", ",")) ?? 0
+    if g.node == 0 { g.node = std.num.parse_u64(between_words(c, "'streams': <[(", ",").replace("uint32 ", "").trim()) ?? 0 }
+    if g.node == 0 { return .Err("Nothing was chosen to record.") }
+    put_long(m + OUT, 0)
+    let _ = portal_ask(m, g.line, "OpenPipeWireRemote", "(oa{sv})", "('${g.session}', {})", m + OUT)
+    let files = get_long(m + OUT)
+    if files == 0 { return .Err(missing) }
+    g.file = Bus.file(files, 0i32, 0)
+    Bus.give_back(files)
+    if g.file < 0i32 { return .Err(missing) }
+    // The helper that reads the picture is started from here and has to get this door too.
+    let _ = Bus.inherit(g.file, 2i32, 0i64)
+    .Ok(g)
+}
+priv fn gate_open(m: u64) -> Result<Gate, str> needs { Os, Bus, std.Unsafe } {
+    if run_words("command -v gst-launch-1.0") == "" || run_words("gst-inspect-1.0 pipewiresrc 2> /dev/null") == "" { return .Err("Recording under Wayland needs GStreamer with PipeWire: install gstreamer1.0-tools, gstreamer1.0-plugins-good and gstreamer1.0-pipewire, or what they are called in your Linux.") }
+    gate_ask(m)
+}
+fn Gate.close(mut g: Gate) needs { Os } { if g.file >= 0i32 { let _ = Os.close(g.file) }; g = Gate {} }
+
+/// X11 would end the whole program when it is asked about a window that was closed just now.
+@c_fn("bs_x_fault")
+pub fn x_fault(_d: u64, _e: u64) -> i32 { 0i32 }

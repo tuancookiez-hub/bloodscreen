@@ -10,7 +10,7 @@ struct Ui {
     active: str = "", focus: str = "", caret: u64 = 0, all: bool = false, gx: f64 = 0.0, gy: f64 = 0.0
     area: Box = Box { x: -100000.0, y: -100000.0, w: 200000.0, h: 200000.0 }, pointer: u64 = 32512, tip: str = "", tip_at: Box = Box {}, again: bool = false, stale: bool = true
     // The size in dots, the connection to the screen, typing, the pen of the window, its pointers and when it was pressed last.
-    wide: i32 = 0i32, high: i32 = 0i32, d: u64 = 0, typing: u64 = 0, glass: u64 = 0, shapes: Vec<(u64, u64)> = [], shape: u64 = 0, pressed: u64 = 0, px: f64 = 0.0, py: f64 = 0.0
+    wide: i32 = 0i32, high: i32 = 0i32, d: u64 = 0, typing: u64 = 0, glass: u64 = 0, shapes: Vec<(u64, u64)> = [], shape: u64 = 0, shown: bool = false, pressed: u64 = 0, px: f64 = 0.0, py: f64 = 0.0
 }
 /// In the card's memory: an event, letters, the connection, and the words that were copied. X11 has no place for those, whoever copies keeps them.
 priv const EVENT: u64 = 4096
@@ -31,6 +31,7 @@ priv fn window_open(mut u: Ui, title: str, w: f64, h: f64, bar: bool) -> bool ne
     u.d = Os.x_open(0)
     if u.d == 0 { return false }
     put_long(m + SCREEN, u.d)
+    let _ = Os.x_faults(Os.x_fault())
     let screen = Os.x_screen(u.d)
     // How large letters shall be is the only thing that every desktop tells in the same way.
     let (xft, dpi) = (zero("Xft"), zero("dpi"))
@@ -48,7 +49,7 @@ priv fn window_open(mut u: Ui, title: str, w: f64, h: f64, bar: bool) -> bool ne
     for i in 0..class.len() { std.ffi.MutPtr.from_raw<u8>(m + LETTERS + i).write(class.view_of()[i]) }
     let _ = Os.x_note(u.d, u.h, 67, 31, 8i32, 0i32, m + LETTERS, class.len().to_i32())
     // Keys, buttons, the pointer, when it leaves, and its size.
-    let _ = Os.x_listen(u.d, u.h, 0x2280777i64 & 0x22807Fi64 | 0x8000i64 | 0x20000i64 | 0x200000i64)
+    let _ = Os.x_listen(u.d, u.h, 0x22806Fi64)
     put_long(m + EVENT, atom(u.d, "WM_DELETE_WINDOW"))
     let _ = Os.x_closing(u.d, u.h, m + EVENT, 1i32)
     let _ = Os.x_repeat(u.d, 1i32, 0)
@@ -157,6 +158,7 @@ fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
         else if what == 8u32 { if !u.down { u.x = -1.0; u.y = -1.0 } }
         else if what == 10u32 { u.pan = false }
         else if what == 22u32 { let (w, h) = (get_i(e + 56), get_i(e + 60)); if w != u.wide || h != u.high { u.wide = w; u.high = h; u.glass_new() }; u.again = true }
+        else if what == 19u32 { u.shown = true }
         else if what == 30u32 { clip_give(m, u.d, e) }
         else if what == 33u32 && get_long(e + 56) == gone { u.close = true }
     }

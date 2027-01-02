@@ -1,0 +1,35 @@
+/// What is written beside a recording: the path of the pointer, and what belongs together.
+namespace bloodscreen
+
+/// The same file as OpenScreen writes beside its recordings.
+priv fn write_trail(trail: Trail) -> str {
+    let r = trail.clone()
+    // The click that ended the recording is not part of it.
+    let last = r.press.len()
+    while last > 0 && r.press[last - 1] == 0u8 { last = last - 1 }
+    if last > 0 && r.press[last - 1] != LET_GO { r.press[last - 1] = 0u8 }
+    let s = "{\"version\":2,\"provider\":\"native\",\"samples\":["
+    for i in 0..r.t.len() {
+        if i > 0 { s.push(",") }
+        let art = if r.art[i] >= 0i32 { js(r.arts[r.art[i].to_u64()].id) } else { "null" }
+        let does = PRESSES[r.press[i].to_u64()]
+        s.push("{\"timeMs\":${std.text.fmt_f64_fixed(r.t[i], 1)},\"cx\":${std.text.fmt_f64_fixed(r.x[i], 6)},\"cy\":${std.text.fmt_f64_fixed(r.y[i], 6)},\"assetId\":$art,\"visible\":${r.seen[i]}")
+        if r.kind[i] >= 0i32 { s.push(",\"cursorType\":\"${KINDS[r.kind[i].to_u64()]}\"") }
+        s.push(",\"interactionType\":\"$does\"}")
+    }
+    s.push("],\"assets\":[")
+    for i in 0..r.arts.len() {
+        if i > 0 { s.push(",") }
+        let a = r.arts[i].clone()
+        s.push("{\"id\":${js(a.id)},\"platform\":\"win32\",\"imageDataUrl\":\"${a.image}\",\"width\":${num(a.w)},\"height\":${num(a.h)},\"hotspotX\":${num(a.hx)},\"hotspotY\":${num(a.hy)},\"scaleFactor\":1")
+        if a.kind >= 0i32 { s.push(",\"cursorType\":\"${KINDS[a.kind.to_u64()]}\"") }
+        s.push("}")
+    }
+    s.push("]}")
+    s
+}
+
+priv fn session_text(video: str, cam: str, pointer: bool, made: u64) -> str {
+    let k = if cam != "" { "\"webcamVideoPath\": ${js(cam)},\n  " } else { "" }
+    "{\n  \"screenVideoPath\": ${js(video)},\n  $k\"cursorCaptureMode\": \"${if pointer { "system" } else { "editable-overlay" }}\",\n  \"createdAt\": $made\n}\n"
+}

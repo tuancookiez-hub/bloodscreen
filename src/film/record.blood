@@ -298,34 +298,6 @@ priv fn pointer_art(mut c: Card, ink: u64, kind: i32) -> Option<Art> needs { Os,
     if png.len() == 0 { return .None }
     .Some(Art { id: "p$ink", image: "data:image/png;base64,${std.enc.base64_str(png.view_of(), .Standard)}", w: w.to_f64(), h: h.to_f64(), hx: hx.to_f64(), hy: hy.to_f64(), kind })
 }
-/// The same file as OpenScreen writes beside its recordings.
-priv fn write_trail(w: Watch) -> str {
-    let r = w.trail.clone()
-    // The click that ended the recording is not part of it.
-    let last = r.press.len()
-    while last > 0 && r.press[last - 1] == 0u8 { last = last - 1 }
-    if last > 0 && r.press[last - 1] != LET_GO { r.press[last - 1] = 0u8 }
-    let s = "{\"version\":2,\"provider\":\"native\",\"samples\":["
-    for i in 0..r.t.len() {
-        if i > 0 { s.push(",") }
-        let art = if r.art[i] >= 0i32 { js(r.arts[r.art[i].to_u64()].id) } else { "null" }
-        let does = PRESSES[r.press[i].to_u64()]
-        s.push("{\"timeMs\":${std.text.fmt_f64_fixed(r.t[i], 1)},\"cx\":${std.text.fmt_f64_fixed(r.x[i], 6)},\"cy\":${std.text.fmt_f64_fixed(r.y[i], 6)},\"assetId\":$art,\"visible\":${r.seen[i]}")
-        if r.kind[i] >= 0i32 { s.push(",\"cursorType\":\"${KINDS[r.kind[i].to_u64()]}\"") }
-        s.push(",\"interactionType\":\"$does\"}")
-    }
-    s.push("],\"assets\":[")
-    for i in 0..r.arts.len() {
-        if i > 0 { s.push(",") }
-        let a = r.arts[i].clone()
-        s.push("{\"id\":${js(a.id)},\"platform\":\"win32\",\"imageDataUrl\":\"${a.image}\",\"width\":${num(a.w)},\"height\":${num(a.h)},\"hotspotX\":${num(a.hx)},\"hotspotY\":${num(a.hy)},\"scaleFactor\":1")
-        if a.kind >= 0i32 { s.push(",\"cursorType\":\"${KINDS[a.kind.to_u64()]}\"") }
-        s.push("}")
-    }
-    s.push("]}")
-    s
-}
-
 /// Where the recorded thing is on the screen: left, top, width, height.
 priv fn bounds_of(m: u64, handle: u64, window: bool) -> Box needs { Os, std.Unsafe } {
     let at = m + LIST
@@ -405,13 +377,9 @@ priv fn record(mut c: Card, how: Wish, b: Board) -> Result<(), str> needs { Os, 
     let good = tape.finish()
     if trouble == "" && !good && !drop { trouble = "The recording could not be finished (step ${tape.step}, code ${tape.trouble})." }
     if drop || last < 0 { delete_file(m, how.out); return .Err(if drop { "stopped" } else { trouble }) }
-    let _ = write_words(m, "${how.out}.cursor.json", write_trail(watch))
+    let _ = write_words(m, "${how.out}.cursor.json", write_trail(watch.trail))
     // What was recorded until it broke off stays.
     if trouble != "" { .Err(trouble) } else { .Ok(()) }
-}
-priv fn session_text(video: str, cam: str, pointer: bool, made: u64) -> str {
-    let k = if cam != "" { "\"webcamVideoPath\": ${js(cam)},\n  " } else { "" }
-    "{\n  \"screenVideoPath\": ${js(video)},\n  $k\"cursorCaptureMode\": \"${if pointer { "system" } else { "editable-overlay" }}\",\n  \"createdAt\": $made\n}\n"
 }
 
 /// Films the webcam `link` until the board says stop.

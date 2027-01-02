@@ -75,6 +75,16 @@ pub shareable extern service Os {
     priv fn x_clip_ask(d: u64, name: u64, kind: u64, to: u64, w: u64, time: u64) -> i32 = "XConvertSelection";
     priv fn x_found(d: u64, w: u64, kind: i32, event: u64) -> i32 = "XCheckTypedWindowEvent";
     priv fn x_free(p: u64) -> i32 = "XFree";
+    priv fn x_hide(d: u64, w: u64, screen: i32) -> i32 = "XIconifyWindow";
+    priv fn x_name(d: u64, w: u64, out: u64) -> i32 = "XFetchName";
+    priv fn x_size(d: u64, w: u64, root: u64, x: u64, y: u64, wide: u64, high: u64, edge: u64, depth: u64) -> i32 = "XGetGeometry";
+    priv fn x_where(d: u64, w: u64, root: u64, child: u64, rx: u64, ry: u64, x: u64, y: u64, state: u64) -> i32 = "XQueryPointer";
+    priv fn x_code(d: u64, sign: u64) -> u8 = "XKeysymToKeycode";
+    priv fn x_grab(d: u64, code: i32, with: u32, w: u64, owner: i32, a: i32, b: i32) -> i32 = "XGrabKey";
+    priv fn x_grab_end(d: u64, code: i32, with: u32, w: u64) -> i32 = "XUngrabKey";
+    priv fn x_faults(f: std.ffi.CFn<fn(u64, u64) -> i32>) -> u64 = "XSetErrorHandler";
+    @c_symbol("bs_x_fault") priv fn x_fault() -> std.ffi.CFn<fn(u64, u64) -> i32>;
+    priv fn push(f: u64) -> i32 = "fflush";
 }
 
 /// Text as C wants it, with a 0 behind it. Windows' strokes in paths are turned.

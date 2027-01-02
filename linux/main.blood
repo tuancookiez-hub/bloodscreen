@@ -1,6 +1,6 @@
 namespace bloodscreen
 
-pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com } {
+pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com, Bus } {
     // A helper that ended early shall not end this program too.
     let _ = Os.on_signal(13i32, 1)
     let a = std.os.args()
@@ -11,8 +11,8 @@ pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.
     app(if a.len() == 1 { a[0].clone() } else { "" })
 } } }
 
-/// The editor. Recording comes later here, so it begins with a question for the film.
-priv fn app(file: str) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+/// The whole program: the recorder, the editor, and the way from one to the other.
+priv fn app(file: str) -> u8 needs { Os, Com, Bus, std.Unsafe, std.sys.Stdio } {
     let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
     let m = c.m
     if run_words("command -v ffmpeg") == "" { say("Bloodscreen needs FFmpeg. Install the package ffmpeg and start it again."); return 1u8 }
@@ -21,7 +21,7 @@ priv fn app(file: str) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
     u.t = theme_of(u.conf.glass)
     let next = file.clone()
     while next != "quit" {
-        if next == "" || next == "bar" { match ask_file(m, 0, false, FILES, "", known_folder(m, (0x455B99B518989B1Du64, 0u64)), "") { .Some(f) => { next = f }, .None => { return 0u8 } } }
+        if next == "" || next == "bar" { next = run_bar(mut u); if next == "" { return 0u8 } }
         match session_open(mut u.c, next) {
             .Ok(s) => { let one = s; one.as_wished(u.conf); next = run_editor(mut u, editor_new(move one)) }
             .Err(e) => { say("This could not be opened: $e"); let _ = run_words("zenity --error --text=${quoted(e)} 2> /dev/null"); next = "" }

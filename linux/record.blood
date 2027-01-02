@@ -1,0 +1,205 @@
+/// Records on Linux. FFmpeg takes the screen, the sound and the webcam, and this program notes meanwhile where the pointer is.
+namespace bloodscreen
+
+struct Choice { window: bool = false, handle: u64 = 0, name: str = "", x: i32 = 0i32, y: i32 = 0i32, w: i32 = 0i32, h: i32 = 0i32 }
+struct Tapes { line: u64 = 0, video: str = "", cam: str = "", log: str = "", trail: Trail = Trail {}, down: u32 = 0u32, from: u64 = 0, what: Choice = Choice {}, pointer: bool = false, way: Gate = Gate {} }
+
+priv fn on_wayland() -> bool needs { Os, std.Unsafe } { setting_of("WAYLAND_DISPLAY") != "" }
+priv fn film_folder(m: u64) -> str needs { Os, std.Unsafe } {
+    let f = known_folder(m, (0x455B99B518989B1Du64, 0u64))
+    if f == "" || !folder_exists(m, f) { return data_folder(m) }
+    f = "$f/Bloodscreen"
+    make_folder(m, f)
+    f
+}
+/// The screens, as xrandr lists them: `0: +*eDP-1 1920/344x1080/194+0+0  eDP-1`.
+priv fn screens_of(d: u64) -> Vec<Choice> needs { Os, std.Unsafe } {
+    let out: Vec<Choice> = []
+    for l in run_words("xrandr --listactivemonitors 2> /dev/null").split("\n") {
+        let n: Vec<i32> = []
+        let words: Vec<str> = []
+        for w in l.trim().split(" ") { if w != "" { words.push(w.clone()) } }
+        if words.len() < 4 || !words[0].ends_with(":") { continue }
+        // Wide, its millimetres, high, its millimetres, left and top.
+        for p in words[2].replace("x", "/").replace("+", "/").split("/") { n.push(std.num.parse_i32(p) ?? 0i32) }
+        if n.len() == 6 { out.push(Choice { name: "Screen ${out.len() + 1} (${n[0]} x ${n[2]})", x: n[4], y: n[5], w: n[0], h: n[2] }) }
+    }
+    if out.len() == 0 { let s = Os.x_screen(d); let (w, h) = (Os.x_wide(d, s), Os.x_high(d, s)); out.push(Choice { name: "Screen ($w x $h)", w, h }) }
+    out
+}
+/// The windows that the desktop knows, without this one.
+priv fn windows_of(m: u64, d: u64, own: u64) -> Vec<Choice> needs { Os, std.Unsafe } {
+    let (out, e): (Vec<Choice>, u64) = ([], m + EVENT)
+    put_long(e + 288, 0)
+    let _ = Os.x_note_read(d, Os.x_root(d), atom(d, "_NET_CLIENT_LIST"), 0i64, 400i64, 0i32, 33, e + 256, e + 264, e + 272, e + 280, e + 288)
+    let (list, n) = (get_long(e + 288), get_long(e + 272))
+    if list == 0 { return out }
+    for i in 0..std.num.min(n, 400) {
+        let w = get_long(list + i * 8)
+        if w == own { continue }
+        put_long(e + 304, 0)
+        if Os.x_name(d, w, e + 304) == 0i32 || get_long(e + 304) == 0 { continue }
+        let name = get_words(get_long(e + 304), 200)
+        let _ = Os.x_free(get_long(e + 304))
+        if name == "" || Os.x_size(d, w, e + 312, e + 320, e + 324, e + 328, e + 332, e + 336, e + 340) == 0i32 { continue }
+        let (wide, high) = (get_i(e + 328), get_i(e + 332))
+        if wide > 80i32 && high > 60i32 { out.push(Choice { window: true, handle: w, name, w: wide, h: high }) }
+    }
+    let _ = Os.x_free(list)
+    out
+}
+/// Begins. Gives what went wrong, or nothing.
+fn Tapes.start(mut t: Tapes, m: u64, d: u64, what: Choice, sound: bool, mic: bool, cam: bool, pointer: bool) -> str needs { Os, Com, Bus, std.Unsafe } {
+    let id = "${date_ms(m)}"
+    let folder = film_folder(m)
+    t = Tapes { video: "$folder/recording-$id.mp4", cam: if cam { "$folder/webcam-$id.mp4" } else { "" }, log: "${data_folder(m)}/recording.log", what: what.clone(), pointer }
+    let (before, eye) = ("", "")
+    if on_wayland() {
+        // Wayland's desktops ask the user themselves, and give the picture through PipeWire.
+        match gate_open(m) { .Ok(g) => { t.way = g }, .Err(e) => { return e } }
+        t.pointer = true
+        let pipe = quoted("${data_folder(m)}/screen.pipe")
+        before = "rm -f $pipe; mkfifo $pipe; gst-launch-1.0 -q pipewiresrc fd=${t.way.file} path=${t.way.node} do-timestamp=true keepalive-time=100 ! videoconvert ! videorate ! video/x-raw,format=I420,framerate=60/1 ! matroskamux streamable=true ! filesink location=$pipe buffer-mode=2 > /dev/null 2>&1 < /dev/null & "
+        eye = "-thread_queue_size 512 -f matroska -i $pipe"
+    } else {
+        let place = if what.window { "-window_id ${what.handle} -i ${setting_of("DISPLAY")}" } else { "-video_size ${what.w}x${what.h} -i ${setting_of("DISPLAY")}+${what.x},${what.y}" }
+        eye = "-thread_queue_size 512 -f x11grab -framerate 60 -draw_mouse ${if pointer { 1u32 } else { 0u32 }} $place"
+    }
+    let (ears, mix, n) = ("", "", 1u64)
+    if sound { ears.push(" -thread_queue_size 1024 -f pulse -i @DEFAULT_MONITOR@"); mix.push("[$n:a]"); n = n + 1 }
+    if mic { ears.push(" -thread_queue_size 1024 -f pulse -i default"); mix.push("[$n:a]"); n = n + 1 }
+    let many = n - 1
+    let camera = if cam { " -thread_queue_size 512 -f v4l2 -i /dev/video0" } else { "" }
+    let even = "crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv"
+    let tones = if many == 0 { "" } else if many == 1 { ";${mix}aresample=48000:async=1[a]" } else { ";${mix}amix=inputs=$many:duration=longest:normalize=0,aresample=48000:async=1[a]" }
+    let film = "-c:v libx264 -preset ultrafast -crf 16 -g 60 -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -movflags frag_keyframe+empty_moov"
+    let second = if cam { " -map $n:v -c:v libx264 -preset ultrafast -crf 20 -g 30 -pix_fmt yuv420p -movflags frag_keyframe+empty_moov ${quoted(t.cam)}" } else { "" }
+    t.line = run("${before}exec ffmpeg -hide_banner -nostats -loglevel info -y $eye$ears$camera -filter_complex '[0:v]$even[v]$tones' -map '[v]' ${if many > 0 { "-map '[a]' -c:a aac -b:a 192k" } else { "" }} $film ${quoted(t.video)}$second > /dev/null 2> ${quoted(t.log)}", true)
+    if t.line == 0 { return "The recording could not be started." }
+    t.from = date_ms(m)
+    ""
+}
+/// Notes where the pointer is now. The time is that of the day, until the end tells when the film began.
+fn Tapes.note(mut t: Tapes, m: u64, d: u64) needs { Os, std.Unsafe } {
+    if t.pointer && on_wayland() { return }
+    let (e, w) = (m + EVENT, if t.what.window { t.what.handle } else { Os.x_root(d) })
+    if Os.x_where(d, w, e, e + 8, e + 16, e + 20, e + 24, e + 28, e + 32) == 0i32 { return }
+    let (x, y, held) = ((get_i(e + 24) - t.what.x).to_f64() / t.what.w.to_f64(), (get_i(e + 28) - t.what.y).to_f64() / t.what.h.to_f64(), (get(e + 32) >> 8u32) & 7u32)
+    // X11 counts left, middle, right.
+    let press = 0u8
+    if (held & 1u32) != 0u32 && (t.down & 1u32) == 0u32 { press = 1u8 } else if (held & 4u32) != 0u32 && (t.down & 4u32) == 0u32 { press = 2u8 } else if (held & 2u32) != 0u32 && (t.down & 2u32) == 0u32 { press = 3u8 } else if held == 0u32 && t.down != 0u32 { press = LET_GO }
+    t.down = held
+    t.trail.t.push((date_ms(m) - t.from).to_f64())
+    t.trail.x.push(limit(x, 0.0, 1.0))
+    t.trail.y.push(limit(y, 0.0, 1.0))
+    t.trail.seen.push(x >= 0.0 && x <= 1.0 && y >= 0.0 && y <= 1.0)
+    t.trail.kind.push(0i32)
+    t.trail.art.push(-1i32)
+    t.trail.press.push(press)
+}
+/// Ends it. Gives the film, or what went wrong.
+fn Tapes.stop(mut t: Tapes, m: u64, keep: bool) -> Result<str, str> needs { Os, Com, std.Unsafe } {
+    // FFmpeg ends properly when it reads a q.
+    let q = zero("q")
+    let _ = Os.write(q.view_of(), 1, 1, t.line)
+    let _ = Os.push(t.line)
+    let _ = Os.program_end(t.line)
+    t.line = 0
+    t.way.close()
+    let said = read_words(m, t.log) ?? ""
+    if !keep { delete_file(m, t.video); if t.cam != "" { delete_file(m, t.cam) }; return .Err("") }
+    if film_length(t.video) <= 0i64 {
+        delete_file(m, t.video)
+        let last = ""
+        for l in said.split("\n") { if l.trim() != "" { last = l.trim().clone() } }
+        return .Err("The recording broke off. FFmpeg says: $last")
+    }
+    // `start:` of the first thing that FFmpeg reads is when its first picture was taken, in seconds since 1970.
+    let late: f64 = 0.0
+    for l in said.split("\n") { if l.contains("start: ") && late == 0.0 { let p = l.split("start: "); let v: Option<f64> = try std.num.parse_f64(p[1].split(",")[0].trim()); if v is .Some(x) { late = x * 1000.0 - t.from.to_f64() } } }
+    if late > 0.0 && late < 20000.0 {
+        let r = Trail {}
+        for i in 0..t.trail.t.len() { if t.trail.t[i] >= late { r.t.push(t.trail.t[i] - late); r.x.push(t.trail.x[i]); r.y.push(t.trail.y[i]); r.seen.push(t.trail.seen[i]); r.kind.push(0i32); r.art.push(-1i32); r.press.push(t.trail.press[i]) } }
+        t.trail = r
+    }
+    if t.trail.t.len() > 0 { let _ = write_words(m, "${t.video}.cursor.json", write_trail(t.trail)) }
+    let cam = t.cam != "" && film_length(t.cam) > 0i64
+    let _ = write_words(m, "${stem_of(t.video)}.session.json", session_text(t.video, if cam { t.cam.clone() } else { "" }, t.pointer, t.from))
+    .Ok(t.video.clone())
+}
+priv fn film_length(name: str) -> i64 needs { Os } { hns(run_words("ffprobe -v quiet -show_entries format=duration -of csv=p=0 ${quoted(name)} < /dev/null")) ?? 0i64 }
+
+/// The small window before a recording. Gives a film to edit, or nothing when the program shall end.
+priv fn run_bar(mut u: Ui) -> str needs { Os, Com, Bus, std.Unsafe } {
+    let m = u.c.m
+    if !window_open(mut u, "Bloodscreen", 560.0, 620.0, true) { return "" }
+    u.come_up()
+    let wayland = on_wayland()
+    let set = read_words(m, "${data_folder(m)}/recorder.txt") ?? "sound"
+    let (sound, mic, cam, pointer) = (set.contains("sound"), set.contains("mic"), set.contains("cam"), set.contains("pointer"))
+    let list = if wayland { Vec.new<Choice>() } else { screens_of(u.d) }
+    if !wayland { for w in windows_of(m, u.d, u.h) { list.push(w.clone()) } }
+    let (pick, said, out, began, scroll) = (0u64, "", "", 0.0f64, 0.0f64)
+    let t: Vec<Tapes> = []
+    u.close = false
+    loop {
+        u.begin()
+        let w = u.w - 40.0
+        if t.len() == 0 {
+            u.title(box(20.0, 16.0, w, 24.0), "What to record")
+            let room = u.tall - 330.0
+            if wayland { u.label(box(20.0, 46.0, w, 22.0), "Your desktop asks for the screen or window when you press Record.") }
+            let far = std.f64.max(list.len().to_f64() * 36.0 - room, 0.0)
+            if u.wheel != 0.0 { scroll = limit(scroll - u.wheel * 72.0, 0.0, far) }
+            let was = u.area
+            u.area = box(20.0, 46.0, w, room)
+            u.c.clip(u.area)
+            for i in 0..list.len() { let r = box(20.0, 46.0 + i.to_f64() * 36.0 - scroll, w, 32.0); if r.y + r.h > 46.0 && r.y < 46.0 + room { if u.button("what$i", r, if list[i].window { 0xE737u32 } else { 0xE7F4u32 }, list[i].name, if pick == i { 3 } else { 1 }) { pick = i } } }
+            u.c.clip_end()
+            u.area = was
+            let y = u.tall - 270.0
+            if u.switch("sound", box(20.0, y, w, 30.0), "The computer's sound", sound) { sound = !sound }
+            if u.switch("mic", box(20.0, y + 34.0, w, 30.0), "The microphone", mic) { mic = !mic }
+            if u.switch("cam", box(20.0, y + 68.0, w, 30.0), "The webcam", cam) { cam = !cam }
+            if !wayland { if u.switch("pointer", box(20.0, y + 102.0, w, 30.0), "The pointer as part of the picture", pointer) { pointer = !pointer } }
+            if said != "" { let f = u.c.style(12.0, 400i32, false, UI_FONT, 0i32, true); u.c.letters(f, box(20.0, y + 136.0, w, 46.0), u.t.bright, u.tr(said)) }
+            if u.button("go", box(20.0, u.tall - 76.0, w, 44.0), 0xE7C8u32, "Record", 2) && (wayland || list.len() > 0) {
+                let one = Tapes {}
+                said = one.start(m, u.d, if wayland { Choice {} } else { list[pick].clone() }, sound, mic, cam, pointer)
+                let _ = write_words(m, "${data_folder(m)}/recorder.txt", "${if sound { "sound " } else { "" }}${if mic { "mic " } else { "" }}${if cam { "cam " } else { "" }}${if pointer { "pointer" } else { "" }}")
+                if said == "" { t.push(one); began = now_s(m); u.stop_key(true); u.shown = false; let _ = Os.x_hide(u.d, u.h, Os.x_screen(u.d)) }
+            }
+            if u.button("open", box(20.0, u.tall - 120.0, w, 34.0), 0xE838u32, "Open a film or project", 1) { if ask_file(m, u.h, false, FILES, "", film_folder(m), "") is .Some(f) { out = f } }
+        } else {
+            u.title(box(20.0, 16.0, w, 24.0), "Recording")
+            u.c.write(box(20.0, 60.0, w, 60.0), 40.0, 600i32, 1i32, u.t.ink, clock_text((now_s(m) - began) * 1000.0))
+            u.label(box(20.0, 130.0, w, 22.0), if wayland { "Press Stop when you are done." } else { "Ctrl+Shift+F9 stops it from anywhere." })
+            let end = u.button("stop", box(20.0, 170.0, w, 44.0), 0xE71Au32, "Stop", 2) || u.close || (u.ctrl && u.shift && u.key(120u32))
+            let drop = u.button("drop", box(20.0, 224.0, w, 34.0), 0xE74Du32, "Throw this recording away", 1)
+            if end || drop {
+                u.close = false
+                u.stop_key(false)
+                match t[0].stop(m, end) { .Ok(f) => { out = f }, .Err(e) => { said = e } }
+                t.clear()
+                u.come_up()
+                u.again = true
+            }
+        }
+        u.end()
+        if out != "" || u.close { break }
+        if t.len() > 0 {
+            // Sixty times a second for the pointer, and the window is drawn only when something happens there or a second is over.
+            let due = now_s(m) + 0.5
+            u.again = false
+            loop { t[0].note(m, u.d); u.stale = false; u.news(16u32); if u.stale || now_s(m) > due { break } }
+        } else { u.news(1000u32) }
+    }
+    u.shut()
+    out
+}
+/// Takes Ctrl+Shift+F9 for the time of a recording, also with Caps Lock and Num Lock.
+fn Ui.stop_key(u: Ui, on: bool) needs { Os } {
+    let (root, code) = (Os.x_root(u.d), Os.x_code(u.d, 0xFFC6).to_i32())
+    for more in [0u32, 2u32, 16u32, 18u32] { let _ = if on { Os.x_grab(u.d, code, 5u32 | more, root, 0i32, 1i32, 1i32) } else { Os.x_grab_end(u.d, code, 5u32 | more, root) } }
+    let _ = Os.x_flush(u.d)
+}
