@@ -10,14 +10,14 @@ priv fn model_place(m: u64) -> Option<str> needs { Os, std.Unsafe } { let f = "$
 /// What is not exactly the model is not kept.
 priv fn model_fetch(m: u64, file: str, b: Board) -> bool needs { Os, std.Unsafe } {
     b.set(JOB_FETCH, 1)
-    let good = fetch_file(m, MODEL_ADDRESS, "$file.part") && run_words("sha256sum ${quoted("$file.part")}").starts_with(MODEL_PRINT) && swap_file(m, "$file.part", file)
+    let good = fetch_file(m, MODEL_ADDRESS, "$file.part") && run_words("sha256sum ${quoted("$file.part")} 2> /dev/null || shasum -a 256 ${quoted("$file.part")}").starts_with(MODEL_PRINT) && swap_file(m, "$file.part", file)
     b.set(JOB_FETCH, 0)
     if !good { delete_file(m, "$file.part") }
     good
 }
 /// captions FILM OUT.txt BOARD: writes what is said, a line for each phrase with its times in milliseconds.
 priv fn captions(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio, std.tasks.Tasks } {
-    let m = Os.memory(BIG)
+    let m = Unix.memory(BIG)
     let .Some(b) = board_open(m, a[3]) else { return 1u8 }
     let sound = source_open(m, a[1])
     let long = hns(run_words("ffprobe -v quiet -show_entries format=duration -of csv=p=0 ${quoted(a[1].replace("\\", "/"))} < /dev/null")) ?? 0i64

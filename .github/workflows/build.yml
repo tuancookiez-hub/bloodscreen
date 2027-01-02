@@ -1,0 +1,38 @@
+# Compiles Bloodscreen for Linux and macOS. Nothing is tried here. Windows is built on the owner's PC.
+name: build
+on:
+  workflow_dispatch:
+  push:
+    branches: [linux-mac]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, system: linux, blood: linux-x86_64, out: Bloodscreen-linux-x86_64.tar.gz }
+          - { os: ubuntu-24.04-arm, system: linux, blood: linux-arm64, out: Bloodscreen-linux-arm64.tar.gz }
+          - { os: macos-15, system: mac, blood: macos-arm64, out: Bloodscreen-macos-arm64.zip }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Libraries
+        run: |
+          if [ "${{ matrix.system }}" = mac ]; then brew install cairo pango fontconfig
+          else sudo apt-get update -qq; sudo apt-get install -y -qq clang lld libcairo2-dev libpango1.0-dev libx11-dev libpulse-dev; fi
+      - name: Blood 0.0.28
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir "$RUNNER_TEMP/blood" && cd "$RUNNER_TEMP/blood"
+          gh release download v0.0.28 -R anomalyco/blood -p "blood-0.0.28-${{ matrix.blood }}.tar.gz" -p SHA256SUMS.txt
+          grep "blood-0.0.28-${{ matrix.blood }}.tar.gz" SHA256SUMS.txt | shasum -a 256 -c -
+          tar xzf blood-0.0.28-*.tar.gz
+          dirname "$(find "$PWD" -type f -name blood | head -1)" >> "$GITHUB_PATH"
+      - run: |
+          if [ "${{ matrix.system }}" = mac ]; then export LIBRARY_PATH="$(brew --prefix)/lib"; fi
+          sh tools/pack.sh ${{ matrix.system }} ${{ matrix.out }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.out }}", path: "dist/${{ matrix.out }}" }

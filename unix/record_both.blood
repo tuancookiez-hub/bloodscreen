@@ -1,0 +1,10 @@
+/// What the recorders on Linux and macOS have in common.
+namespace bloodscreen
+
+priv fn film_length(name: str) -> i64 needs { Os } { hns(run_words("ffprobe -v quiet -show_entries format=duration -of csv=p=0 ${quoted(name)} < /dev/null")) ?? 0i64 }
+/// The notes from `late` milliseconds on, counted from there.
+priv fn trail_from(t: Trail, late: f64) -> Trail {
+    let r = Trail {}
+    for i in 0..t.t.len() { if t.t[i] >= late { r.t.push(t.t[i] - late); r.x.push(t.x[i]); r.y.push(t.y[i]); r.seen.push(t.seen[i]); r.kind.push(0i32); r.art.push(-1i32); r.press.push(t.press[i]) } }
+    r
+}

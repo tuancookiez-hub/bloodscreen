@@ -34,7 +34,7 @@ priv fn film_open(mut c: Card, name: str) -> Option<Film> needs { Os, Com, std.U
     .Some(f)
 }
 fn Film.from_zero(mut f: Film) { }
-fn Film.stop(mut f: Film) needs { Com, std.Unsafe } { if f.reader != 0 { let _ = Com.program_end(f.reader); f.reader = 0 } }
+fn Film.stop(mut f: Film) needs { Com, std.Unsafe } { if f.reader != 0 { let _ = Cairo.program_end(f.reader); f.reader = 0 } }
 fn Film.close(mut f: Film) needs { Com, std.Unsafe } { f.stop(); drop_sheet(mut f.picture) }
 priv fn seconds(t: i64) -> str { std.text.fmt_f64_fixed(t.to_f64() / 10000000.0, 6) }
 /// Begins to read at picture number `i`.
@@ -53,11 +53,11 @@ fn Film.show(mut f: Film, mut c: Card, t: i64) -> bool needs { Os, Com, std.Unsa
     if f.reader == 0 || lo < f.next || f.times[lo] > f.times[std.num.min(f.next, f.times.len() - 1)] + 15000000i64 { f.seek(lo) }
     if f.reader == 0 { f.ended = true; return false }
     let s = it_of(f.picture.bitmap)
-    let (at, size, got) = (Com.dots(s), f.w.to_u64() * 4 * f.h.to_u64(), false)
-    while f.next <= lo { if Os.read_at(at, 1, size, f.reader) != size { f.ended = true; break }; f.next = f.next + 1; got = true }
+    let (at, size, got) = (Cairo.dots(s), f.w.to_u64() * 4 * f.h.to_u64(), false)
+    while f.next <= lo { if Unix.read_at(at, 1, size, f.reader) != size { f.ended = true; break }; f.next = f.next + 1; got = true }
     // The last pictures of a broken film may be missing. Then the one before stays.
     f.at = f.times[lo]
-    if got { Com.dirty(s); f.fresh = true }
+    if got { Cairo.dirty(s); f.fresh = true }
     got
 }
 
@@ -70,24 +70,24 @@ priv fn tape_open(mut c: Card, name: str, w: i32, h: i32, rate: u32, bits: u32, 
     let to = if sound { "${t.name}.video.mp4" } else { t.name.clone() }
     t.writer = run("ffmpeg -v error -y -f rawvideo -pix_fmt bgr0 -s ${w}x${h} -r $rate -i - -vf 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+bicubic' -c:v libx264 -preset veryfast -b:v $bits -maxrate ${bits + bits / 2u32} -bufsize ${bits * 2u32} -profile:v high -g $rate -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv $pieces -movflags +faststart ${quoted(to)}", true)
     let _ = t.ok(t.writer != 0, 1)
-    if sound { let (n, how) = (zero("${t.name}.sound"), zero("wb")); t.ears = Os.file(n.view_of(), how.view_of()); let _ = t.ok(t.ears != 0, 2) }
+    if sound { let (n, how) = (zero("${t.name}.sound"), zero("wb")); t.ears = Unix.file(n.view_of(), how.view_of()); let _ = t.ok(t.ears != 0, 2) }
     t
 }
 fn Tape.picture(mut t: Tape, c: Card, texture: u64, time: i64, length: i64, patience: u64) -> bool needs { Os, Com, std.Unsafe } {
-    let s = Com.target(texture)
-    Com.flush(s)
+    let s = Cairo.target(texture)
+    Cairo.flush(s)
     let size = t.w.to_u64() * 4 * t.h.to_u64()
-    t.ok(t.writer != 0 && Os.write_at(Com.dots(s), 1, size, t.writer) == size, 3)
+    t.ok(t.writer != 0 && Unix.write_at(Cairo.dots(s), 1, size, t.writer) == size, 3)
 }
-fn Tape.noise(mut t: Tape, m: u64, data: [i16], first: u64) -> bool needs { Os, Com, std.Unsafe } { if data.len() == 0 || t.ears == 0 { return true }; t.ok(Os.write_shorts(data, 2, data.len(), t.ears) == data.len(), 4) }
+fn Tape.noise(mut t: Tape, m: u64, data: [i16], first: u64) -> bool needs { Os, Com, std.Unsafe } { if data.len() == 0 || t.ears == 0 { return true }; t.ok(Unix.write_shorts(data, 2, data.len(), t.ears) == data.len(), 4) }
 fn Tape.finish(mut t: Tape) -> bool needs { Com, std.Unsafe } {
-    if t.writer != 0 { let _ = t.ok(Com.program_end(t.writer) == 0i32, 5); t.writer = 0 }
-    if t.ears != 0 { let _ = Com.file_end(t.ears); t.ears = 0 }
+    if t.writer != 0 { let _ = t.ok(Cairo.program_end(t.writer) == 0i32, 5); t.writer = 0 }
+    if t.ears != 0 { let _ = Cairo.file_end(t.ears); t.ears = 0 }
     if t.sound {
         let (v, a) = (quoted("${t.name}.video.mp4"), quoted("${t.name}.sound"))
-        if t.trouble == 0i32 { let l = zero("ffmpeg -v error -y -i $v -f s16le -ar 48000 -ac 2 -i $a -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -movflags +faststart ${quoted(t.name)} < /dev/null"); let _ = t.ok(Com.shell(l.view_of()) == 0i32, 6) }
+        if t.trouble == 0i32 { let l = zero("ffmpeg -v error -y -i $v -f s16le -ar 48000 -ac 2 -i $a -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -movflags +faststart ${quoted(t.name)} < /dev/null"); let _ = t.ok(Cairo.shell(l.view_of()) == 0i32, 6) }
         let l = zero("rm -f $v $a")
-        let _ = Com.shell(l.view_of())
+        let _ = Cairo.shell(l.view_of())
     }
     t.trouble == 0i32
 }
@@ -101,18 +101,18 @@ priv fn source_open(m: u64, name: str) -> Source needs { Os, Com, std.Unsafe } {
     s
 }
 fn Source.start(mut s: Source, pair: u64) needs { Os, Com, std.Unsafe } {
-    if s.reader != 0 { let _ = Com.program_end(s.reader) }
+    if s.reader != 0 { let _ = Cairo.program_end(s.reader) }
     let from = if pair == 0 { "" } else { "-ss ${std.text.fmt_f64_fixed(pair.to_f64() / 48000.0, 6)}" }
     // Holes become silence, and sound from before the beginning is left out.
     s.reader = run("ffmpeg -v quiet $from -i ${quoted(s.name)} -map 0:a:0 -af aresample=48000:async=1:first_pts=0 -ac 2 -f s16le - < /dev/null", false)
     s.ended = s.reader == 0
 }
-fn Source.close(mut s: Source) needs { Com, std.Unsafe } { if s.reader != 0 { let _ = Com.program_end(s.reader); s.reader = 0 }; s.ended = true; s.data.clear() }
+fn Source.close(mut s: Source) needs { Com, std.Unsafe } { if s.reader != 0 { let _ = Cairo.program_end(s.reader); s.reader = 0 }; s.ended = true; s.data.clear() }
 fn Source.jump(mut s: Source, m: u64, pair: u64) needs { Os, Com, std.Unsafe } { if s.name == "" || s.reader == 0 { return }; s.data.clear(); s.base = pair * 2; s.start(pair) }
 fn Source.more(mut s: Source, m: u64) needs { Os, Com, std.Unsafe } {
     if s.ended { return }
     let piece = Vec.filled<i16>(19200, 0i16)
-    let n = Os.read_shorts(mut piece.slice_mut(0, 19200), 2, 19200, s.reader)
+    let n = Unix.read_shorts(mut piece.slice_mut(0, 19200), 2, 19200, s.reader)
     if n < 19200 { s.ended = true; piece = piece.slice(0, n / 2 * 2) }
     s.data.append_move(move piece)
 }

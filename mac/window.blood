@@ -1,0 +1,147 @@
+/// The window on the Mac, through AppKit. Each finished picture is handed to it as a whole. `Ui.h` is the window and `Ui.d` the layer that shows the picture.
+namespace bloodscreen
+
+priv fn window_open(mut u: Ui, title: str, w: f64, h: f64, bar: bool) -> bool needs { Os, Com, std.Unsafe } {
+    let pool = Own.pool()
+    defer Own.pool_end(pool)
+    let app = Own.app(Own.class(c"NSApplication"))
+    // A program of its own with a place in the Dock, also when it was started from a terminal.
+    let _ = Own.app_kind(app, 0i64)
+    Own.app_ready(app)
+    // Title, close, minimise, resize.
+    let win = Own.window(Own.alloc(Own.class(c"NSWindow")), AppleFour { x: 0.0, y: 0.0, w, h }, 15, 2, false)
+    if win.raw == 0 { return false }
+    Own.set_gone(win, false)
+    Own.set_title(win, apple(title))
+    Own.set_moves(win, true)
+    Own.set_tabs(win, 2i64)
+    let view = Own.inside(win)
+    Own.set_layered(view, true)
+    u.h = win.raw
+    u.d = Own.layer(view).raw
+    Own.centre(win)
+    u.sized()
+    u.measure()
+    true
+}
+/// Takes over how large the window is, and how many dots a point of it has.
+fn Ui.sized(mut u: Ui) needs { Os } {
+    let win = Apple { raw: u.h }
+    let (k, b) = (Own.sharp(win), Own.bounds(Own.inside(win)))
+    let (w, h) = (std.f64.round(b.w * k).to_i32(), std.f64.round(b.h * k).to_i32())
+    if w != u.wide || h != u.high || k != u.k { u.wide = w; u.high = h; u.k = std.f64.max(k, 1.0); Own.set_sharp(Apple { raw: u.d }, k); u.again = true; u.stale = true }
+}
+fn Ui.come_up(u: Ui) needs { Os } { let win = Apple { raw: u.h }; if Own.small(win) { Own.unhide(win, 0) }; Own.show(win, 0); Own.app_front(Own.app(Own.class(c"NSApplication")), true) }
+fn Ui.shut(mut u: Ui) needs { Os, Com, std.Unsafe } { drop_sheet(mut u.face); if u.h != 0 { Own.close(Apple { raw: u.h }); u.h = 0; u.d = 0 } }
+/// A key that works everywhere would need the user's leave for all keys, so there is none here.
+fn Ui.open_key_on(u: Ui) needs { Os } { }
+fn Ui.fill_screen(mut u: Ui, on: bool) needs { Os, std.Unsafe } { if on != u.full { Own.full(Apple { raw: u.h }, 0); u.full = on; u.again = true } }
+
+/// The numbers that Windows has for keys, because the program knows them by those. Letters come from what the key writes, so that every keyboard is right.
+priv fn key_of(code: u16, plain: str) -> u32 {
+    let k = match code {
+        51u16 => 8u32, 117u16 => 46u32, 36u16 => 13u32, 76u16 => 13u32, 53u16 => 27u32, 48u16 => 9u32, 49u16 => 32u32
+        123u16 => 37u32, 124u16 => 39u32, 125u16 => 40u32, 126u16 => 38u32, 115u16 => 36u32, 119u16 => 35u32, 116u16 => 33u32, 121u16 => 34u32
+        122u16 => 112u32, 120u16 => 113u32, 99u16 => 114u32, 118u16 => 115u32, 96u16 => 116u32, 97u16 => 117u32, 98u16 => 118u32, 100u16 => 119u32, 101u16 => 120u32, 109u16 => 121u32, 103u16 => 122u32, 111u16 => 123u32
+        _ => 0u32
+    }
+    if k != 0u32 || plain == "" { return k }
+    let b = plain.byte(0)
+    if b >= 97u8 && b <= 122u8 { return b.to_u32() - 32u32 }
+    if (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) { return b.to_u32() }
+    if b == 43u8 || b == 61u8 { 187u32 } else if b == 45u8 { 189u32 } else if b == 44u8 { 188u32 } else if b == 46u8 { 190u32 } else { 0u32 }
+}
+/// Fetches what happened since. Waits up to `ms` when there is nothing. A press and its end come one by one.
+fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
+    let pool = Own.pool()
+    defer Own.pool_end(pool)
+    if u.up { u.active = "" }
+    u.hit = false; u.up = false; u.twice = false; u.wheel = 0.0; u.sway = 0.0; u.keys.clear(); u.typed = ""; u.files.clear()
+    let (app, mode, wait) = (Own.app(Own.class(c"NSApplication")), apple("kCFRunLoopDefaultMode"), if u.again { 0.0 } else { ms.to_f64() / 1000.0 })
+    u.again = false
+    for _ in 0..200u64 {
+        let raw = Own.next(app, 0xFFFFFFFFFFFFFFFF, Own.soon(Own.class(c"NSDate"), wait), mode, true)
+        if raw == 0 { break }
+        wait = 0.0
+        u.stale = true
+        let e = Apple { raw }
+        let (kind, with) = (Own.kind(e), Own.with(e))
+        if kind == 10 || kind == 11 || kind == 12 {
+            // Command does here what Ctrl does elsewhere.
+            u.shift = (with & 0x20000) != 0; u.ctrl = (with & 0x140000) != 0; u.alt = (with & 0x80000) != 0
+            if kind == 12 { u.pan = u.alt; continue }
+            if kind == 11 { continue }
+            let plain = apple_words(Own.plain(e))
+            let k = key_of(Own.key(e), plain)
+            // Command with Q or W.
+            if (with & 0x100000) != 0 && (k == 81u32 || k == 87u32) { u.close = true; continue }
+            if k != 0u32 { u.keys.push(k) }
+            if !u.ctrl {
+                let s = apple_words(Own.typed(e))
+                if k == 13u32 { u.typed.push("\n") }
+                else if s != "" && s.byte(0) >= 32u8 && s.byte(0) != 127u8 { let c = std.text.decode_char(s, 0).c; if c < 0xF700u32 || c > 0xF8FFu32 { u.typed.push(s) } }
+            }
+            // Passed on, a key that nobody wants makes the Mac beep.
+            continue
+        }
+        if Own.window_of(e) != u.h { Own.pass_on(app, e); continue }
+        let (at, size) = (Own.place(e), Own.bounds(Own.inside(Apple { raw: u.h })))
+        let (x, y) = (at.x, size.h - at.y)
+        if kind == 22 {
+            let k = if Own.wheel_fine(e) { 0.03 } else { 1.0 }
+            u.wheel = u.wheel + Own.wheel(e) * k; u.sway = u.sway - Own.wheel_x(e) * k
+            u.shift = (with & 0x20000) != 0; u.ctrl = (with & 0x140000) != 0
+        }
+        if kind == 5 || kind == 6 || kind == 27 { u.x = x; u.y = y }
+        if kind == 25 { u.x = x; u.y = y; u.mid = true }
+        if kind == 26 { u.mid = false }
+        // The title is not ours.
+        let ours = kind == 1 && y >= 0.0
+        if ours { u.x = x; u.y = y; u.hit = true; u.down = true; u.twice = Own.clicks(e) == 2i64; u.shift = (with & 0x20000) != 0; u.ctrl = (with & 0x140000) != 0 }
+        let over = kind == 2 && u.down
+        if over { u.x = x; u.y = y; u.up = true; u.down = false }
+        Own.pass_on(app, e)
+        if ours || over { break }
+    }
+    // Its red button only takes it from the screen.
+    let win = Apple { raw: u.h }
+    if u.h != 0 && !Own.seen(win) && !Own.small(win) { u.close = true }
+    u.sized()
+}
+/// Lays the finished picture into the window in one go.
+fn Ui.present(mut u: Ui) needs { Os, Com, std.Unsafe } {
+    let _ = u.c.end()
+    let pool = Own.pool()
+    defer Own.pool_end(pool)
+    let s = it_of(u.face.bitmap)
+    if s == 0 { return }
+    Cairo.flush(s)
+    let colours = Own.colours()
+    // Blue first, and the fourth byte says nothing.
+    let page = Own.page(Cairo.dots(s), u.face.w.to_u64(), u.face.h.to_u64(), 8, Cairo.row(s).to_u64(), colours, 8198u32)
+    let picture = Own.page_picture(page)
+    let calm = Own.class(c"CATransaction")
+    Own.still_on(calm)
+    // Or the Mac would fade from one to the next.
+    Own.still_set(calm, true)
+    Own.set_picture(Apple { raw: u.d }, picture)
+    Own.still_end(calm)
+    Own.picture_end(picture)
+    Own.page_end(page)
+    Own.colours_end(colours)
+}
+/// Shows this pointer. They have Windows' numbers.
+fn Ui.point(mut u: Ui, n: u64) needs { Os } {
+    if n == u.shape { return }
+    u.shape = n
+    let c = Own.class(c"NSCursor")
+    Own.pointer_set(if n == 32513 { Own.beam(c) } else if n == 32649 { Own.hand(c) } else if n == 32515 { Own.cross(c) } else if n == 32644 { Own.sides(c) } else if n == 32645 { Own.ends(c) } else if n == 32646 || n == FIST { Own.fist(c) } else if n == 32642 || n == 32643 { Own.cross(c) } else { Own.arrow(c) })
+}
+priv fn clip_text(m: u64, h: u64) -> str needs { Os, std.Unsafe } { let pool = Own.pool(); let s = apple_words(Own.clip_get(Own.clip(Own.class(c"NSPasteboard")), apple("public.utf8-plain-text"))); Own.pool_end(pool); s }
+priv fn clip_put(m: u64, h: u64, s: str) needs { Os, std.Unsafe } {
+    let pool = Own.pool()
+    let b = Own.clip(Own.class(c"NSPasteboard"))
+    let _ = Own.clip_clear(b)
+    let _ = Own.clip_set(b, apple(s), apple("public.utf8-plain-text"))
+    Own.pool_end(pool)
+}

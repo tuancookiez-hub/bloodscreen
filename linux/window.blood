@@ -2,87 +2,73 @@
 /// `src/ui/parts.blood` are drawn in it.
 namespace bloodscreen
 
-struct Ui {
-    c: Card, t: Theme = theme_of(true), conf: Conf = Conf {}, alt: bool = false, full: bool = false, curve: f64 = 99.0, mid: bool = false, note: str = "", pan: bool = false, sway: f64 = 0.0
-    h: u64 = 0, face: Sheet = Sheet {}, w: f64 = 0.0, tall: f64 = 0.0, k: f64 = 1.0
-    x: f64 = -1.0, y: f64 = -1.0, down: bool = false, hit: bool = false, up: bool = false, twice: bool = false, wheel: f64 = 0.0, ctrl: bool = false, shift: bool = false
-    keys: Vec<u32> = [], typed: str = "", files: Vec<str> = [], close: bool = false
-    active: str = "", focus: str = "", caret: u64 = 0, all: bool = false, gx: f64 = 0.0, gy: f64 = 0.0
-    area: Box = Box { x: -100000.0, y: -100000.0, w: 200000.0, h: 200000.0 }, pointer: u64 = 32512, tip: str = "", tip_at: Box = Box {}, again: bool = false, stale: bool = true
-    // The size in dots, the connection to the screen, typing, the pen of the window, its pointers and when it was pressed last.
-    wide: i32 = 0i32, high: i32 = 0i32, d: u64 = 0, typing: u64 = 0, glass: u64 = 0, shapes: Vec<(u64, u64)> = [], shape: u64 = 0, shown: bool = false, pressed: u64 = 0, px: f64 = 0.0, py: f64 = 0.0
-}
 /// In the card's memory: an event, letters, the connection, and the words that were copied. X11 has no place for those, whoever copies keeps them.
 priv const EVENT: u64 = 4096
 priv const LETTERS: u64 = 8192
 priv const SCREEN: u64 = 128000
 priv const COPIED: u64 = 128008
 
-/// The closed hand that carries something.
-priv const FIST: u64 = 1
-priv fn atom(d: u64, name: str) -> u64 needs { Os } { let n = zero(name); Os.x_atom(d, n.view_of(), 0i32) }
+priv fn atom(d: u64, name: str) -> u64 needs { Os } { let n = zero(name); Own.x_atom(d, n.view_of(), 0i32) }
 priv fn window_open(mut u: Ui, title: str, w: f64, h: f64, bar: bool) -> bool needs { Os, Com, std.Unsafe } {
     let m = u.c.m
     let none = zero("")
-    let _ = Os.language(6i32, none.view_of())
+    let _ = Own.language(6i32, none.view_of())
     // Numbers stay with a point, whatever the language.
     let plain = zero("C")
-    let _ = Os.language(1i32, plain.view_of())
-    u.d = Os.x_open(0)
+    let _ = Own.language(1i32, plain.view_of())
+    u.d = Own.x_open(0)
     if u.d == 0 { return false }
     put_long(m + SCREEN, u.d)
-    let _ = Os.x_faults(Os.x_fault())
-    let screen = Os.x_screen(u.d)
+    let _ = Own.x_faults(Own.x_fault())
+    let screen = Own.x_screen(u.d)
     // How large letters shall be is the only thing that every desktop tells in the same way.
     let (xft, dpi) = (zero("Xft"), zero("dpi"))
-    let size: Option<f64> = try std.num.parse_f64(get_words(Os.x_wish(u.d, xft.view_of(), dpi.view_of()), 40))
+    let size: Option<f64> = try std.num.parse_f64(get_words(Own.x_wish(u.d, xft.view_of(), dpi.view_of()), 40))
     if size is .Some(v) { u.k = limit(v / 96.0, 1.0, 4.0) }
-    let (sw, sh) = (Os.x_wide(u.d, screen), Os.x_high(u.d, screen))
+    let (sw, sh) = (Own.x_wide(u.d, screen), Own.x_high(u.d, screen))
     u.wide = std.num.min((w * u.k).to_i32(), sw - 40i32)
     u.high = std.num.min((h * u.k).to_i32(), sh - 80i32)
-    u.h = Os.x_window(u.d, Os.x_root(u.d), (sw - u.wide) / 2i32, (sh - u.high) / 2i32, u.wide.to_u32(), u.high.to_u32(), 0u32, 0, 0)
+    u.h = Own.x_window(u.d, Own.x_root(u.d), (sw - u.wide) / 2i32, (sh - u.high) / 2i32, u.wide.to_u32(), u.high.to_u32(), 0u32, 0, 0)
     if u.h == 0 { return false }
     let name = zero(title)
-    let _ = Os.x_title(u.d, u.h, name.view_of())
+    let _ = Own.x_title(u.d, u.h, name.view_of())
     // What a desktop needs to know which program this is: its name two times, as WM_CLASS.
     let class = std.bytes.of_str("bloodscreen\u{0}Bloodscreen\u{0}")
     for i in 0..class.len() { std.ffi.MutPtr.from_raw<u8>(m + LETTERS + i).write(class.view_of()[i]) }
-    let _ = Os.x_note(u.d, u.h, 67, 31, 8i32, 0i32, m + LETTERS, class.len().to_i32())
+    let _ = Own.x_note(u.d, u.h, 67, 31, 8i32, 0i32, m + LETTERS, class.len().to_i32())
     // Keys, buttons, the pointer, when it leaves, and its size.
-    let _ = Os.x_listen(u.d, u.h, 0x22806Fi64)
+    let _ = Own.x_listen(u.d, u.h, 0x22806Fi64)
     put_long(m + EVENT, atom(u.d, "WM_DELETE_WINDOW"))
-    let _ = Os.x_closing(u.d, u.h, m + EVENT, 1i32)
-    let _ = Os.x_repeat(u.d, 1i32, 0)
-    let _ = Os.x_typing(none.view_of())
-    let im = Os.x_typing_open(u.d, 0, 0, 0)
-    if im != 0 { let (style, client) = (zero("inputStyle"), zero("clientWindow")); u.typing = Os.x_typing_for(im, style.view_of(), 0x408, client.view_of(), u.h, 0) }
+    let _ = Own.x_closing(u.d, u.h, m + EVENT, 1i32)
+    let _ = Own.x_repeat(u.d, 1i32, 0)
+    let _ = Own.x_typing(none.view_of())
+    let im = Own.x_typing_open(u.d, 0, 0, 0)
+    if im != 0 { let (style, client) = (zero("inputStyle"), zero("clientWindow")); u.typing = Own.x_typing_for(im, style.view_of(), 0x408, client.view_of(), u.h, 0) }
     u.glass_new()
     u.measure()
     true
 }
 fn Ui.glass_new(mut u: Ui) needs { Os, Com, std.Unsafe } {
-    if u.glass != 0 { Com.pen_end(u.glass) }
-    let s = Com.surface_window(u.d, u.h, Os.x_look(u.d, Os.x_screen(u.d)), u.wide, u.high)
-    u.glass = Com.pen(s)
-    Com.surface_end(s)
+    if u.glass != 0 { Cairo.pen_end(u.glass) }
+    let s = Own.surface_window(u.d, u.h, Own.x_look(u.d, Own.x_screen(u.d)), u.wide, u.high)
+    u.glass = Cairo.pen(s)
+    Cairo.surface_end(s)
 }
-fn Ui.measure(mut u: Ui) needs { Os, std.Unsafe } { u.w = std.f64.max(u.wide.to_f64(), 8.0) / u.k; u.tall = std.f64.max(u.high.to_f64(), 8.0) / u.k }
-fn Ui.come_up(u: Ui) needs { Os } { let _ = Os.x_show(u.d, u.h); let _ = Os.x_flush(u.d) }
+fn Ui.come_up(u: Ui) needs { Os } { let _ = Own.x_show(u.d, u.h); let _ = Own.x_flush(u.d) }
 fn Ui.shut(mut u: Ui) needs { Os, Com, std.Unsafe } {
     drop_sheet(mut u.face)
-    if u.glass != 0 { Com.pen_end(u.glass); u.glass = 0 }
-    if u.h != 0 { let _ = Os.x_window_end(u.d, u.h); let _ = Os.x_flush(u.d); u.h = 0 }
+    if u.glass != 0 { Cairo.pen_end(u.glass); u.glass = 0 }
+    if u.h != 0 { let _ = Own.x_window_end(u.d, u.h); let _ = Own.x_flush(u.d); u.h = 0 }
 }
-fn Ui.dress(mut u: Ui) needs { Os, std.Unsafe } { u.t = theme_of(u.conf.glass); u.again = true }
 /// A key that works everywhere belongs to the desktop here, which Wayland does not share.
 fn Ui.open_key_on(u: Ui) needs { Os } { }
 fn Ui.fill_screen(mut u: Ui, on: bool) needs { Os, std.Unsafe } {
     if on == u.full { return }
     let e = u.c.m + EVENT
-    let _ = Os.fill(e, 0i32, 192)
+    let _ = Unix.fill(e, 0i32, 192)
     put(e, 33u32); put_long(e + 32, u.h); put_long(e + 40, atom(u.d, "_NET_WM_STATE")); put(e + 48, 32u32)
     put_long(e + 56, if on { 1 } else { 0 }); put_long(e + 64, atom(u.d, "_NET_WM_STATE_FULLSCREEN")); put_long(e + 80, 1)
-    let _ = Os.x_send(u.d, Os.x_root(u.d), 0i32, 0x180000i64, e)
+    let _ = Own.x_send(u.d, Own.x_root(u.d), 0i32, 0x180000i64, e)
     u.full = on
     u.again = true
 }
@@ -107,13 +93,13 @@ fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
     let e = m + EVENT
     if u.up { u.active = "" }
     u.hit = false; u.up = false; u.twice = false; u.wheel = 0.0; u.sway = 0.0; u.keys.clear(); u.typed = ""; u.files.clear()
-    if ms > 0u32 && !u.again && Os.x_waiting(u.d) == 0i32 { put(e, Os.x_file(u.d).to_u32()); put(e + 4, 1u32); let _ = Os.wait(e, 1, ms.to_i32()) }
+    if ms > 0u32 && !u.again && Own.x_waiting(u.d) == 0i32 { put(e, Own.x_file(u.d).to_u32()); put(e + 4, 1u32); let _ = Own.wait(e, 1, ms.to_i32()) }
     u.again = false
     let gone = atom(u.d, "WM_DELETE_WINDOW")
     for _ in 0..200u64 {
-        if Os.x_waiting(u.d) == 0i32 { break }
-        let _ = Os.x_next(u.d, e)
-        let eaten = Os.x_eaten(e, 0) != 0i32
+        if Own.x_waiting(u.d) == 0i32 { break }
+        let _ = Own.x_next(u.d, e)
+        let eaten = Own.x_eaten(e, 0) != 0i32
         let (what, x, y) = (get(e), get_i(e + 64).to_f64() / u.k, get_i(e + 68).to_f64() / u.k)
         u.stale = true
         if what == 6u32 { u.x = x; u.y = y }
@@ -142,11 +128,11 @@ fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
         }
         else if what == 2u32 {
             u.held(get(e + 80))
-            let k = key_of(Os.x_sign(e, 0i32))
+            let k = key_of(Own.x_sign(e, 0i32))
             if k == 18u32 { u.pan = true }
             if !eaten && k != 0u32 { u.keys.push(k) }
             if !eaten && u.typing != 0 {
-                let n = Os.x_letters(u.typing, e, m + LETTERS, 255i32, m + OUT, m + OUT + 8)
+                let n = Own.x_letters(u.typing, e, m + LETTERS, 255i32, m + OUT, m + OUT + 8)
                 if n > 0i32 && n < 255i32 {
                     std.ffi.MutPtr.from_raw<u8>(m + LETTERS + n.to_u64()).write(0u8)
                     let s = get_words(m + LETTERS, 256)
@@ -154,7 +140,7 @@ fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
                 }
             }
         }
-        else if what == 3u32 { let k = key_of(Os.x_sign(e, 0i32)); if k == 18u32 { u.pan = false } }
+        else if what == 3u32 { let k = key_of(Own.x_sign(e, 0i32)); if k == 18u32 { u.pan = false } }
         else if what == 8u32 { if !u.down { u.x = -1.0; u.y = -1.0 } }
         else if what == 10u32 { u.pan = false }
         else if what == 22u32 { let (w, h) = (get_i(e + 56), get_i(e + 60)); if w != u.wide || h != u.high { u.wide = w; u.high = h; u.glass_new() }; u.again = true }
@@ -164,40 +150,14 @@ fn Ui.news(mut u: Ui, ms: u32) needs { Os, Com, std.Unsafe } {
     }
 }
 
-/// Begins a picture of the window.
-fn Ui.begin(mut u: Ui) needs { Os, Com, std.Unsafe } {
-    u.measure()
-    if u.face.w != u.w_px() || u.face.h != u.h_px() { drop_sheet(mut u.face); u.face = u.c.sheet_as(u.w_px(), u.h_px(), 1i32) }
-    u.pointer = 32512
-    u.tip = ""
-    u.c.begin(u.face)
-    u.c.clear(u.t.floor)
-    u.c.place(0.0, 0.0, u.k)
-}
 /// Lays the finished picture into the window in one go.
 fn Ui.present(mut u: Ui) needs { Os, Com, std.Unsafe } {
     let _ = u.c.end()
-    Com.how(u.glass, 1i32)
-    Com.ink_surface(u.glass, it_of(u.face.bitmap), 0.0, 0.0)
-    Com.paint(u.glass)
-    Com.flush(Com.target(u.glass))
-    let _ = Os.x_flush(u.d)
-}
-fn Ui.end(mut u: Ui) needs { Os, Com, std.Unsafe } {
-    if u.tip != "" {
-        let w = u.c.width(12.0, 400i32, u.tip) + 16.0
-        let x = limit(u.x - w / 2.0, 4.0, std.f64.max(u.w - w - 4.0, 4.0))
-        let y = if u.y > u.tall - 60.0 { u.y - 34.0 } else { u.y + 22.0 }
-        u.c.round(box(x, y, w, 24.0), 12.0, u.t.hole)
-        u.c.round_edge(box(x + 0.5, y + 0.5, w - 1.0, 23.0), 11.5, 1.0, faint(u.t.bright, 0.38))
-        u.c.write(box(x + 8.0, y, w, 24.0), 12.0, 400i32, 0i32, u.t.ink, u.tip)
-    }
-    u.present()
-    u.point(u.pointer)
-    // What was just chosen is drawn right away, also above the place where it was pressed.
-    if u.up || u.hit { u.again = true }
-    if u.up { u.active = "" }
-    u.stale = false
+    Cairo.how(u.glass, 1i32)
+    Cairo.ink_surface(u.glass, it_of(u.face.bitmap), 0.0, 0.0)
+    Cairo.paint(u.glass)
+    Cairo.flush(Cairo.target(u.glass))
+    let _ = Own.x_flush(u.d)
 }
 /// Shows this pointer. They have Windows' numbers, X11's are in its cursorfont.h.
 fn Ui.point(mut u: Ui, n: u64) needs { Os } {
@@ -206,11 +166,11 @@ fn Ui.point(mut u: Ui, n: u64) needs { Os } {
     let c = 0u64
     for s in u.shapes { if s.0 == n { c = s.1 } }
     if c == 0 {
-        c = Os.x_pointer(u.d, match n { 32513 => 152u32, 32515 => 34u32, 32649 => 60u32, 32644 => 108u32, 32645 => 116u32, 32646 => 52u32, 32642 => 14u32, 32643 => 12u32, 1 => 52u32, _ => 68u32 })
+        c = Own.x_pointer(u.d, match n { 32513 => 152u32, 32515 => 34u32, 32649 => 60u32, 32644 => 108u32, 32645 => 116u32, 32646 => 52u32, 32642 => 14u32, 32643 => 12u32, 1 => 52u32, _ => 68u32 })
         u.shapes.push((n, c))
     }
-    let _ = Os.x_pointer_set(u.d, u.h, c)
-    let _ = Os.x_flush(u.d)
+    let _ = Own.x_pointer_set(u.d, u.h, c)
+    let _ = Own.x_flush(u.d)
 }
 
 // ---- Copied words ----
@@ -219,134 +179,42 @@ fn Ui.point(mut u: Ui, n: u64) needs { Os } {
 priv fn clip_give(m: u64, d: u64, e: u64) needs { Os, std.Unsafe } {
     let (who, name, kind, place, time) = (get_long(e + 40), get_long(e + 48), get_long(e + 56), get_long(e + 64), get_long(e + 72))
     let (utf8, a, words) = (atom(d, "UTF8_STRING"), e + 256, get_long(m + COPIED))
-    let _ = Os.fill(a, 0i32, 192)
+    let _ = Unix.fill(a, 0i32, 192)
     put(a, 31u32); put_long(a + 32, who); put_long(a + 40, name); put_long(a + 48, kind); put_long(a + 64, time)
-    if kind == utf8 && words != 0 { let n = get_words(words, 1000000).len(); let _ = Os.x_note(d, who, place, utf8, 8i32, 0i32, words, n.to_i32()); put_long(a + 56, place) }
-    if kind == atom(d, "TARGETS") { put_long(e + 200, utf8); let _ = Os.x_note(d, who, place, 4, 32i32, 0i32, e + 200, 1i32); put_long(a + 56, place) }
-    let _ = Os.x_send(d, who, 0i32, 0i64, a)
-    let _ = Os.x_flush(d)
+    if kind == utf8 && words != 0 { let n = get_words(words, 1000000).len(); let _ = Own.x_note(d, who, place, utf8, 8i32, 0i32, words, n.to_i32()); put_long(a + 56, place) }
+    if kind == atom(d, "TARGETS") { put_long(e + 200, utf8); let _ = Own.x_note(d, who, place, 4, 32i32, 0i32, e + 200, 1i32); put_long(a + 56, place) }
+    let _ = Own.x_send(d, who, 0i32, 0i64, a)
+    let _ = Own.x_flush(d)
 }
 priv fn clip_put(m: u64, h: u64, s: str) needs { Os, std.Unsafe } {
     let (d, b) = (get_long(m + SCREEN), std.bytes.of_str(s))
     if d == 0 { return }
-    Os.memory_free(get_long(m + COPIED))
-    let p = Os.memory(b.len() + 1)
+    Unix.memory_free(get_long(m + COPIED))
+    let p = Unix.memory(b.len() + 1)
     for i in 0..b.len() { std.ffi.MutPtr.from_raw<u8>(p + i).write(b.view_of()[i]) }
     std.ffi.MutPtr.from_raw<u8>(p + b.len()).write(0u8)
     put_long(m + COPIED, p)
-    let _ = Os.x_clip_take(d, atom(d, "CLIPBOARD"), h, 0)
-    let _ = Os.x_flush(d)
+    let _ = Own.x_clip_take(d, atom(d, "CLIPBOARD"), h, 0)
+    let _ = Own.x_flush(d)
 }
 /// Asks whoever copied last, and waits a fifth of a second at most.
 priv fn clip_text(m: u64, h: u64) -> str needs { Os, std.Unsafe } {
     let d = get_long(m + SCREEN)
     if d == 0 { return "" }
     let (board, place, e) = (atom(d, "CLIPBOARD"), atom(d, "BLOODSCREEN_PASTE"), m + EVENT)
-    if Os.x_clip_owner(d, board) == h { return get_words(get_long(m + COPIED), 20000) }
-    let _ = Os.x_clip_ask(d, board, atom(d, "UTF8_STRING"), place, h, 0)
-    let _ = Os.x_flush(d)
+    if Own.x_clip_owner(d, board) == h { return get_words(get_long(m + COPIED), 20000) }
+    let _ = Own.x_clip_ask(d, board, atom(d, "UTF8_STRING"), place, h, 0)
+    let _ = Own.x_flush(d)
     for _ in 0..100u64 {
-        if Os.x_found(d, h, 31i32, e) == 0i32 { let _ = Os.nap(2000u32); continue }
+        if Own.x_found(d, h, 31i32, e) == 0i32 { let _ = Unix.nap(2000u32); continue }
         if get_long(e + 56) == 0 { break }
         put_long(e + 288, 0)
-        let _ = Os.x_note_read(d, h, place, 0i64, 20000i64, 1i32, 0, e + 256, e + 264, e + 272, e + 280, e + 288)
+        let _ = Own.x_note_read(d, h, place, 0i64, 20000i64, 1i32, 0, e + 256, e + 264, e + 272, e + 280, e + 288)
         let p = get_long(e + 288)
         let s = get_words(p, 20000)
-        if p != 0 { let _ = Os.x_free(p) }
+        if p != 0 { let _ = Own.x_free(p) }
         return s
     }
     ""
 }
 
-// ---- Questions ----
-
-/// Asks in the window itself, which goes dark behind it. Gives the number of the button from 1 on, or 0. The first is the one that Enter presses.
-fn Ui.ask(mut u: Ui, title: str, words: str, names: Vec<str>) -> u64 needs { Os, Com, std.Unsafe } {
-    if u.h == 0 || u.face.bitmap == 0 { return 0 }
-    let (title, words) = (u.tr(title), u.tr(words))
-    u.c.begin(u.face)
-    u.c.clip(box(0.0, 0.0, 1000000.0, 1000000.0))
-    u.c.fill(box(0.0, 0.0, 1000000.0, 1000000.0), 0x96000000u32)
-    u.c.clip_end()
-    let _ = u.c.end()
-    u.down = false; u.active = ""; u.again = true
-    let (at, n) = (0u64, names.len())
-    let out: Option<u64> = .None
-    while out is .None {
-        u.measure()
-        if u.face.w != u.w_px() || u.face.h != u.h_px() { drop_sheet(mut u.face); u.face = u.c.sheet_as(u.w_px(), u.h_px(), 1i32); u.c.begin(u.face); u.c.clear(u.t.floor); let _ = u.c.end() }
-        u.c.begin(u.face)
-        u.c.place(0.0, 0.0, u.k)
-        u.pointer = 32512
-        let f = u.c.style(13.5, 400i32, false, UI_FONT, 0i32, true)
-        // About how many lines the words take.
-        let lines = std.f64.ceil(u.c.measure(f, words) / 330.0) + (words.split("\n").len() - 1).to_f64()
-        let b = box((u.w - 400.0) / 2.0, (u.tall - 130.0 - lines * 20.0) / 2.0, 400.0, 130.0 + lines * 20.0)
-        u.c.round(b, 14.0, mix(u.t.floor, 0xffffffffu32, 0.05))
-        u.ring(b, 14.0, 1.0, mix(u.t.floor, u.t.bright, 0.3))
-        u.c.write(box(b.x + 24.0, b.y + 20.0, 352.0, 26.0), 17.0, 600i32, 0i32, u.t.ink, title)
-        u.c.letters(f, box(b.x + 24.0, b.y + 50.0, 352.0, lines * 20.0 + 6.0), u.t.dim, words)
-        let many = std.num.max(n, 2).to_f64()
-        let wide = (352.0 - 8.0 * (many - 1.0)) / many
-        for i in 0..n {
-            let r = box(b.x + 24.0 + (if n == 1 { 1.0 } else { i.to_f64() }) * (wide + 8.0), b.y + b.h - 56.0, wide, 36.0)
-            u.c.round(r.shrink(-3.0), 20.0, if at == i && n > 1 { u.t.ink } else { mix(u.t.floor, 0xffffffffu32, 0.05) })
-            u.c.round(r.shrink(-1.5), 19.0, mix(u.t.floor, 0xffffffffu32, 0.05))
-            if u.button("ask$i", r, 0u32, names[i], if i == 0 { 2 } else { 1 }) { out = .Some(i + 1) }
-        }
-        u.present()
-        u.point(u.pointer)
-        if u.up { u.active = "" }
-        if out is .Some(_) { break }
-        u.news(1000u32)
-        if u.close { u.close = false; out = .Some(0) }
-        for k in u.keys {
-            if k == 27u32 { out = .Some(0) }
-            if k == 13u32 || k == 32u32 { out = .Some(at + 1) }
-            if k == 9u32 || k == 39u32 { at = (at + 1) % n }
-            if k == 37u32 { at = (at + n - 1) % n }
-        }
-    }
-    u.down = false; u.hit = false; u.up = false; u.mid = false; u.pan = false; u.ctrl = false; u.shift = false
-    u.active = ""
-    u.keys.clear()
-    u.typed = ""
-    u.again = true
-    out ?? 0
-}
-/// A menu at the pointer. Gives the number of what was chosen, from 1, or 0.
-fn Ui.menu(mut u: Ui, lines: Vec<str>) -> u64 needs { Os, Com, std.Unsafe } {
-    if u.h == 0 || u.face.bitmap == 0 { return 0 }
-    let names: Vec<str> = []
-    let wide: f64 = 120.0
-    for l in lines { let s = u.tr(l); wide = std.f64.max(wide, u.c.width(13.0, 400i32, s) + 32.0); names.push(s) }
-    let high = names.len().to_f64() * 30.0 + 8.0
-    let b = box(limit(u.x, 4.0, std.f64.max(u.w - wide - 4.0, 4.0)), limit(u.y, 4.0, std.f64.max(u.tall - high - 4.0, 4.0)), wide, high)
-    u.down = false; u.active = ""
-    let out: Option<u64> = .None
-    loop {
-        u.c.begin(u.face)
-        u.c.place(0.0, 0.0, u.k)
-        u.c.round(b, 10.0, u.t.hole)
-        u.ring(b, 10.0, 1.0, u.t.edge)
-        for i in 0..names.len() {
-            let r = box(b.x + 4.0, b.y + 4.0 + i.to_f64() * 30.0, b.w - 8.0, 30.0)
-            if r.has(u.x, u.y) { u.c.round(r, 7.0, u.t.chosen); if u.hit { out = .Some(i + 1) } }
-            u.c.write(box(r.x + 10.0, r.y, r.w, r.h), 13.0, 400i32, 0i32, u.t.ink, names[i])
-        }
-        u.present()
-        u.point(32512)
-        if out is .Some(_) { break }
-        u.again = false
-        u.news(1000u32)
-        if u.close || u.key(27u32) || (u.hit && !b.has(u.x, u.y)) { out = .Some(0) }
-        // The window has another size now, and with it another picture below.
-        if u.face.w != u.wide || u.face.h != u.high { out = .Some(0) }
-        if out is .Some(_) { break }
-    }
-    // The end of this press belongs to nobody.
-    u.hit = false; u.up = false; u.down = false; u.active = ""
-    u.keys.clear()
-    u.again = true
-    out ?? 0
-}

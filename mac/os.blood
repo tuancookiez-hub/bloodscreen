@@ -1,0 +1,139 @@
+/// The Mac's own part: AppKit and Core Graphics, called straight from Blood, and where things are on a Mac.
+namespace bloodscreen
+
+/// An object of the Mac, and the name of something it can be asked.
+@derive(Copy)
+@repr(transparent) pub struct Apple { raw: u64 }
+@repr(C) @derive(Copy)
+struct AppleTwo { x: f64, y: f64 }
+@repr(C) @derive(Copy)
+struct AppleFour { x: f64, y: f64, w: f64, h: f64 }
+
+pub shareable extern service Own {
+    priv fn class(name: std.ffi.CStr) -> Apple = "objc_getClass";
+    priv fn pool() -> u64 = "objc_autoreleasePoolPush";
+    priv fn pool_end(pool: u64) = "objc_autoreleasePoolPop";
+    priv fn me(@ptr mut to: [u8], n: u64) -> i32 = "_NSGetExecutablePath";
+
+    @objc("sharedApplication") priv fn app(class: Apple) -> Apple;
+    @objc("setActivationPolicy:") priv fn app_kind(o: Apple, kind: i64) -> bool;
+    @objc("finishLaunching") priv fn app_ready(o: Apple);
+    @objc("activateIgnoringOtherApps:") priv fn app_front(o: Apple, on: bool);
+    @objc("nextEventMatchingMask:untilDate:inMode:dequeue:") priv fn next(app: Apple, mask: u64, until: Apple, mode: Apple, take: bool) -> u64;
+    @objc("sendEvent:") priv fn pass_on(app: Apple, event: Apple);
+    @objc("dateWithTimeIntervalSinceNow:") priv fn soon(class: Apple, s: f64) -> Apple;
+    @objc("stringWithUTF8String:") priv fn string(class: Apple, @ptr s: [u8]) -> Apple;
+    @objc("UTF8String") priv fn letters(o: Apple) -> u64;
+
+    @objc("alloc") priv fn alloc(class: Apple) -> Apple;
+    @objc("initWithContentRect:styleMask:backing:defer:") priv fn window(o: Apple, move inside: AppleFour, style: u64, backing: u64, later: bool) -> Apple;
+    @objc("setReleasedWhenClosed:") priv fn set_gone(o: Apple, on: bool);
+    @objc("setTitle:") priv fn set_title(o: Apple, s: Apple);
+    @objc("toggleFullScreen:") priv fn full(o: Apple, by: u64);
+    @objc("setAcceptsMouseMovedEvents:") priv fn set_moves(o: Apple, on: bool);
+    @objc("setTabbingMode:") priv fn set_tabs(o: Apple, how: i64);
+    @objc("center") priv fn centre(o: Apple);
+    @objc("makeKeyAndOrderFront:") priv fn show(o: Apple, by: u64);
+    @objc("miniaturize:") priv fn hide(o: Apple, by: u64);
+    @objc("deminiaturize:") priv fn unhide(o: Apple, by: u64);
+    @objc("close") priv fn close(o: Apple);
+    @objc("isVisible") priv fn seen(o: Apple) -> bool;
+    @objc("isMiniaturized") priv fn small(o: Apple) -> bool;
+    @objc("backingScaleFactor") priv fn sharp(o: Apple) -> f64;
+    @objc("contentView") priv fn inside(o: Apple) -> Apple;
+    @objc("bounds") priv fn bounds(o: Apple) -> AppleFour;
+    @objc("setWantsLayer:") priv fn set_layered(o: Apple, on: bool);
+    @objc("layer") priv fn layer(o: Apple) -> Apple;
+    @objc("setContents:") priv fn set_picture(o: Apple, picture: u64);
+    @objc("setContentsScale:") priv fn set_sharp(o: Apple, k: f64);
+    @objc("begin") priv fn still_on(class: Apple);
+    @objc("setDisableActions:") priv fn still_set(class: Apple, on: bool);
+    @objc("commit") priv fn still_end(class: Apple);
+
+    @objc("type") priv fn kind(event: Apple) -> u64;
+    @objc("window") priv fn window_of(event: Apple) -> u64;
+    @objc("keyCode") priv fn key(event: Apple) -> u16;
+    @objc("characters") priv fn typed(event: Apple) -> u64;
+    @objc("charactersIgnoringModifiers") priv fn plain(event: Apple) -> u64;
+    @objc("modifierFlags") priv fn with(event: Apple) -> u64;
+    @objc("locationInWindow") priv fn place(event: Apple) -> AppleTwo;
+    @objc("clickCount") priv fn clicks(event: Apple) -> i64;
+    @objc("scrollingDeltaX") priv fn wheel_x(event: Apple) -> f64;
+    @objc("scrollingDeltaY") priv fn wheel(event: Apple) -> f64;
+    @objc("hasPreciseScrollingDeltas") priv fn wheel_fine(event: Apple) -> bool;
+
+    @objc("arrowCursor") priv fn arrow(class: Apple) -> Apple;
+    @objc("IBeamCursor") priv fn beam(class: Apple) -> Apple;
+    @objc("pointingHandCursor") priv fn hand(class: Apple) -> Apple;
+    @objc("closedHandCursor") priv fn fist(class: Apple) -> Apple;
+    @objc("crosshairCursor") priv fn cross(class: Apple) -> Apple;
+    @objc("resizeLeftRightCursor") priv fn sides(class: Apple) -> Apple;
+    @objc("resizeUpDownCursor") priv fn ends(class: Apple) -> Apple;
+    @objc("set") priv fn pointer_set(o: Apple);
+
+    @objc("generalPasteboard") priv fn clip(class: Apple) -> Apple;
+    @objc("stringForType:") priv fn clip_get(o: Apple, kind: Apple) -> u64;
+    @objc("clearContents") priv fn clip_clear(o: Apple) -> i64;
+    @objc("setString:forType:") priv fn clip_set(o: Apple, s: Apple, kind: Apple) -> bool;
+
+    priv fn colours() -> u64 = "CGColorSpaceCreateDeviceRGB";
+    priv fn colours_end(c: u64) = "CGColorSpaceRelease";
+    priv fn page(data: u64, w: u64, h: u64, bits: u64, row: u64, colours: u64, how: u32) -> u64 = "CGBitmapContextCreate";
+    priv fn page_picture(page: u64) -> u64 = "CGBitmapContextCreateImage";
+    priv fn page_end(page: u64) = "CGContextRelease";
+    priv fn picture_end(p: u64) = "CGImageRelease";
+
+    priv fn moment(from: u64) -> u64 = "CGEventCreate";
+    priv fn moment_at(e: u64) -> AppleTwo = "CGEventGetLocation";
+    priv fn moment_end(e: u64) = "CFRelease";
+    priv fn pressed(state: i32, button: u32) -> bool = "CGEventSourceButtonState";
+    priv fn screens(most: u32, list: u64, n: u64) -> i32 = "CGGetActiveDisplayList";
+    priv fn screen_box(id: u32) -> AppleFour = "CGDisplayBounds";
+    priv fn may_record() -> bool = "CGRequestScreenCaptureAccess";
+}
+/// The clock that only goes forward: CLOCK_UPTIME_RAW, by which the Mac also dates the pictures of a recording.
+priv const TICKS: i32 = 8i32
+
+/// A string of the Mac, and its words.
+priv fn apple(s: str) -> Apple needs { Own } { let z = zero(s); Own.string(Own.class(c"NSString"), z.view_of()) }
+priv fn apple_words(o: u64) -> str needs { Own, std.Unsafe } { if o == 0 { "" } else { get_words(Own.letters(Apple { raw: o }), 100000) } }
+
+priv fn data_folder(m: u64) -> str needs { Os, std.Unsafe } { let f = "${setting_of("HOME")}/Library/Application Support/Bloodscreen"; make_folder(m, f); f }
+priv fn own_path(m: u64) -> str needs { Os, std.Unsafe } {
+    let to = Vec.filled<u8>(4000, 0u8)
+    put(m + OUT, 4000u32)
+    if Own.me(mut to.slice_mut(0, 4000), m + OUT) != 0i32 { return "" }
+    let n = 0u64
+    while n < 4000 && to[n] != 0u8 { n = n + 1 }
+    let s: Option<str> = try std.text.from_utf8(to.slice(0, n))
+    s ?? ""
+}
+priv fn known_folder(m: u64, id: (u64, u64)) -> str needs { Os, std.Unsafe } { "${setting_of("HOME")}/${if id.0 == 0x455B99B518989B1Du64 { "Movies" } else { "Pictures" }}" }
+/// Shows this file in the Finder.
+priv fn reveal(m: u64, name: str) needs { Os, std.Unsafe } { let _ = run_words("open -R ${quoted(name.replace("\\", "/"))} 2> /dev/null") }
+
+/// A word for AppleScript.
+priv fn said(s: str) -> str { "\"${s.replace("\\", "/").replace("\"", "\\\"")}\"" }
+priv fn script(line: str) -> str needs { Os } { run_words("osascript -e ${quoted(line)} 2> /dev/null < /dev/null").trim().clone() }
+/// The Mac's own windows for files. `kinds` is a list like "Videos|*.mp4;*.mov|".
+priv fn ask_file(m: u64, h: u64, save: bool, kinds: str, name: str, folder: str, tail: str) -> Option<str> needs { Os, std.Unsafe } {
+    let at = if folder != "" && folder_exists(m, folder) { " default location (POSIX file ${said(folder)})" } else { "" }
+    let out = ""
+    if save { out = script("POSIX path of (choose file name default name ${said(name)}$at)") }
+    else {
+        let list = ""
+        let p = kinds.split("|")
+        if p.len() > 1 { for k in p[1].split(";") { if k.starts_with("*.") { list.push("${if list == "" { "" } else { ", " }}${said(k[2..k.len()])}") } } }
+        out = script("POSIX path of (choose file${if list == "" { "" } else { " of type {$list}" }}$at)")
+    }
+    if out == "" { return .None }
+    if save && tail != "" && !out.lower().ends_with(".$tail") { .Some("$out.$tail") } else { .Some(out) }
+}
+priv fn ask_folder(m: u64, h: u64) -> Option<str> needs { Os, Com, std.Unsafe } { let out = script("POSIX path of (choose folder)"); if out == "" { .None } else { .Some(out) } }
+priv fn ask_colour(m: u64, h: u64, now: u32) -> Option<u32> needs { Os, std.Unsafe } {
+    let out = script("choose color default color {${((now >> 16u32) & 255u32) * 257u32}, ${((now >> 8u32) & 255u32) * 257u32}, ${(now & 255u32) * 257u32}}").split(",")
+    if out.len() < 3 { return .None }
+    let c = 0xffu32
+    for i in 0..3u64 { c = (c << 8u32) | std.num.min((std.num.parse_u32(out[i].trim()) ?? 0u32) / 257u32, 255u32) }
+    .Some(c)
+}

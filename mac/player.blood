@@ -1,0 +1,68 @@
+/// Plays the film's sound through the Mac's AudioQueue. Its clock leads the picture, so the two stay together.
+namespace bloodscreen
+
+pub shareable extern service Line {
+    priv fn line_open(form: u64, call: std.ffi.CFn<fn(u64, u64, u64) -> i32>, with: u64, round: u64, mode: u64, how: u32, out: u64) -> i32 = "AudioQueueNewOutput";
+    priv fn line_room(line: u64, bytes: u32, out: u64) -> i32 = "AudioQueueAllocateBuffer";
+    priv fn line_send(line: u64, room: u64, n: u32, facts: u64) -> i32 = "AudioQueueEnqueueBuffer";
+    priv fn line_start(line: u64, at: u64) -> i32 = "AudioQueueStart";
+    priv fn line_time(line: u64, track: u64, out: u64, broke: u64) -> i32 = "AudioQueueGetCurrentTime";
+    priv fn line_end(line: u64, now: bool) -> i32 = "AudioQueueDispose";
+    @c_symbol("bs_played") priv fn played() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>;
+}
+/// Told when a room was played. The clock says the same, so nothing is done here.
+@c_fn("bs_played")
+pub fn on_played(_with: u64, _line: u64, _room: u64) -> i32 { 0i32 }
+
+/// Pairs in one room, and the number of rooms that go round.
+priv const ROOM: u64 = 2400
+priv const ROOMS: u64 = 12
+struct Player { line: u64 = 0, rooms: Vec<u64> = [], put: u64 = 0, sound: Vec<Cutter> = [], from: f64 = 0.0, began: f64 = 0.0, on: bool = false }
+
+/// Starts at `from` milliseconds into the finished film, which is made of these parts of the recording.
+fn Player.play(mut p: Player, m: u64, name: str, parts: Vec<Part>, from: f64) needs { Os, Com, std.Unsafe } {
+    p.stop()
+    p.from = from
+    p.put = 0
+    p.on = true
+    p.began = now_s(m)
+    // 48000 pairs of 16 bit numbers a second: 'lpcm', whole numbers with a sign, packed.
+    put_real(m, 48000.0)
+    for (i, v) in [(0u64, 0x6C70636Du32), (1u64, 12u32), (2u64, 4u32), (3u64, 1u32), (4u64, 4u32), (5u64, 2u32), (6u64, 16u32), (7u64, 0u32)] { put(m + 8 + i * 4, v) }
+    put_long(m + OUT, 0)
+    // Without speakers the clock of the computer leads.
+    if Line.line_open(m, Line.played(), 0, 0, 0, 0u32, m + OUT) != 0i32 { return }
+    p.line = get_long(m + OUT)
+    p.rooms.clear()
+    for _ in 0..ROOMS { put_long(m + OUT, 0); if Line.line_room(p.line, (ROOM * 4).to_u32(), m + OUT) == 0i32 { p.rooms.push(get_long(m + OUT)) } }
+    if p.rooms.len() != ROOMS { let _ = Line.line_end(p.line, true); p.line = 0; return }
+    p.sound.push(cutter_new(m, source_open(m, name), parts, (from * 48.0).to_u64(), true))
+    p.feed(m)
+    let _ = Line.line_start(p.line, 0)
+    p.began = now_s(m)
+}
+/// Pairs that were heard so far.
+fn Player.heard(p: Player, m: u64) -> f64 needs { Os, Com, std.Unsafe } { if Line.line_time(p.line, 0, m + OUT, 0) != 0i32 { 0.0 } else { std.f64.max(get_real(m + OUT), 0.0) } }
+/// Keeps a third of a second ahead. A room is used again only long after it was heard.
+fn Player.feed(mut p: Player, m: u64) needs { Os, Com, std.Unsafe } {
+    if p.line == 0 || p.sound.len() == 0 { return }
+    let heard = p.heard(m).to_u64()
+    while p.put < heard + ROOM * 7 {
+        let piece = p.sound[0].take(m, ROOM)
+        while piece.len() < ROOM * 2 { piece.push(0i16) }
+        // A room: what it can hold, at 8 where that is, at 16 how much is in it.
+        let room = p.rooms[p.put / ROOM % ROOMS]
+        let to = get_long(room + 8)
+        for i in 0..ROOM { put(to + i * 4, (piece[i * 2].to_i32() & 0xFFFFi32).to_u32() | ((piece[i * 2 + 1].to_i32() & 0xFFFFi32).to_u32() << 16u32)) }
+        put(room + 16, (ROOM * 4).to_u32())
+        if Line.line_send(p.line, room, 0u32, 0) != 0i32 { return }
+        p.put = p.put + ROOM
+    }
+}
+/// Where the film is now, in milliseconds.
+fn Player.now(p: Player, m: u64) -> f64 needs { Os, Com, std.Unsafe } { if p.line == 0 { p.from + (now_s(m) - p.began) * 1000.0 } else { p.from + p.heard(m) / 48.0 } }
+fn Player.stop(mut p: Player) needs { Com, std.Unsafe } {
+    if p.line != 0 { let _ = Line.line_end(p.line, true); p.line = 0; p.rooms.clear() }
+    if p.sound.len() > 0 { p.sound[0].src.close(); p.sound.clear() }
+    p.on = false
+}

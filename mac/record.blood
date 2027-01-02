@@ -1,0 +1,144 @@
+/// Records on the Mac. FFmpeg takes the screen, the microphone and the webcam through AVFoundation, and this program notes meanwhile where the pointer is.
+/// The computer's own sound and single windows are missing: FFmpeg cannot get them from the Mac.
+namespace bloodscreen
+
+struct Choice { name: str = "", number: u64 = 0, at: AppleFour = AppleFour { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+struct Tapes { line: u64 = 0, video: str = "", cam: str = "", log: str = "", trail: Trail = Trail {}, down: u32 = 0u32, from: f64 = 0.0, date: u64 = 0, what: Choice = Choice {}, pointer: bool = false }
+
+priv fn film_folder(m: u64) -> str needs { Os, std.Unsafe } {
+    let f = "${known_folder(m, (0x455B99B518989B1Du64, 0u64))}/Bloodscreen"
+    make_folder(m, f)
+    if folder_exists(m, f) { f } else { data_folder(m) }
+}
+priv fn screens_of(m: u64) -> Vec<Choice> needs { Os, std.Unsafe } {
+    let out: Vec<Choice> = []
+    put(m + OUT, 0u32)
+    if Own.screens(16u32, m + OUT + 8, m + OUT) != 0i32 { return out }
+    for i in 0..get(m + OUT).to_u64() {
+        let b = Own.screen_box(get(m + OUT + 8 + i * 4))
+        out.push(Choice { name: "Screen ${i + 1} (${b.w.to_i32()} x ${b.h.to_i32()})", number: i, at: b })
+    }
+    out
+}
+/// Begins. Gives what went wrong, or nothing.
+fn Tapes.start(mut t: Tapes, m: u64, what: Choice, mic: bool, cam: bool, pointer: bool) -> str needs { Os, Com, std.Unsafe } {
+    if !Own.may_record() { return "Allow Bloodscreen under System Settings, Privacy & Security, Screen Recording. Then start it again." }
+    let id = "${date_ms(m)}"
+    let folder = film_folder(m)
+    t = Tapes { video: "$folder/recording-$id.mp4", cam: if cam { "$folder/webcam-$id.mp4" } else { "" }, log: "${data_folder(m)}/recording.log", what: what.clone(), pointer }
+    let eye = "-thread_queue_size 512 -f avfoundation -capture_cursor ${if pointer { 1u32 } else { 0u32 }} -framerate 60 -i ${quoted("Capture screen ${what.number}:none")}"
+    let ears = if mic { " -thread_queue_size 1024 -f avfoundation -i ':default'" } else { "" }
+    let camera = if cam { " -thread_queue_size 512 -f avfoundation -framerate 30 -i 'default:none'" } else { "" }
+    let even = "fps=60,crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv"
+    let tones = if mic { ";[1:a]aresample=48000:async=1[a]" } else { "" }
+    let film = "-c:v libx264 -preset ultrafast -crf 16 -g 60 -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -movflags frag_keyframe+empty_moov"
+    let second = if cam { " -map ${if mic { 2u32 } else { 1u32 }}:v -c:v libx264 -preset ultrafast -crf 20 -g 30 -pix_fmt yuv420p -movflags frag_keyframe+empty_moov ${quoted(t.cam)}" } else { "" }
+    t.line = run("exec ffmpeg -hide_banner -nostats -loglevel info -y $eye$ears$camera -filter_complex '[0:v]$even[v]$tones' -map '[v]' ${if mic { "-map '[a]' -c:a aac -b:a 192k" } else { "" }} $film ${quoted(t.video)}$second > /dev/null 2> ${quoted(t.log)}", true)
+    if t.line == 0 { return "The recording could not be started." }
+    t.from = now_s(m) * 1000.0
+    t.date = date_ms(m)
+    ""
+}
+/// Notes where the pointer is now.
+fn Tapes.note(mut t: Tapes, m: u64) needs { Os, std.Unsafe } {
+    let e = Own.moment(0)
+    if e == 0 { return }
+    let p = Own.moment_at(e)
+    Own.moment_end(e)
+    let b = t.what.at
+    let (x, y) = ((p.x - b.x) / std.f64.max(b.w, 1.0), (p.y - b.y) / std.f64.max(b.h, 1.0))
+    // Left, right, middle.
+    let held: u32 = 0u32
+    for i in 0u32..3u32 { if Own.pressed(0i32, i) { held = held | (1u32 << i) } }
+    let press = 0u8
+    for i in 0u32..3u32 { if press == 0u8 && (held & (1u32 << i)) != 0u32 && (t.down & (1u32 << i)) == 0u32 { press = (i + 1u32).to_u8() } }
+    if held == 0u32 && t.down != 0u32 { press = LET_GO }
+    t.down = held
+    t.trail.t.push(now_s(m) * 1000.0 - t.from)
+    t.trail.x.push(limit(x, 0.0, 1.0))
+    t.trail.y.push(limit(y, 0.0, 1.0))
+    t.trail.seen.push(x >= 0.0 && x <= 1.0 && y >= 0.0 && y <= 1.0)
+    t.trail.kind.push(0i32)
+    t.trail.art.push(-1i32)
+    t.trail.press.push(press)
+}
+/// Ends it. Gives the film, or what went wrong.
+fn Tapes.stop(mut t: Tapes, m: u64, keep: bool) -> Result<str, str> needs { Os, Com, std.Unsafe } {
+    // FFmpeg ends properly when it reads a q.
+    let q = zero("q")
+    let _ = Unix.write(q.view_of(), 1, 1, t.line)
+    let _ = Unix.push(t.line)
+    let _ = Unix.program_end(t.line)
+    t.line = 0
+    let said = read_words(m, t.log) ?? ""
+    if !keep { delete_file(m, t.video); if t.cam != "" { delete_file(m, t.cam) }; return .Err("") }
+    if film_length(t.video) <= 0i64 {
+        delete_file(m, t.video)
+        let last = ""
+        for l in said.split("\n") { if l.trim() != "" { last = l.trim().clone() } }
+        return .Err("The recording broke off. FFmpeg says: $last")
+    }
+    // `start:` is when the first picture was taken, by the clock that `now_s` reads.
+    let late: f64 = 0.0
+    for l in said.split("\n") { if l.contains("start: ") && late == 0.0 { let p = l.split("start: "); let v: Option<f64> = try std.num.parse_f64(p[1].split(",")[0].trim()); if v is .Some(x) { late = x * 1000.0 - t.from } } }
+    if late > 0.0 && late < 20000.0 { t.trail = trail_from(t.trail, late) }
+    if t.trail.t.len() > 0 { let _ = write_words(m, "${t.video}.cursor.json", write_trail(t.trail)) }
+    let cam = t.cam != "" && film_length(t.cam) > 0i64
+    let _ = write_words(m, "${stem_of(t.video)}.session.json", session_text(t.video, if cam { t.cam.clone() } else { "" }, t.pointer, t.date))
+    .Ok(t.video.clone())
+}
+
+/// The small window before a recording. Gives a film to edit, or nothing when the program shall end.
+priv fn run_bar(mut u: Ui) -> str needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    if !window_open(mut u, "Bloodscreen", 520.0, 480.0, true) { return "" }
+    u.come_up()
+    let set = read_words(m, "${data_folder(m)}/recorder.txt") ?? ""
+    let (mic, cam, pointer) = (set.contains("mic"), set.contains("cam"), set.contains("pointer"))
+    let list = screens_of(m)
+    let (pick, said, out, began) = (0u64, "", "", 0.0f64)
+    let t: Vec<Tapes> = []
+    u.close = false
+    loop {
+        u.begin()
+        let w = u.w - 40.0
+        if t.len() == 0 {
+            u.title(box(20.0, 16.0, w, 24.0), "What to record")
+            for i in 0..std.num.min(list.len(), 4) { if u.button("what$i", box(20.0, 46.0 + i.to_f64() * 36.0, w, 32.0), 0xE7F4u32, list[i].name, if pick == i { 3 } else { 1 }) { pick = i } }
+            let y = u.tall - 270.0
+            if u.switch("mic", box(20.0, y, w, 30.0), "The microphone", mic) { mic = !mic }
+            if u.switch("cam", box(20.0, y + 34.0, w, 30.0), "The webcam", cam) { cam = !cam }
+            if u.switch("pointer", box(20.0, y + 68.0, w, 30.0), "The pointer as part of the picture", pointer) { pointer = !pointer }
+            if said != "" { let f = u.c.style(12.0, 400i32, false, UI_FONT, 0i32, true); u.c.letters(f, box(20.0, y + 102.0, w, 46.0), u.t.bright, u.tr(said)) }
+            if u.button("open", box(20.0, u.tall - 120.0, w, 34.0), 0xE838u32, "Open a film or project", 1) { if ask_file(m, u.h, false, FILES, "", film_folder(m), "") is .Some(f) { out = f } }
+            if u.button("go", box(20.0, u.tall - 76.0, w, 44.0), 0xE7C8u32, "Record", 2) && list.len() > 0 {
+                let one = Tapes {}
+                said = one.start(m, list[pick].clone(), mic, cam, pointer)
+                let _ = write_words(m, "${data_folder(m)}/recorder.txt", "${if mic { "mic " } else { "" }}${if cam { "cam " } else { "" }}${if pointer { "pointer" } else { "" }}")
+                if said == "" { t.push(move one); began = now_s(m); Own.hide(Apple { raw: u.h }, 0) }
+            }
+        } else {
+            u.title(box(20.0, 16.0, w, 24.0), "Recording")
+            u.c.write(box(20.0, 60.0, w, 60.0), 40.0, 600i32, 1i32, u.t.ink, clock_text((now_s(m) - began) * 1000.0))
+            u.label(box(20.0, 130.0, w, 22.0), "Open this window from the Dock to stop.")
+            let end = u.button("stop", box(20.0, 170.0, w, 44.0), 0xE71Au32, "Stop", 2) || u.close
+            let drop = u.button("drop", box(20.0, 224.0, w, 34.0), 0xE74Du32, "Throw this recording away", 1)
+            if end || drop {
+                u.close = false
+                match t[0].stop(m, end) { .Ok(f) => { out = f }, .Err(e) => { said = e } }
+                t.clear()
+                u.come_up()
+                u.again = true
+            }
+        }
+        u.end()
+        if out != "" || u.close { break }
+        if t.len() > 0 {
+            let due = now_s(m) + 0.5
+            u.again = false
+            loop { t[0].note(m); u.stale = false; u.news(16u32); if u.stale || now_s(m) > due { break } }
+        } else { u.news(1000u32) }
+    }
+    u.shut()
+    out
+}

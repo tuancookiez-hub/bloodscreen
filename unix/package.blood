@@ -1,0 +1,5 @@
+// Keeps these files out of the Windows program. tools/assemble.py writes the one that is built, in build.
+Package {
+    name: "bloodscreen_unix"
+    version: "0.1.0"
+}

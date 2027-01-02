@@ -1,0 +1,140 @@
+/// What the windows on Linux and macOS have in common. Opening one, its news and its pointers are in each system's `window.blood`.
+namespace bloodscreen
+
+/// The closed hand that carries something.
+priv const FIST: u64 = 1
+
+struct Ui {
+    c: Card, t: Theme = theme_of(true), conf: Conf = Conf {}, alt: bool = false, full: bool = false, curve: f64 = 99.0, mid: bool = false, note: str = "", pan: bool = false, sway: f64 = 0.0
+    h: u64 = 0, face: Sheet = Sheet {}, w: f64 = 0.0, tall: f64 = 0.0, k: f64 = 1.0
+    x: f64 = -1.0, y: f64 = -1.0, down: bool = false, hit: bool = false, up: bool = false, twice: bool = false, wheel: f64 = 0.0, ctrl: bool = false, shift: bool = false
+    keys: Vec<u32> = [], typed: str = "", files: Vec<str> = [], close: bool = false
+    active: str = "", focus: str = "", caret: u64 = 0, all: bool = false, gx: f64 = 0.0, gy: f64 = 0.0
+    area: Box = Box { x: -100000.0, y: -100000.0, w: 200000.0, h: 200000.0 }, pointer: u64 = 32512, tip: str = "", tip_at: Box = Box {}, again: bool = false, stale: bool = true
+    // The size in dots, the connection to the screen, typing, the pen of the window, its pointers and when it was pressed last.
+    wide: i32 = 0i32, high: i32 = 0i32, d: u64 = 0, typing: u64 = 0, glass: u64 = 0, shapes: Vec<(u64, u64)> = [], shape: u64 = 0, shown: bool = false, pressed: u64 = 0, px: f64 = 0.0, py: f64 = 0.0
+}
+
+fn Ui.measure(mut u: Ui) needs { Os, std.Unsafe } { u.w = std.f64.max(u.wide.to_f64(), 8.0) / u.k; u.tall = std.f64.max(u.high.to_f64(), 8.0) / u.k }
+
+fn Ui.dress(mut u: Ui) needs { Os, std.Unsafe } { u.t = theme_of(u.conf.glass); u.again = true }
+
+/// Begins a picture of the window.
+fn Ui.begin(mut u: Ui) needs { Os, Com, std.Unsafe } {
+    u.measure()
+    if u.face.w != u.w_px() || u.face.h != u.h_px() { drop_sheet(mut u.face); u.face = u.c.sheet_as(u.w_px(), u.h_px(), 1i32) }
+    u.pointer = 32512
+    u.tip = ""
+    u.c.begin(u.face)
+    u.c.clear(u.t.floor)
+    u.c.place(0.0, 0.0, u.k)
+}
+
+fn Ui.end(mut u: Ui) needs { Os, Com, std.Unsafe } {
+    if u.tip != "" {
+        let w = u.c.width(12.0, 400i32, u.tip) + 16.0
+        let x = limit(u.x - w / 2.0, 4.0, std.f64.max(u.w - w - 4.0, 4.0))
+        let y = if u.y > u.tall - 60.0 { u.y - 34.0 } else { u.y + 22.0 }
+        u.c.round(box(x, y, w, 24.0), 12.0, u.t.hole)
+        u.c.round_edge(box(x + 0.5, y + 0.5, w - 1.0, 23.0), 11.5, 1.0, faint(u.t.bright, 0.38))
+        u.c.write(box(x + 8.0, y, w, 24.0), 12.0, 400i32, 0i32, u.t.ink, u.tip)
+    }
+    u.present()
+    u.point(u.pointer)
+    // What was just chosen is drawn right away, also above the place where it was pressed.
+    if u.up || u.hit { u.again = true }
+    if u.up { u.active = "" }
+    u.stale = false
+}
+
+/// Asks in the window itself, which goes dark behind it. Gives the number of the button from 1 on, or 0. The first is the one that Enter presses.
+fn Ui.ask(mut u: Ui, title: str, words: str, names: Vec<str>) -> u64 needs { Os, Com, std.Unsafe } {
+    if u.h == 0 || u.face.bitmap == 0 { return 0 }
+    let (title, words) = (u.tr(title), u.tr(words))
+    u.c.begin(u.face)
+    u.c.clip(box(0.0, 0.0, 1000000.0, 1000000.0))
+    u.c.fill(box(0.0, 0.0, 1000000.0, 1000000.0), 0x96000000u32)
+    u.c.clip_end()
+    let _ = u.c.end()
+    u.down = false; u.active = ""; u.again = true
+    let (at, n) = (0u64, names.len())
+    let out: Option<u64> = .None
+    while out is .None {
+        u.measure()
+        if u.face.w != u.w_px() || u.face.h != u.h_px() { drop_sheet(mut u.face); u.face = u.c.sheet_as(u.w_px(), u.h_px(), 1i32); u.c.begin(u.face); u.c.clear(u.t.floor); let _ = u.c.end() }
+        u.c.begin(u.face)
+        u.c.place(0.0, 0.0, u.k)
+        u.pointer = 32512
+        let f = u.c.style(13.5, 400i32, false, UI_FONT, 0i32, true)
+        // About how many lines the words take.
+        let lines = std.f64.ceil(u.c.measure(f, words) / 330.0) + (words.split("\n").len() - 1).to_f64()
+        let b = box((u.w - 400.0) / 2.0, (u.tall - 130.0 - lines * 20.0) / 2.0, 400.0, 130.0 + lines * 20.0)
+        u.c.round(b, 14.0, mix(u.t.floor, 0xffffffffu32, 0.05))
+        u.ring(b, 14.0, 1.0, mix(u.t.floor, u.t.bright, 0.3))
+        u.c.write(box(b.x + 24.0, b.y + 20.0, 352.0, 26.0), 17.0, 600i32, 0i32, u.t.ink, title)
+        u.c.letters(f, box(b.x + 24.0, b.y + 50.0, 352.0, lines * 20.0 + 6.0), u.t.dim, words)
+        let many = std.num.max(n, 2).to_f64()
+        let wide = (352.0 - 8.0 * (many - 1.0)) / many
+        for i in 0..n {
+            let r = box(b.x + 24.0 + (if n == 1 { 1.0 } else { i.to_f64() }) * (wide + 8.0), b.y + b.h - 56.0, wide, 36.0)
+            u.c.round(r.shrink(-3.0), 20.0, if at == i && n > 1 { u.t.ink } else { mix(u.t.floor, 0xffffffffu32, 0.05) })
+            u.c.round(r.shrink(-1.5), 19.0, mix(u.t.floor, 0xffffffffu32, 0.05))
+            if u.button("ask$i", r, 0u32, names[i], if i == 0 { 2 } else { 1 }) { out = .Some(i + 1) }
+        }
+        u.present()
+        u.point(u.pointer)
+        if u.up { u.active = "" }
+        if out is .Some(_) { break }
+        u.news(1000u32)
+        if u.close { u.close = false; out = .Some(0) }
+        for k in u.keys {
+            if k == 27u32 { out = .Some(0) }
+            if k == 13u32 || k == 32u32 { out = .Some(at + 1) }
+            if k == 9u32 || k == 39u32 { at = (at + 1) % n }
+            if k == 37u32 { at = (at + n - 1) % n }
+        }
+    }
+    u.down = false; u.hit = false; u.up = false; u.mid = false; u.pan = false; u.ctrl = false; u.shift = false
+    u.active = ""
+    u.keys.clear()
+    u.typed = ""
+    u.again = true
+    out ?? 0
+}
+
+/// A menu at the pointer. Gives the number of what was chosen, from 1, or 0.
+fn Ui.menu(mut u: Ui, lines: Vec<str>) -> u64 needs { Os, Com, std.Unsafe } {
+    if u.h == 0 || u.face.bitmap == 0 { return 0 }
+    let names: Vec<str> = []
+    let wide: f64 = 120.0
+    for l in lines { let s = u.tr(l); wide = std.f64.max(wide, u.c.width(13.0, 400i32, s) + 32.0); names.push(s) }
+    let high = names.len().to_f64() * 30.0 + 8.0
+    let b = box(limit(u.x, 4.0, std.f64.max(u.w - wide - 4.0, 4.0)), limit(u.y, 4.0, std.f64.max(u.tall - high - 4.0, 4.0)), wide, high)
+    u.down = false; u.active = ""
+    let out: Option<u64> = .None
+    loop {
+        u.c.begin(u.face)
+        u.c.place(0.0, 0.0, u.k)
+        u.c.round(b, 10.0, u.t.hole)
+        u.ring(b, 10.0, 1.0, u.t.edge)
+        for i in 0..names.len() {
+            let r = box(b.x + 4.0, b.y + 4.0 + i.to_f64() * 30.0, b.w - 8.0, 30.0)
+            if r.has(u.x, u.y) { u.c.round(r, 7.0, u.t.chosen); if u.hit { out = .Some(i + 1) } }
+            u.c.write(box(r.x + 10.0, r.y, r.w, r.h), 13.0, 400i32, 0i32, u.t.ink, names[i])
+        }
+        u.present()
+        u.point(32512)
+        if out is .Some(_) { break }
+        u.again = false
+        u.news(1000u32)
+        if u.close || u.key(27u32) || (u.hit && !b.has(u.x, u.y)) { out = .Some(0) }
+        // The window has another size now, and with it another picture below.
+        if u.face.w != u.wide || u.face.h != u.high { out = .Some(0) }
+        if out is .Some(_) { break }
+    }
+    // The end of this press belongs to nobody.
+    u.hit = false; u.up = false; u.down = false; u.active = ""
+    u.keys.clear()
+    u.again = true
+    out ?? 0
+}

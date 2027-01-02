@@ -1,6 +1,13 @@
 /// Plays the film's sound through PulseAudio, which PipeWire answers too. Its clock leads the picture, so the two stay together.
 namespace bloodscreen
 
+pub shareable extern service Line {
+    priv fn sound_open(server: u64, @ptr program: [u8], way: i32, device: u64, @ptr what: [u8], form: u64, map: u64, room: u64, fault: u64) -> u64 = "pa_simple_new";
+    priv fn sound_put(s: u64, @ptr data: [i16], bytes: u64, fault: u64) -> i32 = "pa_simple_write";
+    priv fn sound_late(s: u64, fault: u64) -> u64 = "pa_simple_get_latency";
+    priv fn sound_end(s: u64) = "pa_simple_free";
+}
+
 struct Player { line: u64 = 0, put: u64 = 0, sound: Vec<Cutter> = [], from: f64 = 0.0, began: f64 = 0.0, on: bool = false }
 
 /// Starts at `from` milliseconds into the finished film, which is made of these parts of the recording.
@@ -14,7 +21,7 @@ fn Player.play(mut p: Player, m: u64, name: str, parts: Vec<Part>, from: f64) ne
     put(m, 3u32); put(m + 4, 48000u32); put(m + 8, 2u32)
     for (i, v) in [(0u64, 0xFFFFFFFFu32), (1u64, 76800u32), (2u64, 19200u32), (3u64, 0xFFFFFFFFu32), (4u64, 0xFFFFFFFFu32)] { put(m + 16 + i * 4, v) }
     let (me, what) = (zero("Bloodscreen"), zero("Film"))
-    p.line = Com.sound_open(0, me.view_of(), 1i32, 0, what.view_of(), m, 0, m + 16, m + OUT)
+    p.line = Line.sound_open(0, me.view_of(), 1i32, 0, what.view_of(), m, 0, m + 16, m + OUT)
     // Without speakers the clock of the computer leads.
     if p.line == 0 { return }
     p.sound.push(cutter_new(m, source_open(m, name), parts, (from * 48.0).to_u64(), true))
@@ -29,19 +36,19 @@ fn Player.feed(mut p: Player, m: u64) needs { Os, Com, std.Unsafe } {
     let n = std.num.min(want - p.put, 14400)
     let piece = p.sound[0].take(m, n)
     while piece.len() < n * 2 { piece.push(0i16) }
-    if Com.sound_put(p.line, piece.view_of(), n * 4, m + OUT) < 0i32 { Com.sound_end(p.line); p.line = 0; return }
+    if Line.sound_put(p.line, piece.view_of(), n * 4, m + OUT) < 0i32 { Line.sound_end(p.line); p.line = 0; return }
     p.put = p.put + n
 }
 /// Where the film is now, in milliseconds.
 fn Player.now(p: Player, m: u64) -> f64 needs { Os, Com, std.Unsafe } {
     if p.line == 0 { return p.from + (now_s(m) - p.began) * 1000.0 }
     put(m + OUT, 0u32)
-    let late = Com.sound_late(p.line, m + OUT)
+    let late = Line.sound_late(p.line, m + OUT)
     if get(m + OUT) != 0u32 { return p.from + (now_s(m) - p.began) * 1000.0 }
     p.from + std.f64.max(p.put.to_f64() / 48.0 - late.to_f64() / 1000.0, 0.0)
 }
 fn Player.stop(mut p: Player) needs { Com, std.Unsafe } {
-    if p.line != 0 { Com.sound_end(p.line); p.line = 0 }
+    if p.line != 0 { Line.sound_end(p.line); p.line = 0 }
     if p.sound.len() > 0 { p.sound[0].src.close(); p.sound.clear() }
     p.on = false
 }

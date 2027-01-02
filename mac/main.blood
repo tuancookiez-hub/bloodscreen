@@ -1,0 +1,35 @@
+namespace bloodscreen
+
+pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com } {
+    // A helper that ended early shall not end this program too.
+    let _ = Unix.on_signal(13i32, 1)
+    // A program from the Dock does not know where Homebrew puts FFmpeg.
+    let (path, more) = (zero("PATH"), zero("${setting_of("PATH")}:/opt/homebrew/bin:/usr/local/bin"))
+    let _ = Unix.set_setting(path.view_of(), more.view_of(), 1i32)
+    let a = std.os.args()
+    if a.len() > 0 && a[0] == "still" { return still(a) }
+    if a.len() > 0 && a[0] == "export" { return export_many(a) }
+    if a.len() > 5 && a[0] == "export-piece" { return export_piece(a) }
+    if a.len() > 3 && a[0] == "captions" { provide { std.tasks.PoolTasks } { return captions(a) } }
+    if a.len() > 1 || (a.len() == 1 && a[0].starts_with("-")) { say("bloodscreen [FILE]\nbloodscreen still FILE MILLISECONDS WIDTH OUT.png\nbloodscreen export FILE OUT.mp4"); return 2u8 }
+    app(if a.len() == 1 { a[0].clone() } else { "" })
+} } }
+
+/// The whole program: the recorder, the editor, and the way from one to the other.
+priv fn app(file: str) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
+    let m = c.m
+    if run_words("command -v ffmpeg") == "" { say("Bloodscreen needs FFmpeg. Install it with: brew install ffmpeg"); return 1u8 }
+    let u = Ui { c }
+    u.conf = conf_read(m)
+    u.t = theme_of(u.conf.glass)
+    let next = file.clone()
+    while next != "quit" {
+        if next == "" || next == "bar" { next = run_bar(mut u); if next == "" { return 0u8 } }
+        match session_open(mut u.c, next) {
+            .Ok(s) => { let one = s; one.as_wished(u.conf); next = run_editor(mut u, editor_new(move one)) }
+            .Err(e) => { say("This could not be opened: $e"); let _ = run_words("osascript -e ${quoted("display alert ${said(e)}")} 2> /dev/null"); next = "" }
+        }
+    }
+    0u8
+}

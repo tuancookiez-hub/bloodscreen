@@ -1,0 +1,97 @@
+/// Writes a film with several copies of the program, each a piece of it, because Cairo draws on one core only. The pieces are joined without writing
+/// them anew. It takes the place of `export` for films; a GIF is still made in one go.
+namespace bloodscreen
+
+/// Pictures before a piece that are drawn but not written, so that the pointer and the camera glide into it as they do in one go.
+priv const RUN_UP: u64 = 45
+
+/// export-piece FILE OUT FROM UPTO BOARD: the pictures from number FROM to before UPTO.
+priv fn export_piece(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
+    let .Some(b) = board_open(c.m, a[5]) else { return 1u8 }
+    let s = match session_open(mut c, a[1]) { .Ok(s) => s, .Err(e) => { b.say(e); b.set(JOB_END, JOB_BAD); return 1u8 } }
+    let l = s.project.look.clone()
+    let parts = parts_of(l, s.length)
+    let (from, upto) = (std.num.parse_u64(a[3]) ?? 0, std.num.parse_u64(a[4]) ?? 0)
+    let (w, h, bits) = film_size(l, s.film.w.to_f64(), s.film.h.to_f64())
+    let to = c.sheet(w, h)
+    let tape = tape_open(mut c, a[2], w, h, 60u32, bits, false, false)
+    let (n, last, stopped) = (if from > RUN_UP { from - RUN_UP } else { 0 }, -1.0f64, false)
+    while n < upto && tape.trouble == 0i32 {
+        let t = to_recording(parts, n.to_f64() * 1000.0 / 60.0)
+        if last >= 0.0 && (t < last || t > last + 1000.0 / 60.0 * 16.0 + 80.0) { s.scene.jump() }
+        last = t
+        s.draw(mut c, to, t)
+        if n >= from { if !tape.picture(c, to.texture, (n * 10000000 / 60).to_i64(), 166667i64, 20000) { break }; b.set(JOB_DONE, (n - from + 1).to_i64()) }
+        n = n + 1
+        if b.get(JOB_HALT) == 1 { stopped = true; break }
+    }
+    let good = tape.finish() && !stopped && n == upto
+    s.close()
+    if !good { b.say(if stopped { "stopped" } else { "The film could not be written (step ${tape.step}, code ${tape.trouble})." }) }
+    b.set(JOB_END, if good { JOB_GOOD } else { JOB_BAD })
+    if good { 0u8 } else { 1u8 }
+}
+/// export FILE OUT [BOARD]
+priv fn export_many(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
+    if a.len() < 3 || a[2].ends_with(".gif") { return export(a) }
+    let c = match Card.open() { .Ok(c) => c, .Err(_) => { return 1u8 } }
+    let m = c.m
+    let s = match session_open(mut c, a[1]) { .Ok(s) => s, .Err(_) => { return export(a) } }
+    let parts = parts_of(s.project.look, s.length)
+    let total = std.num.max(std.f64.round(played_length(parts) * 60.0 / 1000.0).to_u64(), 1)
+    let cores = std.num.parse_u64(run_words("getconf _NPROCESSORS_ONLN").trim()) ?? 1
+    // FFmpeg wants cores too, and a piece shorter than two seconds is not worth a start.
+    let many = std.num.min(std.num.min(cores / 2, 8), total / 120)
+    if many < 2 || s.project.look.format == "gif" { s.close(); return export(a) }
+    let .Some(b) = board_open(m, if a.len() > 3 { a[3].clone() } else { "console" }) else { return 1u8 }
+    b.set(JOB_ALL, total.to_i64())
+    let out = a[2].replace("\\", "/")
+    let id = "piece-${date_ms(m)}-${Unix.own_number()}"
+    let (boards, jobs, list): (Vec<Board>, Vec<u64>, str) = ([], [], "")
+    for i in 0..many {
+        let piece = "$out.$i.part.mp4"
+        if board_open(m, "$id-$i") is .Some(k) { boards.push(k); jobs.push(start_copy(m, "export-piece \"${a[1]}\" \"$piece\" ${total * i / many} ${total * (i + 1) / many} $id-$i")) }
+        // As FFmpeg's list wants it: a single quote ends the name, stands for itself and begins it again.
+        list.push("file '${piece.replace("'", "'\\''")}'\n")
+    }
+    // The sound is made meanwhile, in one go.
+    let sound = pairs_in(parts)
+    let ears = "$out.sound"
+    if sound > 0 {
+        let (n, how) = (zero(ears), zero("wb"))
+        let f = Unix.file(n.view_of(), how.view_of())
+        let cutter = cutter_new(m, source_open(m, s.project.video), parts, 0, false)
+        let heard = 0u64
+        while f != 0 && heard < sound { let k = std.num.min(sound - heard, RATE); let piece = cutter.take(m, k); let _ = Unix.write_shorts(piece.view_of(), 2, piece.len(), f); heard = heard + k; if b.get(JOB_HALT) == 1 { break } }
+        if f != 0 { let _ = Unix.file_close(f) }
+        cutter.src.close()
+    }
+    s.close()
+    let words = ""
+    loop {
+        let (done, left) = (0i64, false)
+        for i in 0..boards.len() {
+            if b.get(JOB_HALT) == 1 || words != "" { boards[i].set(JOB_HALT, 1) }
+            done = done + boards[i].get(JOB_DONE)
+            if !has_ended(jobs[i]) { left = true } else if boards[i].get(JOB_END) != JOB_GOOD && words == "" { words = boards[i].words(); if words == "" { words = "The export broke off." } }
+        }
+        b.set(JOB_DONE, done)
+        if !left { break }
+        let _ = Unix.nap(50000u32)
+    }
+    for k in boards { k.close() }
+    if b.get(JOB_HALT) == 1 { words = "stopped" }
+    let plan = "${data_folder(m)}/$id.txt"
+    if words == "" {
+        let _ = write_words(m, plan, list)
+        let tones = if sound > 0 { "-f s16le -ar 48000 -ac 2 -i ${quoted(ears)} -map 0:v -map 1:a -c:a aac -b:a 192k" } else { "-map 0:v" }
+        let l = zero("ffmpeg -v error -y -f concat -safe 0 -i ${quoted(plan)} $tones -c:v copy -movflags +faststart ${quoted("$out.part.mp4")} < /dev/null")
+        if Cairo.shell(l.view_of()) != 0i32 || !swap_file(m, "$out.part.mp4", out) { words = "The pieces of the film could not be joined." }
+    }
+    for i in 0..many { delete_file(m, "$out.$i.part.mp4") }
+    for f in [ears, plan, "$out.part.mp4"] { delete_file(m, f) }
+    if words != "" { b.say(words); say(words) }
+    b.set(JOB_END, if words == "" { JOB_GOOD } else { JOB_BAD })
+    if words == "" { 0u8 } else { 1u8 }
+}

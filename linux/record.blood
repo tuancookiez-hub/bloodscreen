@@ -24,28 +24,28 @@ priv fn screens_of(d: u64) -> Vec<Choice> needs { Os, std.Unsafe } {
         for p in words[2].replace("x", "/").replace("+", "/").split("/") { n.push(std.num.parse_i32(p) ?? 0i32) }
         if n.len() == 6 { out.push(Choice { name: "Screen ${out.len() + 1} (${n[0]} x ${n[2]})", x: n[4], y: n[5], w: n[0], h: n[2] }) }
     }
-    if out.len() == 0 { let s = Os.x_screen(d); let (w, h) = (Os.x_wide(d, s), Os.x_high(d, s)); out.push(Choice { name: "Screen ($w x $h)", w, h }) }
+    if out.len() == 0 { let s = Own.x_screen(d); let (w, h) = (Own.x_wide(d, s), Own.x_high(d, s)); out.push(Choice { name: "Screen ($w x $h)", w, h }) }
     out
 }
 /// The windows that the desktop knows, without this one.
 priv fn windows_of(m: u64, d: u64, own: u64) -> Vec<Choice> needs { Os, std.Unsafe } {
     let (out, e): (Vec<Choice>, u64) = ([], m + EVENT)
     put_long(e + 288, 0)
-    let _ = Os.x_note_read(d, Os.x_root(d), atom(d, "_NET_CLIENT_LIST"), 0i64, 400i64, 0i32, 33, e + 256, e + 264, e + 272, e + 280, e + 288)
+    let _ = Own.x_note_read(d, Own.x_root(d), atom(d, "_NET_CLIENT_LIST"), 0i64, 400i64, 0i32, 33, e + 256, e + 264, e + 272, e + 280, e + 288)
     let (list, n) = (get_long(e + 288), get_long(e + 272))
     if list == 0 { return out }
     for i in 0..std.num.min(n, 400) {
         let w = get_long(list + i * 8)
         if w == own { continue }
         put_long(e + 304, 0)
-        if Os.x_name(d, w, e + 304) == 0i32 || get_long(e + 304) == 0 { continue }
+        if Own.x_name(d, w, e + 304) == 0i32 || get_long(e + 304) == 0 { continue }
         let name = get_words(get_long(e + 304), 200)
-        let _ = Os.x_free(get_long(e + 304))
-        if name == "" || Os.x_size(d, w, e + 312, e + 320, e + 324, e + 328, e + 332, e + 336, e + 340) == 0i32 { continue }
+        let _ = Own.x_free(get_long(e + 304))
+        if name == "" || Own.x_size(d, w, e + 312, e + 320, e + 324, e + 328, e + 332, e + 336, e + 340) == 0i32 { continue }
         let (wide, high) = (get_i(e + 328), get_i(e + 332))
         if wide > 80i32 && high > 60i32 { out.push(Choice { window: true, handle: w, name, w: wide, h: high }) }
     }
-    let _ = Os.x_free(list)
+    let _ = Own.x_free(list)
     out
 }
 /// Begins. Gives what went wrong, or nothing.
@@ -82,8 +82,8 @@ fn Tapes.start(mut t: Tapes, m: u64, d: u64, what: Choice, sound: bool, mic: boo
 /// Notes where the pointer is now. The time is that of the day, until the end tells when the film began.
 fn Tapes.note(mut t: Tapes, m: u64, d: u64) needs { Os, std.Unsafe } {
     if t.pointer && on_wayland() { return }
-    let (e, w) = (m + EVENT, if t.what.window { t.what.handle } else { Os.x_root(d) })
-    if Os.x_where(d, w, e, e + 8, e + 16, e + 20, e + 24, e + 28, e + 32) == 0i32 { return }
+    let (e, w) = (m + EVENT, if t.what.window { t.what.handle } else { Own.x_root(d) })
+    if Own.x_where(d, w, e, e + 8, e + 16, e + 20, e + 24, e + 28, e + 32) == 0i32 { return }
     let (x, y, held) = ((get_i(e + 24) - t.what.x).to_f64() / t.what.w.to_f64(), (get_i(e + 28) - t.what.y).to_f64() / t.what.h.to_f64(), (get(e + 32) >> 8u32) & 7u32)
     // X11 counts left, middle, right.
     let press = 0u8
@@ -101,9 +101,9 @@ fn Tapes.note(mut t: Tapes, m: u64, d: u64) needs { Os, std.Unsafe } {
 fn Tapes.stop(mut t: Tapes, m: u64, keep: bool) -> Result<str, str> needs { Os, Com, std.Unsafe } {
     // FFmpeg ends properly when it reads a q.
     let q = zero("q")
-    let _ = Os.write(q.view_of(), 1, 1, t.line)
-    let _ = Os.push(t.line)
-    let _ = Os.program_end(t.line)
+    let _ = Unix.write(q.view_of(), 1, 1, t.line)
+    let _ = Unix.push(t.line)
+    let _ = Unix.program_end(t.line)
     t.line = 0
     t.way.close()
     let said = read_words(m, t.log) ?? ""
@@ -127,7 +127,6 @@ fn Tapes.stop(mut t: Tapes, m: u64, keep: bool) -> Result<str, str> needs { Os, 
     let _ = write_words(m, "${stem_of(t.video)}.session.json", session_text(t.video, if cam { t.cam.clone() } else { "" }, t.pointer, t.from))
     .Ok(t.video.clone())
 }
-priv fn film_length(name: str) -> i64 needs { Os } { hns(run_words("ffprobe -v quiet -show_entries format=duration -of csv=p=0 ${quoted(name)} < /dev/null")) ?? 0i64 }
 
 /// The small window before a recording. Gives a film to edit, or nothing when the program shall end.
 priv fn run_bar(mut u: Ui) -> str needs { Os, Com, Bus, std.Unsafe } {
@@ -167,7 +166,7 @@ priv fn run_bar(mut u: Ui) -> str needs { Os, Com, Bus, std.Unsafe } {
                 let one = Tapes {}
                 said = one.start(m, u.d, if wayland { Choice {} } else { list[pick].clone() }, sound, mic, cam, pointer)
                 let _ = write_words(m, "${data_folder(m)}/recorder.txt", "${if sound { "sound " } else { "" }}${if mic { "mic " } else { "" }}${if cam { "cam " } else { "" }}${if pointer { "pointer" } else { "" }}")
-                if said == "" { t.push(one); began = now_s(m); u.stop_key(true); u.shown = false; let _ = Os.x_hide(u.d, u.h, Os.x_screen(u.d)) }
+                if said == "" { t.push(one); began = now_s(m); u.stop_key(true); u.shown = false; let _ = Own.x_hide(u.d, u.h, Own.x_screen(u.d)) }
             }
             if u.button("open", box(20.0, u.tall - 120.0, w, 34.0), 0xE838u32, "Open a film or project", 1) { if ask_file(m, u.h, false, FILES, "", film_folder(m), "") is .Some(f) { out = f } }
         } else {
@@ -199,7 +198,7 @@ priv fn run_bar(mut u: Ui) -> str needs { Os, Com, Bus, std.Unsafe } {
 }
 /// Takes Ctrl+Shift+F9 for the time of a recording, also with Caps Lock and Num Lock.
 fn Ui.stop_key(u: Ui, on: bool) needs { Os } {
-    let (root, code) = (Os.x_root(u.d), Os.x_code(u.d, 0xFFC6).to_i32())
-    for more in [0u32, 2u32, 16u32, 18u32] { let _ = if on { Os.x_grab(u.d, code, 5u32 | more, root, 0i32, 1i32, 1i32) } else { Os.x_grab_end(u.d, code, 5u32 | more, root) } }
-    let _ = Os.x_flush(u.d)
+    let (root, code) = (Own.x_root(u.d), Own.x_code(u.d, 0xFFC6).to_i32())
+    for more in [0u32, 2u32, 16u32, 18u32] { let _ = if on { Own.x_grab(u.d, code, 5u32 | more, root, 0i32, 1i32, 1i32) } else { Own.x_grab_end(u.d, code, 5u32 | more, root) } }
+    let _ = Own.x_flush(u.d)
 }

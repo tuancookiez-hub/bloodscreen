@@ -2,10 +2,11 @@ namespace bloodscreen
 
 pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com, Bus } {
     // A helper that ended early shall not end this program too.
-    let _ = Os.on_signal(13i32, 1)
+    let _ = Unix.on_signal(13i32, 1)
     let a = std.os.args()
     if a.len() > 0 && a[0] == "still" { return still(a) }
-    if a.len() > 0 && a[0] == "export" { return export(a) }
+    if a.len() > 0 && a[0] == "export" { return export_many(a) }
+    if a.len() > 5 && a[0] == "export-piece" { return export_piece(a) }
     if a.len() > 3 && a[0] == "captions" { provide { std.tasks.PoolTasks } { return captions(a) } }
     if a.len() > 1 || (a.len() == 1 && a[0].starts_with("-")) { say("bloodscreen [FILE]\nbloodscreen still FILE MILLISECONDS WIDTH OUT.png\nbloodscreen export FILE OUT.mp4"); return 2u8 }
     app(if a.len() == 1 { a[0].clone() } else { "" })

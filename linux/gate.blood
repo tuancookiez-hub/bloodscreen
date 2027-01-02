@@ -55,14 +55,14 @@ priv fn portal_ask(m: u64, line: u64, what: str, kind: str, values: str, files: 
 }
 /// A question whose answer the user gives in a window of the desktop. Waits for it two minutes.
 priv fn portal_wait(m: u64, line: u64, me: str, token: str, what: str, kind: str, values: str) -> str needs { Os, Bus, std.Unsafe } {
-    let at = Os.memory(8)
+    let at = Unix.memory(8)
     put_long(at, 0)
     let path = zero("/org/freedesktop/portal/desktop/request/$me/$token")
     let id = Bus.hear(line, 0, 0, 0, path.view_of(), 0, 0i32, Bus.said(), at, 0)
     let out = ""
     if portal_ask(m, line, what, kind, values, 0) != "" {
         let end = now_s(m) + 120.0
-        while get_long(at) == 0 && now_s(m) < end { while Bus.turn(0, 0i32) != 0i32 { }; let _ = Os.nap(10000u32) }
+        while get_long(at) == 0 && now_s(m) < end { while Bus.turn(0, 0i32) != 0i32 { }; let _ = Unix.nap(10000u32) }
         if get_long(at) != 0 { let p = Bus.print(get_long(at), 0i32); out = get_words(p, 20000); Bus.free(p); Bus.drop(get_long(at)) }
     }
     Bus.hear_end(line, id)
@@ -103,7 +103,7 @@ priv fn gate_open(m: u64) -> Result<Gate, str> needs { Os, Bus, std.Unsafe } {
     if run_words("command -v gst-launch-1.0") == "" || run_words("gst-inspect-1.0 pipewiresrc 2> /dev/null") == "" { return .Err("Recording under Wayland needs GStreamer with PipeWire: install gstreamer1.0-tools, gstreamer1.0-plugins-good and gstreamer1.0-pipewire, or what they are called in your Linux.") }
     gate_ask(m)
 }
-fn Gate.close(mut g: Gate) needs { Os } { if g.file >= 0i32 { let _ = Os.close(g.file) }; g = Gate {} }
+fn Gate.close(mut g: Gate) needs { Os } { if g.file >= 0i32 { let _ = Unix.close(g.file) }; g = Gate {} }
 
 /// X11 would end the whole program when it is asked about a window that was closed just now.
 @c_fn("bs_x_fault")
