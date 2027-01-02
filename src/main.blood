@@ -1,6 +1,5 @@
 namespace bloodscreen
 
-priv fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(s) }
 pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com } {
     let _ = Os.aware(-4i64)
     let a = std.os.args()
@@ -53,34 +52,6 @@ priv fn list() -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
     for s in microphones(m) { say("microphone ${s.0} | ${s.1}") }
     for s in cameras(m) { say("webcam ${s.0} | ${s.1}") }
     0u8
-}
-
-/// export FILE OUT [BOARD]
-priv fn export(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
-    if a.len() < 3 { say("bloodscreen export FILE OUT.mp4"); return 2u8 }
-    let c = match Card.open() { .Ok(c) => c, .Err(e) => { say("graphics $e"); return 1u8 } }
-    let .Some(b) = board_open(c.m, if a.len() > 3 { a[3].clone() } else { "console" }) else { say("no board"); return 1u8 }
-    let r: Result<(), str> = .Err("")
-    match session_open(mut c, a[1]) {
-        .Ok(s) => { let one = s; if a[2].ends_with(".gif") { one.project.look.format = "gif" }; r = export_film(mut c, mut one, a[2], b); one.close() }
-        .Err(e) => { r = .Err(e) }
-    }
-    if r is .Err(e) { b.say(e); b.set(JOB_END, JOB_BAD); say(e); 1u8 } else { b.set(JOB_END, JOB_GOOD); 0u8 }
-}
-
-/// still FILE MILLISECONDS WIDTH OUT.png
-priv fn still(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio } {
-    if a.len() < 5 { say("bloodscreen still FILE MILLISECONDS WIDTH OUT.png"); return 2u8 }
-    let c = match Card.open() { .Ok(c) => c, .Err(e) => { say("graphics $e"); return 1u8 } }
-    let s = match session_open(mut c, a[1]) { .Ok(s) => s, .Err(e) => { say(e); return 1u8 } }
-    let w = std.num.parse_f64(a[3]) ?? 1920.0
-    let r = aspect_of(s.project.look, s.film.w.to_f64(), s.film.h.to_f64())
-    let to = c.sheet(w.to_i32(), std.f64.round(w / r).to_i32())
-    s.draw(mut c, to, std.num.parse_f64(a[2]) ?? 0.0)
-    let good = c.trouble == 0i32 && c.save(to, a[4])
-    say("$good ${c.trouble} zooms ${s.project.look.zooms.len()} notes ${s.scene.trail.t.len()} length ${s.length}")
-    for z in s.project.look.zooms { say("  ${z.start} ${z.end} ${z.x} ${z.y}") }
-    if good { 0u8 } else { 1u8 }
 }
 
 /// measure FILE: how long the parts of a picture take, for whoever makes this faster.

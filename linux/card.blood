@@ -1,0 +1,517 @@
+/// Draws with Cairo and writes with Pango. It has the same functions as `src/film/card.blood`, which does it with Direct2D.
+/// A bitmap, a shape, a brush and a style are all a small note that says what they are, so that `let_go` can give back any of them.
+namespace bloodscreen
+
+pub shareable extern service Com {
+    priv fn surface(format: i32, w: i32, h: i32) -> u64 = "cairo_image_surface_create";
+    priv fn surface_end(s: u64) = "cairo_surface_destroy";
+    priv fn surface_state(s: u64) -> i32 = "cairo_surface_status";
+    priv fn dots(s: u64) -> u64 = "cairo_image_surface_get_data";
+    priv fn row(s: u64) -> i32 = "cairo_image_surface_get_stride";
+    priv fn wide(s: u64) -> i32 = "cairo_image_surface_get_width";
+    priv fn high(s: u64) -> i32 = "cairo_image_surface_get_height";
+    priv fn flush(s: u64) = "cairo_surface_flush";
+    priv fn dirty(s: u64) = "cairo_surface_mark_dirty";
+    priv fn save_png(s: u64, @ptr name: [u8]) -> i32 = "cairo_surface_write_to_png";
+    priv fn pen(s: u64) -> u64 = "cairo_create";
+    priv fn pen_end(c: u64) = "cairo_destroy";
+    priv fn target(c: u64) -> u64 = "cairo_get_target";
+    priv fn keep(c: u64) = "cairo_save";
+    priv fn back(c: u64) = "cairo_restore";
+    priv fn turn(c: u64, m: u64) = "cairo_set_matrix";
+    priv fn move_by(c: u64, x: f64, y: f64) = "cairo_translate";
+    priv fn scale(c: u64, x: f64, y: f64) = "cairo_scale";
+    priv fn how(c: u64, operator: i32) = "cairo_set_operator";
+    priv fn ink(c: u64, r: f64, g: f64, b: f64, a: f64) = "cairo_set_source_rgba";
+    priv fn ink_from(c: u64, p: u64) = "cairo_set_source";
+    priv fn ink_surface(c: u64, s: u64, x: f64, y: f64) = "cairo_set_source_surface";
+    priv fn paint(c: u64) = "cairo_paint";
+    priv fn paint_faint(c: u64, a: f64) = "cairo_paint_with_alpha";
+    priv fn mask(c: u64, p: u64) = "cairo_mask";
+    priv fn fill(c: u64) = "cairo_fill";
+    priv fn stroke(c: u64) = "cairo_stroke";
+    priv fn clip(c: u64) = "cairo_clip";
+    priv fn line_width(c: u64, w: f64) = "cairo_set_line_width";
+    priv fn line_ends(c: u64, how: i32) = "cairo_set_line_cap";
+    priv fn line_corners(c: u64, how: i32) = "cairo_set_line_join";
+    priv fn path_new(c: u64) = "cairo_new_path";
+    priv fn part_new(c: u64) = "cairo_new_sub_path";
+    priv fn go(c: u64, x: f64, y: f64) = "cairo_move_to";
+    priv fn line(c: u64, x: f64, y: f64) = "cairo_line_to";
+    priv fn arc(c: u64, x: f64, y: f64, r: f64, from: f64, to: f64) = "cairo_arc";
+    priv fn square(c: u64, x: f64, y: f64, w: f64, h: f64) = "cairo_rectangle";
+    priv fn path_close(c: u64) = "cairo_close_path";
+    priv fn path_take(c: u64) -> u64 = "cairo_copy_path";
+    priv fn path_put(c: u64, p: u64) = "cairo_append_path";
+    priv fn path_end(p: u64) = "cairo_path_destroy";
+    priv fn group(c: u64) = "cairo_push_group";
+    priv fn group_end(c: u64) = "cairo_pop_group_to_source";
+    priv fn brush_of(s: u64) -> u64 = "cairo_pattern_create_for_surface";
+    priv fn brush_line(x0: f64, y0: f64, x1: f64, y1: f64) -> u64 = "cairo_pattern_create_linear";
+    priv fn brush_round(x0: f64, y0: f64, r0: f64, x1: f64, y1: f64, r1: f64) -> u64 = "cairo_pattern_create_radial";
+    priv fn brush_stop(p: u64, at: f64, r: f64, g: f64, b: f64, a: f64) = "cairo_pattern_add_color_stop_rgba";
+    priv fn brush_turn(p: u64, m: u64) = "cairo_pattern_set_matrix";
+    priv fn brush_edge(p: u64, how: i32) = "cairo_pattern_set_extend";
+    priv fn brush_how(p: u64, how: i32) = "cairo_pattern_set_filter";
+    priv fn brush_end(p: u64) = "cairo_pattern_destroy";
+
+    priv fn face_how() -> u64 = "cairo_font_options_create";
+    priv fn face_how_end(o: u64) = "cairo_font_options_destroy";
+    priv fn face_smooth(o: u64, how: i32) = "cairo_font_options_set_antialias";
+    priv fn face_hint(o: u64, how: i32) = "cairo_font_options_set_hint_style";
+    priv fn face_steps(o: u64, how: i32) = "cairo_font_options_set_hint_metrics";
+    priv fn text(c: u64) -> u64 = "pango_cairo_create_layout";
+    priv fn text_context(l: u64) -> u64 = "pango_layout_get_context";
+    priv fn text_how(context: u64, o: u64) = "pango_cairo_context_set_font_options";
+    priv fn text_again(l: u64) = "pango_layout_context_changed";
+    priv fn text_style(l: u64, style: u64) = "pango_layout_set_font_description";
+    priv fn text_words(l: u64, @ptr s: [u8], n: i32) = "pango_layout_set_text";
+    priv fn text_room(l: u64, w: i32) = "pango_layout_set_width";
+    priv fn text_side(l: u64, how: i32) = "pango_layout_set_alignment";
+    priv fn text_wrap(l: u64, how: i32) = "pango_layout_set_wrap";
+    priv fn text_size(l: u64, w: u64, h: u64) = "pango_layout_get_size";
+    priv fn text_show(c: u64, l: u64) = "pango_cairo_show_layout";
+    priv fn style_new() -> u64 = "pango_font_description_new";
+    priv fn style_end(s: u64) = "pango_font_description_free";
+    priv fn style_family(s: u64, @ptr name: [u8]) = "pango_font_description_set_family";
+    priv fn style_size(s: u64, n: f64) = "pango_font_description_set_absolute_size";
+    priv fn style_weight(s: u64, n: i32) = "pango_font_description_set_weight";
+    priv fn style_slant(s: u64, n: i32) = "pango_font_description_set_style";
+    priv fn fonts() -> u64 = "pango_cairo_font_map_get_default";
+    priv fn fonts_list(map: u64, list: u64, n: u64) = "pango_font_map_list_families";
+    priv fn font_name(f: u64) -> u64 = "pango_font_family_get_name";
+    priv fn fonts_add(config: u64, @ptr folder: [u8]) -> i32 = "FcConfigAppFontAddDir";
+    priv fn object_end(o: u64) = "g_object_unref";
+    // Films are ended by code that only promises `Com`.
+    priv fn program_end(f: u64) -> i32 = "pclose";
+    priv fn file_end(f: u64) -> i32 = "fclose";
+    priv fn shell(@ptr line: [u8]) -> i32 = "system";
+    priv fn room(n: u64) -> u64 = "g_malloc0";
+    priv fn memory_end(p: u64) = "g_free";
+}
+
+struct Style { size: f64, weight: i32, slant: bool, family: str, align: i32, wrap: bool, format: u64 }
+/// A picture that can be drawn on and drawn from. `texture` is the pen that draws on it.
+@derive(Copy) struct Sheet { texture: u64 = 0, bitmap: u64 = 0, w: i32 = 0, h: i32 = 0 }
+pub struct Card {
+    m: u64, scratch: u64 = 0, styles: Vec<Style>
+    shadow: u64 = 0, blur: u64 = 0, streak: u64 = 0
+    trouble: i32 = 0i32, lost: bool = false, light: bool = false
+}
+priv const UI_FONT: str = "Segoe UI Variable Text"
+priv const ICON_FONT: str = "Segoe Fluent Icons"
+priv const PLAIN_FONTS: str = "Inter,Cantarell,Ubuntu,Noto Sans,DejaVu Sans,sans-serif"
+
+priv const A_SURFACE: u64 = 1
+priv const A_BRUSH: u64 = 2
+priv const A_SHAPE: u64 = 3
+priv const A_STYLE: u64 = 4
+/// What the pen remembers, in `m`: its place and turn, the pen itself, and how see-through the open masks are.
+priv const TURN: u64 = 130048
+priv const PEN: u64 = 130104
+priv const MASKS: u64 = 130112
+
+priv fn note_of(kind: u64, it: u64) -> u64 needs { Com, std.Unsafe } { if it == 0 { return 0 }; let n = Com.room(32); put_long(n, kind); put_long(n + 8, it); n }
+priv fn it_of(note: u64) -> u64 needs { std.Unsafe } { if note == 0 { 0 } else { get_long(note + 8) } }
+priv fn let_go(note: u64) needs { Com, std.Unsafe } {
+    if note == 0 { return }
+    let (kind, it) = (get_long(note), get_long(note + 8))
+    if kind == A_SURFACE { Com.surface_end(it) } else if kind == A_BRUSH { Com.brush_end(it) } else if kind == A_SHAPE { Com.path_end(it) } else if kind == A_STYLE { Com.style_end(it) }
+    Com.memory_end(note)
+}
+
+pub fn Card.open() -> Result<Card, i32> needs { Os, Com, std.Unsafe } { card_open(false) }
+pub fn Card.light() -> Result<Card, i32> needs { Os, Com, std.Unsafe } { card_open(true) }
+priv fn card_open(light: bool) -> Result<Card, i32> needs { Os, Com, std.Unsafe } {
+    let m = Os.memory(BIG)
+    let _ = Os.fill(m, 0i32, BIG)
+    let c = Card { m, light, styles: [] }
+    let s = Com.surface(0i32, 1i32, 1i32)
+    c.scratch = Com.pen(s)
+    Com.surface_end(s)
+    c.shadow = Os.memory(64); c.blur = Os.memory(64); c.streak = Os.memory(64)
+    for x in [c.shadow, c.blur, c.streak] { let _ = Os.fill(x, 0i32, 64) }
+    c.fonts_again([])
+    c.place(0.0, 0.0, 1.0)
+    .Ok(c)
+}
+
+fn Card.sheet(mut c: Card, w: i32, h: i32) -> Sheet needs { Com, std.Unsafe } { c.sheet_as(w, h, 0i32) }
+/// `format`: 0 with see-through dots, 1 all solid.
+fn Card.sheet_as(mut c: Card, w: i32, h: i32, format: i32) -> Sheet needs { Com, std.Unsafe } {
+    if w <= 0i32 || h <= 0i32 { return Sheet {} }
+    let s = Com.surface(format, w, h)
+    if Com.surface_state(s) != 0i32 { Com.surface_end(s); if c.trouble == 0i32 { c.trouble = -1i32 }; return Sheet {} }
+    Sheet { texture: Com.pen(s), bitmap: note_of(A_SURFACE, s), w, h }
+}
+priv fn drop_sheet(mut s: Sheet) needs { Com, std.Unsafe } { if s.texture != 0 { Com.pen_end(s.texture) }; let_go(s.bitmap); s = Sheet {} }
+
+priv fn pen_of(c: Card) -> u64 needs { std.Unsafe } { get_long(c.m + PEN) }
+fn Card.begin(mut c: Card, s: Sheet) needs { Com, std.Unsafe } { c.onto(s); c.place(0.0, 0.0, 1.0) }
+fn Card.onto(c: Card, s: Sheet) needs { Com, std.Unsafe } { put_long(c.m + PEN, s.texture); if s.texture != 0 { Com.turn(s.texture, c.m + TURN) } }
+fn Card.end(mut c: Card) -> bool needs { Com, std.Unsafe } { let p = pen_of(c); if p != 0 { Com.flush(Com.target(p)) }; put_long(c.m + PEN, 0); c.trouble == 0i32 }
+fn Card.clear(c: Card, colour: u32) needs { Com, std.Unsafe } { let p = pen_of(c); Com.keep(p); Com.how(p, 1i32); c.colour(colour); Com.paint(p); Com.back(p) }
+fn Card.place(c: Card, x: f64, y: f64, scale: f64) needs { Com, std.Unsafe } { c.turn(scale, 0.0, 0.0, scale, x, y) }
+fn Card.turn(c: Card, a: f64, b: f64, d: f64, e: f64, x: f64, y: f64) needs { Com, std.Unsafe } {
+    for (i, v) in [(0u64, a), (1u64, b), (2u64, d), (3u64, e), (4u64, x), (5u64, y)] { put_real(c.m + TURN + i * 8, v) }
+    let p = pen_of(c)
+    if p != 0 { Com.turn(p, c.m + TURN) }
+}
+priv fn part_of(c: u32, shift: u32) -> f64 { ((c >> shift) & 255u32).to_f64() / 255.0 }
+fn Card.colour(c: Card, k: u32) needs { Com, std.Unsafe } { Com.ink(pen_of(c), part_of(k, 16u32), part_of(k, 8u32), part_of(k, 0u32), part_of(k, 24u32)) }
+
+fn Card.fill(c: Card, b: Box, colour: u32) needs { Com, std.Unsafe } { let p = pen_of(c); c.colour(colour); Com.path_new(p); Com.square(p, b.x, b.y, b.w, b.h); Com.fill(p) }
+fn Card.fill_with(c: Card, b: Box, brush: u64) needs { Com, std.Unsafe } { let p = pen_of(c); Com.ink_from(p, it_of(brush)); Com.path_new(p); Com.square(p, b.x, b.y, b.w, b.h); Com.fill(p) }
+priv fn draw_round(p: u64, b: Box, radius: f64) needs { Com } {
+    let r = std.f64.max(0.0, std.f64.min(radius, std.f64.min(b.w, b.h) / 2.0))
+    Com.path_new(p)
+    if r < 0.01 { Com.square(p, b.x, b.y, b.w, b.h); return }
+    let q = std.f64.PI / 2.0
+    Com.arc(p, b.x + b.w - r, b.y + r, r, -q, 0.0)
+    Com.arc(p, b.x + b.w - r, b.y + b.h - r, r, 0.0, q)
+    Com.arc(p, b.x + r, b.y + b.h - r, r, q, q * 2.0)
+    Com.arc(p, b.x + r, b.y + r, r, q * 2.0, q * 3.0)
+    Com.path_close(p)
+}
+priv fn draw_oval(p: u64, b: Box) needs { Com } {
+    Com.path_new(p)
+    if b.w <= 0.0 || b.h <= 0.0 { return }
+    Com.keep(p)
+    Com.move_by(p, b.x + b.w / 2.0, b.y + b.h / 2.0)
+    Com.scale(p, b.w / 2.0, b.h / 2.0)
+    Com.arc(p, 0.0, 0.0, 1.0, 0.0, std.f64.PI * 2.0)
+    Com.path_close(p)
+    Com.back(p)
+}
+priv fn edge(p: u64, width: f64) needs { Com } { Com.line_width(p, width); Com.line_ends(p, 1i32); Com.line_corners(p, 1i32); Com.stroke(p) }
+fn Card.round(c: Card, b: Box, r: f64, colour: u32) needs { Com, std.Unsafe } { let p = pen_of(c); c.colour(colour); draw_round(p, b, r); Com.fill(p) }
+fn Card.round_edge(c: Card, b: Box, r: f64, width: f64, colour: u32) needs { Com, std.Unsafe } { let p = pen_of(c); c.colour(colour); draw_round(p, b, r); edge(p, width) }
+fn Card.dot(c: Card, x: f64, y: f64, r: f64, colour: u32) needs { Com, std.Unsafe } { c.oval(box(x - r, y - r, r * 2.0, r * 2.0), colour) }
+fn Card.oval(c: Card, b: Box, colour: u32) needs { Com, std.Unsafe } { let p = pen_of(c); c.colour(colour); draw_oval(p, b); Com.fill(p) }
+fn Card.line(c: Card, x0: f64, y0: f64, x1: f64, y1: f64, width: f64, colour: u32) needs { Com, std.Unsafe } { let p = pen_of(c); c.colour(colour); Com.path_new(p); Com.go(p, x0, y0); Com.line(p, x1, y1); edge(p, width) }
+
+fn Card.taken(c: Card) -> u64 needs { Com, std.Unsafe } { let g = Com.path_take(c.scratch); Com.path_new(c.scratch); note_of(A_SHAPE, g) }
+fn Card.path(mut c: Card, points: Vec<f64>, closed: bool) -> u64 needs { Com, std.Unsafe } { c.paths([points.clone()], closed) }
+fn Card.paths(mut c: Card, parts: Vec<Vec<f64>>, closed: bool) -> u64 needs { Com, std.Unsafe } {
+    let p = c.scratch
+    Com.path_new(p)
+    for points in parts {
+        let n = points.len() / 2
+        if n < 2 { continue }
+        Com.go(p, points[0], points[1])
+        for i in 1..n { Com.line(p, points[i * 2], points[i * 2 + 1]) }
+        if closed { Com.path_close(p) }
+    }
+    c.taken()
+}
+fn Card.round_shape(mut c: Card, b: Box, r: f64) -> u64 needs { Com, std.Unsafe } { draw_round(c.scratch, b, r); c.taken() }
+fn Card.oval_shape(mut c: Card, b: Box) -> u64 needs { Com, std.Unsafe } { draw_oval(c.scratch, b); c.taken() }
+priv fn draw_shape(p: u64, g: u64) needs { Com, std.Unsafe } { Com.path_new(p); if g != 0 { Com.path_put(p, it_of(g)) } }
+fn Card.shape(c: Card, g: u64, colour: u32) needs { Com, std.Unsafe } { let p = pen_of(c); c.colour(colour); draw_shape(p, g); Com.fill(p) }
+fn Card.shape_edge(c: Card, g: u64, width: f64, colour: u32) needs { Com, std.Unsafe } { let p = pen_of(c); c.colour(colour); draw_shape(p, g); edge(p, width) }
+fn Card.shape_edge_with(c: Card, g: u64, width: f64, brush: u64) needs { Com, std.Unsafe } { let p = pen_of(c); Com.ink_from(p, it_of(brush)); draw_shape(p, g); edge(p, width) }
+
+fn Card.clip(c: Card, b: Box) needs { Com, std.Unsafe } { let p = pen_of(c); Com.keep(p); Com.path_new(p); Com.square(p, b.x, b.y, b.w, b.h); Com.clip(p) }
+fn Card.clip_end(c: Card) needs { Com, std.Unsafe } { let p = pen_of(c); Com.back(p); Com.turn(p, c.m + TURN) }
+fn Card.round_hole(c: Card, b: Box, r: f64) needs { Com, std.Unsafe } { let p = pen_of(c); Com.keep(p); Com.how(p, 0i32); draw_round(p, b, r); Com.fill(p); Com.back(p) }
+fn Card.mask(c: Card, shape: u64, alpha: f64) needs { Com, std.Unsafe } {
+    let (p, n) = (pen_of(c), get_long(c.m + MASKS))
+    Com.keep(p)
+    draw_shape(p, shape)
+    Com.clip(p)
+    if alpha < 1.0 { Com.group(p) }
+    put_real(c.m + MASKS + 8 + (n & 31) * 8, alpha)
+    put_long(c.m + MASKS, n + 1)
+}
+fn Card.mask_end(c: Card) needs { Com, std.Unsafe } {
+    let (p, n) = (pen_of(c), get_long(c.m + MASKS) - 1)
+    let alpha = get_real(c.m + MASKS + 8 + (n & 31) * 8)
+    put_long(c.m + MASKS, n)
+    if alpha < 1.0 { Com.group_end(p); Com.paint_faint(p, alpha) }
+    Com.back(p)
+    Com.turn(p, c.m + TURN)
+}
+
+priv const NEAREST: u64 = 0
+priv const SHARP: u64 = 2
+priv const FINE: u64 = 5
+fn Card.picture(c: Card, bitmap: u64, to: Box, from: Option<Box>, alpha: f64, how: u64) needs { Com, std.Unsafe } {
+    if bitmap == 0 || to.w <= 0.0 || to.h <= 0.0 { return }
+    let (p, s) = (pen_of(c), it_of(bitmap))
+    let f = from ?? box(0.0, 0.0, Com.wide(s).to_f64(), Com.high(s).to_f64())
+    let brush = Com.brush_of(s)
+    let (kx, ky) = (f.w / to.w, f.h / to.h)
+    for (i, v) in [(0u64, kx), (1u64, 0.0f64), (2u64, 0.0), (3u64, ky), (4u64, f.x - to.x * kx), (5u64, f.y - to.y * ky)] { put_real(c.m + i * 8, v) }
+    Com.brush_turn(brush, c.m)
+    Com.brush_edge(brush, 3i32)
+    Com.brush_how(brush, if how == NEAREST { 3i32 } else { 1i32 })
+    Com.ink_from(p, brush)
+    Com.path_new(p)
+    Com.square(p, to.x, to.y, to.w, to.h)
+    if alpha >= 1.0 { Com.fill(p) } else { Com.keep(p); Com.clip(p); Com.paint_faint(p, alpha); Com.back(p) }
+    Com.brush_end(brush)
+}
+/// Bent in space by 16 numbers, worked out dot by dot, because Cairo has no such thing.
+fn Card.picture_bent(c: Card, bitmap: u64, to: Box, bend: Vec<f64>) needs { Com, std.Unsafe } {
+    let (from, onto) = (it_of(bitmap), Com.target(pen_of(c)))
+    Com.flush(from); Com.flush(onto)
+    let (sw, sh, w, h) = (Com.wide(from).to_i64(), Com.high(from).to_i64(), Com.wide(onto).to_u64(), Com.high(onto).to_u64())
+    let (a, b, d, e, g, k, x0, y0, z) = (bend[0], bend[4], bend[1], bend[5], bend[3], bend[7], bend[12], bend[13], bend[15])
+    // The way back from a place on the sheet to one in the picture.
+    let (i00, i01, i02) = (e * z - y0 * k, x0 * k - b * z, b * y0 - x0 * e)
+    let (i10, i11, i12) = (y0 * g - d * z, a * z - x0 * g, x0 * d - a * y0)
+    let (i20, i21, i22) = (d * k - e * g, b * g - a * k, a * e - b * d)
+    let (src, dst, sr, dr) = (Com.dots(from), Com.dots(onto), Com.row(from).to_u64(), Com.row(onto).to_u64())
+    for y in 0..h {
+        let fy = y.to_f64() + 0.5
+        for x in 0..w {
+            let fx = x.to_f64() + 0.5
+            let q = i20 * fx + i21 * fy + i22
+            if q == 0.0 { continue }
+            let (u, v) = ((i00 * fx + i01 * fy + i02) / q - 0.5, (i10 * fx + i11 * fy + i12) / q - 0.5)
+            if u <= -1.0 || v <= -1.0 || u >= sw.to_f64() || v >= sh.to_f64() { continue }
+            let (fu, fv) = (std.f64.floor(u), std.f64.floor(v))
+            let (px, py, tx, ty) = (fu.to_i64(), fv.to_i64(), u - fu, v - fv)
+            let (ca, cr, cg, cb) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+            for (ox, oy, much) in [(0i64, 0i64, (1.0 - tx) * (1.0 - ty)), (1i64, 0i64, tx * (1.0 - ty)), (0i64, 1i64, (1.0 - tx) * ty), (1i64, 1i64, tx * ty)] {
+                let (sx, sy) = (px + ox, py + oy)
+                if sx < 0 || sy < 0 || sx >= sw || sy >= sh { continue }
+                let dot = get(src + sy.to_u64() * sr + sx.to_u64() * 4)
+                ca = ca + (dot >> 24u32).to_f64() * much; cr = cr + ((dot >> 16u32) & 255u32).to_f64() * much; cg = cg + ((dot >> 8u32) & 255u32).to_f64() * much; cb = cb + (dot & 255u32).to_f64() * much
+            }
+            if ca < 0.5 { continue }
+            put(dst + y * dr + x * 4, ((ca + 0.5).to_u32() << 24u32) | ((cr + 0.5).to_u32() << 16u32) | ((cg + 0.5).to_u32() << 8u32) | (cb + 0.5).to_u32())
+        }
+    }
+    Com.dirty(onto)
+}
+
+fn Card.fx_number(c: Card, fx: u64, n: u64, v: f64) needs { Com, std.Unsafe } { put_real(fx + n * 8, v) }
+fn Card.fx_choice(c: Card, fx: u64, n: u64, v: u32) needs { Com, std.Unsafe } { put_real(fx + n * 8, v.to_f64()) }
+/// A shadow's colour is four numbers, from the second on.
+fn Card.fx_colour(c: Card, fx: u64, n: u64, r: f64, g: f64, b: f64, a: f64) needs { Com, std.Unsafe } { for (i, v) in [(0u64, r), (1u64, g), (2u64, b), (3u64, a)] { put_real(fx + (n + i) * 8, v) } }
+/// A soft copy of a picture, made small first, because nobody sees that and it is many times quicker. Gives how much smaller it is and the room around it.
+priv fn softened(c: Card, s: u64, soft: f64, hard: bool) -> (u64, f64, f64) needs { Com, std.Unsafe } {
+    let k = std.f64.max(1.0, std.f64.floor(soft / 2.0))
+    let sigma = soft / k
+    let pad = if hard { 0.0 } else { std.f64.ceil(sigma * 3.0) + 1.0 }
+    let (w, h) = (std.f64.ceil(Com.wide(s).to_f64() / k + pad * 2.0), std.f64.ceil(Com.high(s).to_f64() / k + pad * 2.0))
+    let small = Com.surface(0i32, w.to_i32(), h.to_i32())
+    let p = Com.pen(small)
+    let brush = Com.brush_of(s)
+    for (i, v) in [(0u64, k), (1u64, 0.0f64), (2u64, 0.0), (3u64, k), (4u64, -pad * k), (5u64, -pad * k)] { put_real(c.m + i * 8, v) }
+    Com.brush_turn(brush, c.m)
+    Com.brush_edge(brush, if hard { 3i32 } else { 0i32 })
+    Com.brush_how(brush, 1i32)
+    Com.ink_from(p, brush)
+    Com.paint(p)
+    Com.brush_end(brush)
+    Com.pen_end(p)
+    Com.flush(small)
+    let (at, row, nw, nh) = (Com.dots(small), Com.row(small).to_u64(), w.to_u64(), h.to_u64())
+    smear(at, nw, nh, 4, row, sigma)
+    smear(at, nh, nw, row, 4, sigma)
+    Com.dirty(small)
+    (small, k, pad)
+}
+/// Spreads every dot over its neighbours along lines of `n` dots that are `step` bytes apart; the lines are `next` apart.
+priv fn smear(at: u64, n: u64, lines: u64, step: u64, next: u64, sigma: f64) needs { std.Unsafe } {
+    let reach = std.f64.ceil(sigma * 3.0).to_u64()
+    if sigma < 0.05 || n == 0 { return }
+    let share: Vec<f64> = []
+    let all = 0.0
+    for i in 0..reach + 1 { let v = std.f64.exp(-(i * i).to_f64() / (2.0 * sigma * sigma)); share.push(v); all = all + (if i == 0 { v } else { v * 2.0 }) }
+    let old = Vec.filled<u32>(n + reach * 2, 0u32)
+    for l in 0..lines {
+        let from = at + l * next
+        for i in 0..n { old[i + reach] = get(from + i * step) }
+        for i in 0..reach { old[i] = old[reach]; old[reach + n + i] = old[reach + n - 1] }
+        for i in 0..n {
+            let (a, r, g, b) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+            for j in 0..reach * 2 + 1 {
+                let d = old[i + j]
+                if d == 0u32 { continue }
+                let much = share[if j > reach { j - reach } else { reach - j }]
+                a = a + (d >> 24u32).to_f64() * much; r = r + ((d >> 16u32) & 255u32).to_f64() * much; g = g + ((d >> 8u32) & 255u32).to_f64() * much; b = b + (d & 255u32).to_f64() * much
+            }
+            put(from + i * step, ((a / all + 0.5).to_u32() << 24u32) | ((r / all + 0.5).to_u32() << 16u32) | ((g / all + 0.5).to_u32() << 8u32) | (b / all + 0.5).to_u32())
+        }
+    }
+}
+fn Card.effect(c: Card, fx: u64, from: u64) needs { Com, std.Unsafe } {
+    if from == 0 { return }
+    let (p, s, soft) = (pen_of(c), it_of(from), get_real(fx))
+    Com.flush(s)
+    if fx == c.streak {
+        // Along one line: many faint copies, each moved a little.
+        let way = -get_real(fx + 8) * std.f64.PI / 180.0
+        let n = std.f64.clamp(std.f64.ceil(soft * 3.0), 1.0, 12.0).to_i64()
+        let all = 0.0
+        for i in 0 - n..n + 1 { let t = i.to_f64() / n.to_f64() * 2.5; all = all + std.f64.exp(-t * t / 2.0) }
+        Com.keep(p)
+        Com.group(p)
+        Com.how(p, 12i32)
+        for i in 0 - n..n + 1 {
+            let t = i.to_f64() / n.to_f64() * 2.5
+            Com.ink_surface(p, s, std.f64.cos(way) * t * soft, std.f64.sin(way) * t * soft)
+            Com.paint_faint(p, std.f64.exp(-t * t / 2.0) / all)
+        }
+        Com.group_end(p)
+        Com.how(p, 2i32)
+        Com.paint(p)
+        Com.back(p)
+        return
+    }
+    let (small, k, pad) = softened(c, s, soft, fx == c.blur && get_real(fx + 16) == 1.0)
+    let brush = Com.brush_of(small)
+    for (i, v) in [(0u64, 1.0 / k), (1u64, 0.0f64), (2u64, 0.0), (3u64, 1.0 / k), (4u64, pad), (5u64, pad)] { put_real(c.m + i * 8, v) }
+    Com.brush_turn(brush, c.m)
+    Com.brush_how(brush, 4i32)
+    if fx == c.shadow { Com.ink(p, get_real(fx + 8), get_real(fx + 16), get_real(fx + 24), get_real(fx + 32)); Com.mask(p, brush) }
+    else { if get_real(fx + 16) == 1.0 { Com.brush_edge(brush, 3i32) }; Com.ink_from(p, brush); Com.paint(p) }
+    Com.brush_end(brush)
+    Com.surface_end(small)
+}
+fn Card.cast(c: Card, of: u64, soft: f64, dark: f64, down: f64) needs { Com, std.Unsafe } {
+    c.fx_number(c.shadow, 0, soft)
+    c.fx_colour(c.shadow, 1, 0.0, 0.0, 0.0, dark)
+    c.turn(1.0, 0.0, 0.0, 1.0, 0.0, down)
+    c.effect(c.shadow, of)
+}
+fn Card.gradient(mut c: Card, round: bool, x0: f64, y0: f64, x1: f64, y1: f64, stops: Vec<(f64, u32)>) -> u64 needs { Com, std.Unsafe } {
+    // Round ones are given by their middle and how far they reach across and down.
+    let g = if round { Com.brush_round(0.0, 0.0, 0.0, 0.0, 0.0, 1.0) } else { Com.brush_line(x0, y0, x1, y1) }
+    if round {
+        for (i, v) in [(0u64, 1.0 / std.f64.max(x1, 0.01)), (1u64, 0.0f64), (2u64, 0.0), (3u64, 1.0 / std.f64.max(y1, 0.01)), (4u64, -x0 / std.f64.max(x1, 0.01)), (5u64, -y0 / std.f64.max(y1, 0.01))] { put_real(c.m + i * 8, v) }
+        Com.brush_turn(g, c.m)
+    }
+    for s in stops { Com.brush_stop(g, s.0, part_of(s.1, 16u32), part_of(s.1, 8u32), part_of(s.1, 0u32), part_of(s.1, 24u32)) }
+    Com.brush_edge(g, 3i32)
+    note_of(A_BRUSH, g)
+}
+
+/// The fonts the user added, all those in the program's own folder.
+fn Card.fonts_again(mut c: Card, names: Vec<str>) needs { Os, Com, std.Unsafe } { for t in c.styles { let_go(t.format) }; c.styles.clear(); let own = path_z("${data_folder(c.m)}/fonts"); let _ = Com.fonts_add(0, own.view_of()) }
+fn Card.own_font(c: Card, name: str) -> bool needs { Com, std.Unsafe } { c.has_font(name) }
+fn Card.has_font(c: Card, name: str) -> bool needs { Com, std.Unsafe } {
+    Com.fonts_list(Com.fonts(), c.m + OUT, c.m + OUT + 8)
+    let (list, n, has) = (get_long(c.m + OUT), get(c.m + OUT + 8).to_u64(), false)
+    for i in 0..n { if get_words(Com.font_name(get_long(list + i * 8)), 200).lower() == name.lower() { has = true; break } }
+    Com.memory_end(list)
+    has
+}
+fn Card.style(mut c: Card, size: f64, weight: i32, slant: bool, wanted: str, align: i32, wrap: bool) -> u64 needs { Com, std.Unsafe } {
+    for t in c.styles { if t.size == size && t.weight == weight && t.slant == slant && t.align == align && t.wrap == wrap && t.family == wanted { return t.format } }
+    let d = Com.style_new()
+    let family = zero(if wanted.starts_with("Segoe UI Emoji") { "Noto Color Emoji" } else if wanted.starts_with("Segoe") { PLAIN_FONTS } else { "$wanted,$PLAIN_FONTS" })
+    Com.style_family(d, family.view_of())
+    Com.style_size(d, size * 1024.0)
+    Com.style_weight(d, weight)
+    Com.style_slant(d, if slant { 2i32 } else { 0i32 })
+    if c.styles.len() > 200 { for t in c.styles { let_go(t.format) }; c.styles.clear() }
+    let f = c.style_note(d, align, wrap)
+    c.styles.push(Style { size, weight, slant, family: wanted.clone(), align, wrap, format: f })
+    f
+}
+fn Card.style_note(c: Card, d: u64, align: i32, wrap: bool) -> u64 needs { Com, std.Unsafe } { let n = Com.room(32); put_long(n, A_STYLE); put_long(n + 8, d); put_long(n + 16, align.to_u64()); put_long(n + 24, if wrap { 1 } else { 0 }); n }
+/// Text that is ready to be measured or drawn. Give it back with `object_end`.
+priv fn laid(c: Card, f: u64, text: str) -> u64 needs { Com, std.Unsafe } {
+    let l = Com.text(c.scratch)
+    let o = Com.face_how()
+    // Grey smoothing and true widths, so that words do not jump while they move.
+    Com.face_smooth(o, 2i32); Com.face_hint(o, 1i32); Com.face_steps(o, 1i32)
+    Com.text_how(Com.text_context(l), o)
+    Com.face_how_end(o)
+    Com.text_again(l)
+    Com.text_style(l, it_of(f))
+    let b = zero(text)
+    Com.text_words(l, b.view_of(), (b.len() - 1).to_i32())
+    l
+}
+fn Card.letters(mut c: Card, f: u64, b: Box, colour: u32, text: str) needs { Com, std.Unsafe } { c.letters_how(f, b, colour, text, 2) }
+fn Card.face(mut c: Card, x: f64, y: f64, size: f64, text: str) needs { Com, std.Unsafe } { let f = c.style(size, 400i32, false, "Segoe UI Emoji", 1i32, false); c.letters_how(f, box(x - size * 2.0, y - size, size * 4.0, size * 2.0), 0xff000000u32, text, 4) }
+fn Card.letters_how(mut c: Card, f: u64, b: Box, colour: u32, text: str, how: u64) needs { Com, std.Unsafe } {
+    if f == 0 || text.len() == 0 { return }
+    let (p, l, align) = (pen_of(c), laid(c, f, text), get_long(f + 16))
+    if get_long(f + 24) == 1 { Com.text_room(l, (b.w * 1024.0).to_i32()); Com.text_wrap(l, 2i32); Com.text_side(l, if align == 1 { 1i32 } else if align == 2 { 2i32 } else { 0i32 }); align = 0 }
+    Com.text_size(l, c.m + OUT, c.m + OUT + 4)
+    let (w, h) = (get_i(c.m + OUT).to_f64() / 1024.0, get_i(c.m + OUT + 4).to_f64() / 1024.0)
+    let x = if align == 1 { b.x + (b.w - w) / 2.0 } else if align == 2 { b.x + b.w - w } else { b.x }
+    Com.keep(p)
+    if how == 2 { Com.path_new(p); Com.square(p, b.x, b.y, b.w, b.h); Com.clip(p) }
+    c.colour(colour)
+    Com.go(p, x, b.y + (b.h - h) / 2.0)
+    Com.text_show(p, l)
+    Com.back(p)
+    Com.object_end(l)
+}
+fn Card.write(mut c: Card, b: Box, size: f64, weight: i32, align: i32, colour: u32, text: str) needs { Com, std.Unsafe } { let f = c.style(size, weight, false, UI_FONT, align, false); c.letters(f, b, colour, text) }
+fn Card.measure(mut c: Card, f: u64, text: str) -> f64 needs { Com, std.Unsafe } {
+    if f == 0 { return 0.0 }
+    let l = laid(c, f, text)
+    Com.text_size(l, c.m + OUT, c.m + OUT + 4)
+    Com.object_end(l)
+    get_i(c.m + OUT).to_f64() / 1024.0
+}
+fn Card.width(mut c: Card, size: f64, weight: i32, text: str) -> f64 needs { Com, std.Unsafe } { let f = c.style(size, weight, false, UI_FONT, 0i32, false); c.measure(f, text) }
+fn Card.fit(mut c: Card, size: f64, weight: i32, room: f64, text: str) -> str needs { Com, std.Unsafe } {
+    if c.width(size, weight, text) <= room { return text.clone() }
+    let (out, i) = ("", 0u64)
+    while i < text.len() {
+        let d = std.text.decode_char(text, i)
+        i = i + d.len
+        let more = out.clone()
+        more.push_scalar(d.c)
+        if c.width(size, weight, "$more\u{2026}") > room { break }
+        out = more
+    }
+    "$out\u{2026}"
+}
+
+@derive(Copy) struct Photo { bitmap: u64 = 0, w: f64 = 0.0, h: f64 = 0.0 }
+/// Reads any kind of picture with FFmpeg. A side longer than `most` is made shorter.
+fn Card.photo(mut c: Card, name: str, most: u64) -> Photo needs { Os, Com, std.Unsafe } {
+    if name == "" || !file_exists(c.m, name) { return Photo {} }
+    let f = run("ffmpeg -v quiet -i ${quoted(name.replace("\\", "/"))} -frames:v 1 -vf \"scale='min(iw,$most)':'min(ih,$most)':force_original_aspect_ratio=decrease\" -pix_fmt rgba -c:v pam -f image2pipe - < /dev/null", false)
+    if f == 0 { return Photo {} }
+    let b = read_all(f)
+    let _ = Os.program_end(f)
+    // P7, then lines such as WIDTH 64, up to ENDHDR.
+    let (i, line, w, h) = (0u64, "", 0u64, 0u64)
+    while i < b.len() && i < 400 {
+        let x = b[i]
+        i = i + 1
+        if x != 10u8 { line.push_scalar(x.to_u32()); continue }
+        if line == "ENDHDR" { break }
+        if line.starts_with("WIDTH ") { w = std.num.parse_u64(line[6..line.len()]) ?? 0 }
+        if line.starts_with("HEIGHT ") { h = std.num.parse_u64(line[7..line.len()]) ?? 0 }
+        line = ""
+    }
+    if w == 0 || h == 0 || b.len() < i + w * h * 4 { return Photo {} }
+    let s = Com.surface(0i32, w.to_i32(), h.to_i32())
+    if Com.surface_state(s) != 0i32 { Com.surface_end(s); return Photo {} }
+    let (at, row) = (Com.dots(s), Com.row(s).to_u64())
+    for y in 0..h { for x in 0..w {
+        let k = i + (y * w + x) * 4
+        let a = b[k + 3].to_u32()
+        put(at + y * row + x * 4, (a << 24u32) | (((b[k].to_u32() * a + 127u32) / 255u32) << 16u32) | (((b[k + 1].to_u32() * a + 127u32) / 255u32) << 8u32) | ((b[k + 2].to_u32() * a + 127u32) / 255u32))
+    } }
+    Com.dirty(s)
+    Photo { bitmap: note_of(A_SURFACE, s), w: w.to_f64(), h: h.to_f64() }
+}
+fn Card.photo_from(mut c: Card, data: Vec<u8>, most: u64) -> Photo needs { Os, Com, std.Unsafe } {
+    let name = "${data_folder(c.m)}/picture-${Os.own_number()}"
+    if !write_file(c.m, name, data.view_of()) { return Photo {} }
+    let p = c.photo(name, most)
+    delete_file(c.m, name)
+    p
+}
+fn Card.read(mut c: Card, s: Sheet) -> Vec<u32> needs { Os, Com, std.Unsafe } {
+    let (w, h, it) = (s.w.to_u64(), s.h.to_u64(), it_of(s.bitmap))
+    let out = Vec.filled<u32>(w * h, 0u32)
+    Com.flush(it)
+    let (at, row) = (Com.dots(it), Com.row(it).to_u64())
+    for y in 0..h { let _ = Os.copy_words_out(mut out.slice_mut(y * w, y * w + w), at + y * row, w * 4) }
+    out
+}
+fn Card.save(mut c: Card, s: Sheet, name: str) -> bool needs { Os, Com, std.Unsafe } { let n = path_z(name); Com.flush(it_of(s.bitmap)); Com.save_png(it_of(s.bitmap), n.view_of()) == 0i32 }

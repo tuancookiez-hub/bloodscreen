@@ -1,0 +1,118 @@
+/// Reads and writes films with FFmpeg, which runs beside this program. Pictures and sound go through pipes.
+/// It has the same functions as `src/film/film.blood` and `src/film/sound.blood`.
+namespace bloodscreen
+
+struct Film {
+    name: str, reader: u64 = 0, w: i32, h: i32, length: i64, picture: Sheet
+    // When each picture comes, in ten millionths of a second, and the number of the one the reader gives next.
+    times: Vec<i64>, start: i64 = 0i64, next: u64 = 0, look: str = ""
+    at: i64 = -1i64, ended: bool = false, fresh: bool = false, every: f64 = 16.666666666666668
+}
+/// The value behind `name=` in FFprobe's answer.
+priv fn told(all: str, name: str) -> str { for l in all.split("\n") { if l.starts_with("$name=") { return l[name.len() + 1..l.len()].trim().clone() } }; "" }
+priv fn hns(s: str) -> Option<i64> { let v: Option<f64> = try std.num.parse_f64(s.trim()); if v is .Some(x) { .Some(std.f64.round(x * 10000000.0).to_i64()) } else { .None } }
+priv fn film_open(mut c: Card, name: str) -> Option<Film> needs { Os, Com, std.Unsafe } {
+    let file = quoted(name.replace("\\", "/"))
+    let about = run_words("ffprobe -v quiet -select_streams v:0 -show_entries stream=width,height,avg_frame_rate,color_space:format=start_time,duration -of default=nw=1 $file < /dev/null")
+    let (w, h) = (std.num.parse_i64(told(about, "width")) ?? 0i64, std.num.parse_i64(told(about, "height")) ?? 0i64)
+    if w <= 0i64 || h <= 0i64 { return .None }
+    let times: Vec<i64> = []
+    for l in run_words("ffprobe -v quiet -select_streams v:0 -show_entries packet=pts_time -of csv=p=0 $file < /dev/null").split("\n") { if hns(l.replace(",", "")) is .Some(t) { times.push(t) } }
+    if times.len() == 0 { return .None }
+    times.sort_by { (a: i64, b: i64) -> Ordering => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let start = hns(told(about, "start_time")) ?? 0i64
+    // A film that begins a moment late begins at once.
+    let first = times[0]
+    if first > 0i64 && first < 2000000i64 { for i in 0..times.len() { times[i] = times[i] - first }; start = start - first }
+    let f = Film { name: name.replace("\\", "/"), w: w.to_i32(), h: h.to_i32(), length: hns(told(about, "duration")) ?? 0i64, picture: c.sheet_as(w.to_i32(), h.to_i32(), 1i32), times, start }
+    let rate = told(about, "avg_frame_rate").split("/")
+    if rate.len() == 2 { let (many, of) = (std.num.parse_f64(rate[0]) ?? 0.0, std.num.parse_f64(rate[1]) ?? 0.0); if many > 0.0 && of > 0.0 { f.every = limit(1000.0 * of / many, 4.0, 200.0) } }
+    if f.length <= 0i64 { f.length = f.times[f.times.len() - 1] + (f.every * 10000.0).to_i64() }
+    // A film that does not say which colours it has: large ones have those of high definition.
+    let space = told(about, "color_space")
+    if space == "" || space == "unknown" { f.look = if h >= 720i64 { ":in_color_matrix=bt709" } else { ":in_color_matrix=bt601" } }
+    .Some(f)
+}
+fn Film.from_zero(mut f: Film) { }
+fn Film.stop(mut f: Film) needs { Com, std.Unsafe } { if f.reader != 0 { let _ = Com.program_end(f.reader); f.reader = 0 } }
+fn Film.close(mut f: Film) needs { Com, std.Unsafe } { f.stop(); drop_sheet(mut f.picture) }
+priv fn seconds(t: i64) -> str { std.text.fmt_f64_fixed(t.to_f64() / 10000000.0, 6) }
+/// Begins to read at picture number `i`.
+fn Film.seek(mut f: Film, i: u64) needs { Os, Com, std.Unsafe } {
+    f.stop()
+    f.next = i
+    // Between the picture before and this one, so that rounding cannot give the wrong one.
+    let from = if i == 0 { "" } else { "-ss ${seconds((f.times[i - 1] + f.times[i]) / 2i64 - f.start)}" }
+    f.reader = run("ffmpeg -v quiet -noautorotate $from -i ${quoted(f.name)} -map 0:v:0 -fps_mode passthrough -vf 'scale=flags=accurate_rnd+full_chroma_int+bicubic${f.look}' -pix_fmt bgr0 -f rawvideo - < /dev/null", false)
+}
+/// Makes `picture` what the film shows at this time. True when it changed.
+fn Film.show(mut f: Film, mut c: Card, t: i64) -> bool needs { Os, Com, std.Unsafe } {
+    let (lo, hi) = (0u64, f.times.len())
+    while hi - lo > 1 { let mid = (lo + hi) / 2; if f.times[mid] <= t { lo = mid } else { hi = mid } }
+    if f.at == f.times[lo] { return false }
+    if f.reader == 0 || lo < f.next || f.times[lo] > f.times[std.num.min(f.next, f.times.len() - 1)] + 15000000i64 { f.seek(lo) }
+    if f.reader == 0 { f.ended = true; return false }
+    let s = it_of(f.picture.bitmap)
+    let (at, size, got) = (Com.dots(s), f.w.to_u64() * 4 * f.h.to_u64(), false)
+    while f.next <= lo { if Os.read_at(at, 1, size, f.reader) != size { f.ended = true; break }; f.next = f.next + 1; got = true }
+    // The last pictures of a broken film may be missing. Then the one before stays.
+    f.at = f.times[lo]
+    if got { Com.dirty(s); f.fresh = true }
+    got
+}
+
+/// A film that is being written. The sound goes into a file of its own first and is joined at the end.
+struct Tape { name: str, writer: u64 = 0, ears: u64 = 0, w: i32, h: i32, sound: bool = false, trouble: i32 = 0i32, step: u64 = 0 }
+fn Tape.ok(mut t: Tape, good: bool, step: u64) -> bool { if !good && t.trouble == 0i32 { t.trouble = -1i32; t.step = step }; good }
+priv fn tape_open(mut c: Card, name: str, w: i32, h: i32, rate: u32, bits: u32, sound: bool, safe: bool) -> Tape needs { Os, Com, std.Unsafe } {
+    let t = Tape { name: name.replace("\\", "/"), w, h, sound }
+    let pieces = if safe { "-movflags frag_keyframe+empty_moov" } else { "" }
+    let to = if sound { "${t.name}.video.mp4" } else { t.name.clone() }
+    t.writer = run("ffmpeg -v error -y -f rawvideo -pix_fmt bgr0 -s ${w}x${h} -r $rate -i - -vf 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+bicubic' -c:v libx264 -preset veryfast -b:v $bits -maxrate ${bits + bits / 2u32} -bufsize ${bits * 2u32} -profile:v high -g $rate -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv $pieces -movflags +faststart ${quoted(to)}", true)
+    let _ = t.ok(t.writer != 0, 1)
+    if sound { let (n, how) = (zero("${t.name}.sound"), zero("wb")); t.ears = Os.file(n.view_of(), how.view_of()); let _ = t.ok(t.ears != 0, 2) }
+    t
+}
+fn Tape.picture(mut t: Tape, c: Card, texture: u64, time: i64, length: i64, patience: u64) -> bool needs { Os, Com, std.Unsafe } {
+    let s = Com.target(texture)
+    Com.flush(s)
+    let size = t.w.to_u64() * 4 * t.h.to_u64()
+    t.ok(t.writer != 0 && Os.write_at(Com.dots(s), 1, size, t.writer) == size, 3)
+}
+fn Tape.noise(mut t: Tape, m: u64, data: [i16], first: u64) -> bool needs { Os, Com, std.Unsafe } { if data.len() == 0 || t.ears == 0 { return true }; t.ok(Os.write_shorts(data, 2, data.len(), t.ears) == data.len(), 4) }
+fn Tape.finish(mut t: Tape) -> bool needs { Com, std.Unsafe } {
+    if t.writer != 0 { let _ = t.ok(Com.program_end(t.writer) == 0i32, 5); t.writer = 0 }
+    if t.ears != 0 { let _ = Com.file_end(t.ears); t.ears = 0 }
+    if t.sound {
+        let (v, a) = (quoted("${t.name}.video.mp4"), quoted("${t.name}.sound"))
+        if t.trouble == 0i32 { let l = zero("ffmpeg -v error -y -i $v -f s16le -ar 48000 -ac 2 -i $a -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -movflags +faststart ${quoted(t.name)} < /dev/null"); let _ = t.ok(Com.shell(l.view_of()) == 0i32, 6) }
+        let l = zero("rm -f $v $a")
+        let _ = Com.shell(l.view_of())
+    }
+    t.trouble == 0i32
+}
+
+struct Source { name: str = "", reader: u64 = 0, data: Vec<i16> = [], base: u64 = 0, hole: u64 = 0, ended: bool = true }
+/// A film without sound gives a source that has ended.
+priv fn source_open(m: u64, name: str) -> Source needs { Os, Com, std.Unsafe } {
+    let s = Source { name: name.replace("\\", "/") }
+    if run_words("ffprobe -v quiet -select_streams a:0 -show_entries stream=codec_type -of csv=p=0 ${quoted(s.name)} < /dev/null").trim() == "" { return s }
+    s.start(0)
+    s
+}
+fn Source.start(mut s: Source, pair: u64) needs { Os, Com, std.Unsafe } {
+    if s.reader != 0 { let _ = Com.program_end(s.reader) }
+    let from = if pair == 0 { "" } else { "-ss ${std.text.fmt_f64_fixed(pair.to_f64() / 48000.0, 6)}" }
+    // Holes become silence, and sound from before the beginning is left out.
+    s.reader = run("ffmpeg -v quiet $from -i ${quoted(s.name)} -map 0:a:0 -af aresample=48000:async=1:first_pts=0 -ac 2 -f s16le - < /dev/null", false)
+    s.ended = s.reader == 0
+}
+fn Source.close(mut s: Source) needs { Com, std.Unsafe } { if s.reader != 0 { let _ = Com.program_end(s.reader); s.reader = 0 }; s.ended = true; s.data.clear() }
+fn Source.jump(mut s: Source, m: u64, pair: u64) needs { Os, Com, std.Unsafe } { if s.name == "" || s.reader == 0 { return }; s.data.clear(); s.base = pair * 2; s.start(pair) }
+fn Source.more(mut s: Source, m: u64) needs { Os, Com, std.Unsafe } {
+    if s.ended { return }
+    let piece = Vec.filled<i16>(19200, 0i16)
+    let n = Os.read_shorts(mut piece.slice_mut(0, 19200), 2, 19200, s.reader)
+    if n < 19200 { s.ended = true; piece = piece.slice(0, n / 2 * 2) }
+    s.data.append_move(move piece)
+}

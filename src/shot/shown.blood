@@ -322,7 +322,6 @@ priv fn shot_name(m: u64) -> str needs { Os, std.Unsafe } {
     while file_exists(m, name) { name = "$stem ($n).png"; n = n + 1 }
     name
 }
-priv fn pair(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 /// Draws it. True when marking up was asked for.
 priv fn draw_preview(mut u: Ui, bitmap: u64, w: f64, h: f64, name: str, copied: bool) -> bool needs { Os, Com, std.Unsafe } {

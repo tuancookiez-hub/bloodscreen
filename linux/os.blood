@@ -1,0 +1,193 @@
+/// Linux, called straight from Blood: files, time, other programs and the objects of Cairo and Pango.
+/// It has the same functions as `src/windows/os.blood`, so that the rest of the program is the same.
+namespace bloodscreen
+
+pub shareable extern service Os {
+    priv fn memory(n: u64) -> u64 = "malloc";
+    priv fn memory_free(p: u64) = "free";
+    priv fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memmove";
+    priv fn copy_words_out(@ptr mut to: [u32], from: u64, n: u64) -> u64 = "memmove";
+    priv fn fill(at: u64, v: i32, n: u64) -> u64 = "memset";
+    priv fn clock(kind: i32, out: u64) -> i32 = "clock_gettime";
+    priv fn setting(@ptr name: [u8]) -> u64 = "getenv";
+    priv fn on_signal(n: i32, how: u64) -> u64 = "signal";
+    priv fn nap(us: u32) -> i32 = "usleep";
+
+    priv fn file(@ptr name: [u8], @ptr how: [u8]) -> u64 = "fopen";
+    priv fn file_close(f: u64) -> i32 = "fclose";
+    priv fn program(@ptr line: [u8], @ptr how: [u8]) -> u64 = "popen";
+    priv fn program_end(f: u64) -> i32 = "pclose";
+    priv fn read(@ptr mut to: [u8], size: u64, n: u64, f: u64) -> u64 = "fread";
+    priv fn read_at(to: u64, size: u64, n: u64, f: u64) -> u64 = "fread";
+    priv fn write(@ptr from: [u8], size: u64, n: u64, f: u64) -> u64 = "fwrite";
+    priv fn write_at(from: u64, size: u64, n: u64, f: u64) -> u64 = "fwrite";
+    priv fn write_shorts(@ptr from: [i16], size: u64, n: u64, f: u64) -> u64 = "fwrite";
+    priv fn read_shorts(@ptr mut to: [i16], size: u64, n: u64, f: u64) -> u64 = "fread";
+    priv fn move_file(@ptr from: [u8], @ptr to: [u8]) -> i32 = "rename";
+    priv fn delete(@ptr name: [u8]) -> i32 = "unlink";
+    priv fn folder(@ptr name: [u8], rights: u32) -> i32 = "mkdir";
+    priv fn folder_read(@ptr name: [u8]) -> u64 = "opendir";
+    priv fn folder_end(d: u64) -> i32 = "closedir";
+    priv fn link(@ptr name: [u8], @ptr mut to: [u8], n: u64) -> i64 = "readlink";
+    priv fn own_number() -> i32 = "getpid";
+
+    priv fn shared(@ptr name: [u8], how: i32, rights: u32) -> i32 = "shm_open";
+    priv fn shared_size(f: i32, n: i64) -> i32 = "ftruncate";
+    priv fn shared_view(at: u64, n: u64, rights: i32, how: i32, f: i32, from: i64) -> u64 = "mmap";
+    priv fn shared_end(at: u64, n: u64) -> i32 = "munmap";
+    priv fn close(f: i32) -> i32 = "close";
+}
+
+/// Text as C wants it, with a 0 behind it. Windows' strokes in paths are turned.
+priv fn path_z(s: str) -> Vec<u8> { zero(s.replace("\\", "/")) }
+priv fn zero(s: str) -> Vec<u8> { let b: Vec<u8> = []; for x in std.bytes.of_str(s).view_of() { b.push(x) }; b.push(0u8); b }
+/// A word for the shell.
+priv fn quoted(s: str) -> str { "'${s.replace("'", "'\\''")}'" }
+
+priv fn put(at: u64, v: u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at).write(v) }
+priv fn put_real(at: u64, v: f64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f64>(at).write(v) }
+priv fn put_long(at: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).write(v) }
+priv fn get(at: u64) -> u32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(at).read() }
+priv fn get_i(at: u64) -> i32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<i32>(at).read() }
+priv fn get_real(at: u64) -> f64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<f64>(at).read() }
+priv fn get_long(at: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(at).read() }
+priv fn get_words(at: u64, most: u64) -> str needs { std.Unsafe } {
+    let b: Vec<u8> = []
+    if at != 0 { for i in 0..most { let c = std.ffi.Ptr.from_raw<u8>(at + i).read(); if c == 0u8 { break }; b.push(c) } }
+    let s: Option<str> = try std.text.from_utf8(b)
+    s ?? ""
+}
+
+/// Memory shared with the system: 0 for structures, 512 for answers, and the last page for what the pen remembers.
+priv const BIG: u64 = 131072
+priv const OUT: u64 = 512
+
+/// Time since the start of the computer in ten millionths of a second.
+priv fn now_hns(m: u64) -> i64 needs { Os, std.Unsafe } { let _ = Os.clock(1i32, m + OUT); (get_long(m + OUT) * 10000000 + get_long(m + OUT + 8) / 100).to_i64() }
+priv fn now_s(m: u64) -> f64 needs { Os, std.Unsafe } { now_hns(m).to_f64() / 10000000.0 }
+/// Milliseconds since 1970.
+priv fn date_ms(m: u64) -> u64 needs { Os, std.Unsafe } { let _ = Os.clock(0i32, m + OUT); get_long(m + OUT) * 1000 + get_long(m + OUT + 8) / 1000000 }
+
+/// Everything that can be read from here until its end.
+priv fn read_all(f: u64) -> Vec<u8> needs { Os } {
+    let out: Vec<u8> = []
+    let part = Vec.filled<u8>(65536, 0u8)
+    loop {
+        let n = Os.read(mut part.slice_mut(0, 65536), 1, 65536, f)
+        if n == 0 { break }
+        let more = part.slice(0, n)
+        out.append_move(move more)
+    }
+    out
+}
+priv fn read_file(m: u64, name: str) -> Option<Vec<u8>> needs { Os, std.Unsafe } {
+    if folder_exists(m, name) { return .None }
+    let (n, how) = (path_z(name), zero("rb"))
+    let f = Os.file(n.view_of(), how.view_of())
+    if f == 0 { return .None }
+    let b = read_all(f)
+    let _ = Os.file_close(f)
+    .Some(b)
+}
+priv fn read_words(m: u64, name: str) -> Option<str> needs { Os, std.Unsafe } {
+    let .Some(b) = read_file(m, name) else { return .None }
+    let s: Option<str> = try std.text.from_utf8(b)
+    s
+}
+priv fn write_words(m: u64, name: str, s: str) -> bool needs { Os, std.Unsafe } { let b = std.bytes.of_str(s); write_file(m, name, b.view_of()) }
+/// Writes beside the old file first and swaps them then, so that a crash never leaves half a file.
+priv fn write_file(m: u64, name: str, data: [u8]) -> bool needs { Os, std.Unsafe } {
+    let (n, how) = (path_z("$name.part"), zero("wb"))
+    let f = Os.file(n.view_of(), how.view_of())
+    if f == 0 { return false }
+    let good = data.len() == 0 || Os.write(data, 1, data.len(), f) == data.len()
+    good = Os.file_close(f) == 0i32 && good
+    good && swap_file(m, "$name.part", name)
+}
+/// Puts a finished file in the place of another.
+priv fn swap_file(m: u64, from: str, to: str) -> bool needs { Os, std.Unsafe } { let (a, b) = (path_z(from), path_z(to)); Os.move_file(a.view_of(), b.view_of()) == 0i32 }
+priv fn file_exists(m: u64, name: str) -> bool needs { Os, std.Unsafe } {
+    if folder_exists(m, name) { return false }
+    let (n, how) = (path_z(name), zero("rb"))
+    let f = Os.file(n.view_of(), how.view_of())
+    if f != 0 { let _ = Os.file_close(f) }
+    f != 0
+}
+priv fn folder_exists(m: u64, name: str) -> bool needs { Os, std.Unsafe } { let n = path_z(name); let d = Os.folder_read(n.view_of()); if d != 0 { let _ = Os.folder_end(d) }; d != 0 }
+priv fn make_folder(m: u64, name: str) needs { Os, std.Unsafe } { let n = path_z(name); let _ = Os.folder(n.view_of(), 0o755u32) }
+priv fn delete_file(m: u64, name: str) needs { Os, std.Unsafe } { let n = path_z(name); let _ = Os.delete(n.view_of()) }
+priv fn setting_of(name: str) -> str needs { Os, std.Unsafe } { let n = zero(name); get_words(Os.setting(n.view_of()), 4000) }
+/// The folder for settings and what is only needed for a moment.
+priv fn data_folder(m: u64) -> str needs { Os, std.Unsafe } {
+    let f = setting_of("XDG_DATA_HOME")
+    if f == "" { f = "${setting_of("HOME")}/.local"; make_folder(m, f); f = "$f/share" }
+    make_folder(m, f)
+    f = "$f/bloodscreen"
+    make_folder(m, f)
+    f
+}
+priv fn own_path(m: u64) -> str needs { Os, std.Unsafe } {
+    let (n, to) = (zero("/proc/self/exe"), Vec.filled<u8>(4000, 0u8))
+    let many = Os.link(n.view_of(), mut to.slice_mut(0, 4000), 4000)
+    if many <= 0i64 { return "" }
+    let s: Option<str> = try std.text.from_utf8(to.slice(0, many.to_u64()))
+    s ?? ""
+}
+priv fn folder_of(name: str) -> str {
+    let i = name.len()
+    while i > 0 { if name.byte(i - 1) == 92u8 || name.byte(i - 1) == 47u8 { return name[0..i - 1].clone() }; i = i - 1 }
+    "."
+}
+priv fn name_of(name: str) -> str {
+    let i = name.len()
+    while i > 0 { if name.byte(i - 1) == 92u8 || name.byte(i - 1) == 47u8 { return name[i..name.len()].clone() }; i = i - 1 }
+    name.clone()
+}
+/// Without the last dot and what follows it.
+priv fn stem_of(name: str) -> str {
+    let i = name.len()
+    while i > 0 { if name.byte(i - 1) == 46u8 { return name[0..i - 1].clone() }; if name.byte(i - 1) == 92u8 || name.byte(i - 1) == 47u8 { break }; i = i - 1 }
+    name.clone()
+}
+
+/// Runs a line in the shell, to read from it or to write to it. 0 when it cannot.
+priv fn run(line: str, write: bool) -> u64 needs { Os } { let (l, how) = (zero(line), zero(if write { "w" } else { "r" })); Os.program(l.view_of(), how.view_of()) }
+priv fn run_words(line: str) -> str needs { Os } {
+    let f = run(line, false)
+    if f == 0 { return "" }
+    let b = read_all(f)
+    let _ = Os.program_end(f)
+    let s: Option<str> = try std.text.from_utf8(b)
+    s ?? ""
+}
+
+/// Fetches a file from the internet. Only used when the user adds a font. With a plain name, as Google sends browsers other kinds of fonts.
+priv fn fetch_file(m: u64, address: str, file: str) -> bool needs { Os, std.Unsafe } {
+    let f = run("curl -fsSL -A bloodscreen -o ${quoted(file.replace("\\", "/"))} ${quoted(address)} < /dev/null", false)
+    f != 0 && Os.program_end(f) == 0i32
+}
+
+/// A few numbers that two copies of the program share, by name. `Board` 0..64 are long numbers, text is from 1024 on.
+struct Board { place: u64, handle: u64 }
+priv const BOARD: u64 = 65536
+priv fn board_open(m: u64, name: str) -> Option<Board> needs { Os, std.Unsafe } {
+    let n = zero("/bloodscreen-$name")
+    let f = Os.shared(n.view_of(), 0o102i32, 0o600u32)
+    if f < 0i32 { return .None }
+    let _ = Os.shared_size(f, 65536i64)
+    let place = Os.shared_view(0, BOARD, 3i32, 1i32, f, 0i64)
+    let _ = Os.close(f)
+    if place == 0xFFFFFFFFFFFFFFFF { .None } else { .Some(Board { place, handle: 0 }) }
+}
+priv const JOB_DONE: u64 = 0
+priv const JOB_ALL: u64 = 1
+priv const JOB_HALT: u64 = 2
+priv const JOB_END: u64 = 3
+priv const JOB_FETCH: u64 = 4
+priv const JOB_GOOD: i64 = 1
+priv const JOB_BAD: i64 = 2
+fn Board.close(b: Board) needs { Os } { let _ = Os.shared_end(b.place, BOARD) }
+fn Board.get(b: Board, n: u64) -> i64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<i64>(b.place + n * 8).read() }
+fn Board.set(b: Board, n: u64, v: i64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<i64>(b.place + n * 8).write(v) }
+fn Board.words(b: Board) -> str needs { std.Unsafe } { get_words(b.place + 1024, 4000) }
+fn Board.say(b: Board, s: str) needs { std.Unsafe } { let z = zero(s); for i in 0..std.num.min(z.len(), 3999) { std.ffi.MutPtr.from_raw<u8>(b.place + 1024 + i).write(z[i]) }; std.ffi.MutPtr.from_raw<u8>(b.place + 1024 + 3999).write(0u8) }

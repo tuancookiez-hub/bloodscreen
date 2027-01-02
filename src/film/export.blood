@@ -64,7 +64,6 @@ priv fn export_film(mut c: Card, mut s: Session, name: str, b: Board) -> Result<
     }
     if swap_file(c.m, part, name) { .Ok(()) } else { delete_file(c.m, part); .Err("The file could not be put in its place: $name") }
 }
-priv fn swap_file(m: u64, from: str, to: str) -> bool needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, from); let _ = put_text(m + TEXT2, TEXT_ROOM, to); Os.file_move(m + TEXT, m + TEXT2, 3u32) != 0i32 }
 
 /// 255 colours that suit these points, and the nearest one for each of 32768 colours. Number 255 stays free for "as before".
 struct Palette { colours: Vec<u32>, near: Vec<u16> }

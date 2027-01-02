@@ -1,0 +1,11 @@
+namespace bloodscreen
+
+pub fn main() -> u8 { provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com } {
+    // A helper that ended early shall not end this program too.
+    let _ = Os.on_signal(13i32, 1)
+    let a = std.os.args()
+    if a.len() > 0 && a[0] == "still" { return still(a) }
+    if a.len() > 0 && a[0] == "export" { return export(a) }
+    say("bloodscreen still FILE MILLISECONDS WIDTH OUT.png\nbloodscreen export FILE OUT.mp4")
+    2u8
+} } }

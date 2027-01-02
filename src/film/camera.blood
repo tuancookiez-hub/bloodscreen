@@ -385,3 +385,4 @@ priv fn clock_fine(ms: f64) -> str {
     let t = std.f64.max(ms, 0.0).to_u64()
     "${t / 60000}:${pair(t / 1000 % 60)}.${pair(t / 10 % 100)}"
 }
+priv fn pair(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }

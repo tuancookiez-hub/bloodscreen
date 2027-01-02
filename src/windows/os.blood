@@ -535,3 +535,5 @@ priv fn fetch_file(m: u64, address: str, file: str) -> bool needs { Os, std.Unsa
     let _ = put_text(m + TEXT2, TEXT_ROOM, file)
     Os.fetch(0, m + TEXT, m + TEXT2, 0u32, 0) >= 0i32
 }
+/// Puts a finished file in the place of another.
+priv fn swap_file(m: u64, from: str, to: str) -> bool needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, from); let _ = put_text(m + TEXT2, TEXT_ROOM, to); Os.file_move(m + TEXT, m + TEXT2, 3u32) != 0i32 }
