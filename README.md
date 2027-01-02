@@ -112,7 +112,7 @@ unimportant, and [report what breaks](https://github.com/tuancookiez-hub/bloodsc
 | Wayland | also GStreamer with PipeWire, and the desktop's portal | |
 | Missing | screenshots, the sign beside the clock | the same, the computer's sound, single windows |
 
-Their own code is in `unix` (what both share), `linux` and `mac`. `sh tools/pack.sh linux NAME.tar.gz` or `sh tools/pack.sh mac NAME.zip` builds them with Blood 0.0.28. What is done and
+Their own code is in `unix` (what both share), `linux` and `mac`. `sh tools/pack.sh linux NAME.tar.gz` or `sh tools/pack.sh mac NAME.zip` builds them with Blood 0.0.28. **[Download the beta](https://github.com/tuancookiez-hub/bloodscreen/releases/tag/linux-mac-beta-1)**. What is done and
 what is not: [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 <h2 id="numbers"><img src="docs/assets/numbers.webp" width="100%" alt="Numbers"></h2>

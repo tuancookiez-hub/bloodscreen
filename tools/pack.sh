@@ -4,12 +4,18 @@ set -eu
 system=$1; name=$2
 python3 tools/assemble.py "$system"
 rm -rf dist; mkdir -p dist
+# What belongs beside the program. The speech model stays out: the program fetches it when captions are first asked for. The backgrounds and plain pointers
+# are those of the Windows download, unpacked in $EXTRAS.
+mkdir dist/assets
+cp -R assets/words assets/fonts dist/assets/
+for folder in wallpapers thumbs cursors; do cp -R "${EXTRAS:-assets}/$folder" dist/assets/; done
 (cd "build/$system" && blood check --all-errors && blood build --release -o ../bloodscreen)
 if [ "$system" = mac ]; then
     app=dist/Bloodscreen.app/Contents
     mkdir -p "$app/MacOS" "$app/Resources"
     cp build/bloodscreen "$app/MacOS/bloodscreen"
-    cp -R assets "$app/Resources/assets"
+    cp -R dist/assets "$app/Resources/assets"
+    cp LICENSE THIRD_PARTY_NOTICES.md "$app/Resources/"
     ln -s ../Resources/assets "$app/MacOS/assets"
     version=$(sed -n 's/.*version: "\(.*\)".*/\1/p' package.blood | head -1)
     cat > "$app/Info.plist" <<END
@@ -34,7 +40,7 @@ END
 else
     mkdir dist/bloodscreen
     cp build/bloodscreen dist/bloodscreen/
-    cp -R assets LICENSE dist/bloodscreen/
+    cp -R dist/assets LICENSE THIRD_PARTY_NOTICES.md dist/bloodscreen/
     tar czf "dist/$name" -C dist bloodscreen
 fi
 ls -la "dist/$name"

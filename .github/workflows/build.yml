@@ -31,7 +31,10 @@ jobs:
           grep "blood-0.0.28-${{ matrix.blood }}.tar.gz" SHA256SUMS.txt | shasum -a 256 -c -
           tar xzf blood-0.0.28-*.tar.gz
           dirname "$(find "$PWD" -type f -name blood | head -1)" >> "$GITHUB_PATH"
-      - run: |
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download v0.2.4 -p Bloodscreen.zip -D "$RUNNER_TEMP" && unzip -q "$RUNNER_TEMP/Bloodscreen.zip" -d "$RUNNER_TEMP/windows"
+          export EXTRAS="$RUNNER_TEMP/windows/Bloodscreen/assets"
           if [ "${{ matrix.system }}" = mac ]; then export LIBRARY_PATH="$(brew --prefix)/lib"; fi
           sh tools/pack.sh ${{ matrix.system }} ${{ matrix.out }}
       - uses: actions/upload-artifact@v4
