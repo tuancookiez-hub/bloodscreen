@@ -86,6 +86,8 @@ pub shareable extern service Com {
     priv fn program_end(f: u64) -> i32 = "pclose";
     priv fn file_end(f: u64) -> i32 = "fclose";
     priv fn shell(@ptr line: [u8]) -> i32 = "system";
+    priv fn same(a: u64, b: u64, n: u64) -> i32 = "memcmp";
+    priv fn copy(to: u64, from: u64, n: u64) -> u64 = "memmove";
     priv fn room(n: u64) -> u64 = "g_malloc0";
     priv fn memory_end(p: u64) = "g_free";
 }
@@ -106,6 +108,9 @@ priv const A_SURFACE: u64 = 1
 priv const A_BRUSH: u64 = 2
 priv const A_SHAPE: u64 = 3
 priv const A_STYLE: u64 = 4
+/// Soft pictures that were made before, in `m`: seven of 64 bytes, and the number of the one that is given up next.
+priv const KEPT: u64 = 129584
+priv const KEPT_NEXT: u64 = 129576
 /// What the pen remembers, in `m`: its place and turn, the pen itself, and how see-through the open masks are.
 priv const TURN: u64 = 130048
 priv const PEN: u64 = 130104
@@ -326,7 +331,13 @@ priv fn smear(at: u64, n: u64, lines: u64, step: u64, next: u64, sigma: f64) nee
         let from = at + l * next
         for i in 0..n { old[i + reach] = get(from + i * step) }
         for i in 0..reach { old[i] = old[reach]; old[reach + n + i] = old[reach + n - 1] }
+        // How many dots in a row, up to the last one in reach, are the same. Where all in reach are, nothing changes, and that is most of a shadow.
+        let run = 0u64
+        for i in 0..reach * 2 { run = if i > 0 && old[i] == old[i - 1] { run + 1 } else { 1 } }
         for i in 0..n {
+            let last = i + reach * 2
+            run = if old[last] == old[last - 1] { run + 1 } else { 1 }
+            if run > reach * 2 { continue }
             let (a, r, g, b) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
             for j in 0..reach * 2 + 1 {
                 let d = old[i + j]
@@ -337,6 +348,26 @@ priv fn smear(at: u64, n: u64, lines: u64, step: u64, next: u64, sigma: f64) nee
             put(from + i * step, ((a / all + 0.5).to_u32() << 24u32) | ((r / all + 0.5).to_u32() << 16u32) | ((g / all + 0.5).to_u32() << 8u32) | (b / all + 0.5).to_u32())
         }
     }
+}
+/// The same as `softened`, but what was made from the same picture before is used again. Most of a film stands still, and looking is a hundred times
+/// quicker than making. The surface stays with the card.
+priv fn softened_once(c: Card, s: u64, soft: f64, hard: bool) -> (u64, f64, f64) needs { Com, std.Unsafe } {
+    let (size, way) = (Com.row(s).to_u64() * Com.high(s).to_u64(), if hard { 1u64 } else { 0u64 })
+    for i in 0..7u64 {
+        let e = c.m + KEPT + i * 64
+        if get_long(e) != 0 && get_real(e + 32) == soft && get_long(e + 40) == size && get_long(e + 48) == way && get_long(e + 56) == Com.row(s).to_u64() && Com.same(get_long(e + 8), Com.dots(s), size) == 0i32 { return (get_long(e), get_real(e + 16), get_real(e + 24)) }
+    }
+    // The one for the same softness is the best to give up, as it shows how the picture was a moment ago.
+    let (n, found) = (get_long(c.m + KEPT_NEXT), false)
+    for i in 0..7u64 { let e = c.m + KEPT + i * 64; if !found && get_long(e) != 0 && get_real(e + 32) == soft && get_long(e + 48) == way { n = i; found = true } }
+    if !found { put_long(c.m + KEPT_NEXT, (n + 1) % 7) }
+    let e = c.m + KEPT + n * 64
+    if get_long(e) != 0 { Com.surface_end(get_long(e)) }
+    if get_long(e + 40) != size { Com.memory_end(get_long(e + 8)); put_long(e + 8, Com.room(size)) }
+    let _ = Com.copy(get_long(e + 8), Com.dots(s), size)
+    let (small, k, pad) = softened(c, s, soft, hard)
+    put_long(e, small); put_real(e + 16, k); put_real(e + 24, pad); put_real(e + 32, soft); put_long(e + 40, size); put_long(e + 48, way); put_long(e + 56, Com.row(s).to_u64())
+    (small, k, pad)
 }
 fn Card.effect(c: Card, fx: u64, from: u64) needs { Com, std.Unsafe } {
     if from == 0 { return }
@@ -362,7 +393,7 @@ fn Card.effect(c: Card, fx: u64, from: u64) needs { Com, std.Unsafe } {
         Com.back(p)
         return
     }
-    let (small, k, pad) = softened(c, s, soft, fx == c.blur && get_real(fx + 16) == 1.0)
+    let (small, k, pad) = softened_once(c, s, soft, fx == c.blur && get_real(fx + 16) == 1.0)
     let brush = Com.brush_of(small)
     for (i, v) in [(0u64, 1.0 / k), (1u64, 0.0f64), (2u64, 0.0), (3u64, 1.0 / k), (4u64, pad), (5u64, pad)] { put_real(c.m + i * 8, v) }
     Com.brush_turn(brush, c.m)
@@ -370,7 +401,6 @@ fn Card.effect(c: Card, fx: u64, from: u64) needs { Com, std.Unsafe } {
     if fx == c.shadow { Com.ink(p, get_real(fx + 8), get_real(fx + 16), get_real(fx + 24), get_real(fx + 32)); Com.mask(p, brush) }
     else { if get_real(fx + 16) == 1.0 { Com.brush_edge(brush, 3i32) }; Com.ink_from(p, brush); Com.paint(p) }
     Com.brush_end(brush)
-    Com.surface_end(small)
 }
 fn Card.cast(c: Card, of: u64, soft: f64, dark: f64, down: f64) needs { Com, std.Unsafe } {
     c.fx_number(c.shadow, 0, soft)

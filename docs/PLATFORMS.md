@@ -41,7 +41,7 @@ The same split is used by Bloodshot (one core, a host for each system) and by Bl
 - [x] Reading films (Docker, MP4 with H.264)
 - [x] Writing films with sound, and GIF (Docker)
 - [x] `still` and `export` give the same picture as Windows: 97 to 99 % alike, other fonts apart
-- [ ] Export is quick enough: 151 s for a film of 7.5 s, Windows needs 3.4 s
+- [ ] Export is quick enough: 55 s for a restless film of 7.5 s (151 s at first), Windows needs 3.4 s. Cairo draws on one core; next is to share the film out over all cores
 - [ ] Signs on the buttons: Windows' icon font is not on Linux
 - [ ] The editor: window, mouse, keys, clipboard, file dialogs
 - [ ] Sound while playing
