@@ -21,23 +21,6 @@ priv fn canvas(m: u64, w: i32, h: i32, file: u64) -> Canvas needs { Os, std.Unsa
 }
 fn Canvas.drop(mut c: Canvas) needs { Os } { if c.dc != 0 { let _ = Os.choose(c.dc, c.old); let _ = Os.dc_delete(c.dc); let _ = Os.delete(c.bitmap); c = Canvas {} } }
 
-/// A place in whole points, from the upper left corner of all screens.
-@derive(Copy, std.Eq) struct Spot { x: i32 = 0i32, y: i32 = 0i32, w: i32 = 0i32, h: i32 = 0i32 }
-priv fn spot_of(b: Box) -> Spot { Spot { x: std.f64.round(b.x).to_i32(), y: std.f64.round(b.y).to_i32(), w: std.f64.round(b.w).to_i32(), h: std.f64.round(b.h).to_i32() } }
-priv fn between(x0: i32, y0: i32, x: i32, y: i32) -> Spot { Spot { x: std.num.min(x, x0), y: std.num.min(y, y0), w: if x > x0 { x - x0 } else { x0 - x }, h: if y > y0 { y - y0 } else { y0 - y } } }
-fn Spot.has(s: Spot, x: i32, y: i32) -> bool { x >= s.x && y >= s.y && x < s.x + s.w && y < s.y + s.h }
-fn Spot.empty(s: Spot) -> bool { s.w <= 0i32 || s.h <= 0i32 }
-fn Spot.meet(a: Spot, b: Spot) -> Spot {
-    let (x, y) = (std.num.max(a.x, b.x), std.num.max(a.y, b.y))
-    Spot { x, y, w: std.num.max(std.num.min(a.x + a.w, b.x + b.w) - x, 0i32), h: std.num.max(std.num.min(a.y + a.h, b.y + b.h) - y, 0i32) }
-}
-fn Spot.join(a: Spot, b: Spot) -> Spot {
-    if a.empty() { return b }
-    if b.empty() { return a }
-    let (x, y) = (std.num.min(a.x, b.x), std.num.min(a.y, b.y))
-    Spot { x, y, w: std.num.max(a.x + a.w, b.x + b.w) - x, h: std.num.max(a.y + a.h, b.y + b.h) - y }
-}
-fn Spot.wider(s: Spot, n: i32) -> Spot { Spot { x: s.x - n, y: s.y - n, w: s.w + n * 2i32, h: s.h + n * 2i32 } }
 
 fn Canvas.lay(c: Canvas, from: Canvas, s: Spot) needs { Os } { if !s.empty() { let _ = Os.blit(c.dc, s.x, s.y, s.w, s.h, from.dc, s.x, s.y, 0x00CC0020u32) } }
 /// Lays a colour over one point. `cover` is how much of the point it takes, from 0 to 1.

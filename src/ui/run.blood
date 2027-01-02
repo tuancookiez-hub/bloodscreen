@@ -1,0 +1,48 @@
+/// The editor in its window, from opening a film until it is left.
+namespace bloodscreen
+
+priv const FILES: str = "Recordings and projects|*.mp4;*.mov;*.mkv;*.webm;*.avi;*.openscreen|"
+/// Gives the next file, "bar" for a new recording, or "quit".
+priv fn run_editor(mut u: Ui, move e: Editor) -> str needs { Os, Com, std.Unsafe } {
+    let m = u.c.m
+    let e = e
+    u.curve = 99.0
+    if !window_open(mut u, "Bloodscreen", 1440.0, 900.0, false) { return "quit" }
+    u.come_up()
+    u.open_key_on()
+    u.close = false
+    u.again = false
+    u.focus = ""
+    let out = ""
+    let first = true
+    let (grew, seen) = (false, 0.0f64)
+    loop {
+        let playing = e.go(m)
+        let watched = e.watch(m)
+        let growing = e.waves(m)
+        // Both have to run: the strip fetches a picture each time.
+        if e.fill_strip(mut u) { growing = true }
+        if growing != grew || (growing && now_s(m) > seen + 0.25) { grew = growing; seen = now_s(m); u.stale = true }
+        let busy = e.hearing(m, u.conf) || watched
+        if u.stale || u.again || playing || busy || !e.drawn || e.said != "" {
+            let wish = e.show(mut u)
+            if wish == 1 && e.leave(mut u) { out = "bar"; break }
+            if wish == 2 { if ask_file(m, u.h, false, FILES, "", folder_of(e.s.project.video), "") is .Some(f) { if e.leave(mut u) { out = f; break } } }
+        }
+        if u.c.lost {
+            let kept = write_words(m, "${data_folder(m)}\\rescued.openscreen", write_project(e.s.project))
+            let _ = u.ask("The graphics card was reset", if kept { "The project is saved as far as it was. Please open it again." } else { "The project could not be saved." }, ["OK"])
+            out = "quit"
+            break
+        }
+        if first && u.note != "" { let said = u.note.clone(); u.note = ""; let _ = u.ask("About this recording", said, ["OK"]) }
+        if first { first = false; e.listen(m); u.stale = true; continue }
+        if u.close { u.close = false; if e.leave(mut u) { out = "quit"; break } }
+        if e.player.on { u.again = false }
+        u.news(if e.player.on || growing { if growing && !e.player.on { 1u32 } else { 3u32 } } else if e.said != "" || e.board.len() > 0 || e.ears.len() > 0 { 60u32 } else { 1000u32 })
+        if u.files.len() > 0 { let f = u.files[0].clone(); if e.leave(mut u) { out = f; break } }
+    }
+    e.close(m)
+    u.shut()
+    out
+}

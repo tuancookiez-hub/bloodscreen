@@ -55,6 +55,14 @@ pub shareable extern service Com {
     priv fn brush_how(p: u64, how: i32) = "cairo_pattern_set_filter";
     priv fn brush_end(p: u64) = "cairo_pattern_destroy";
 
+    priv fn surface_window(d: u64, w: u64, look: u64, wide: i32, high: i32) -> u64 = "cairo_xlib_surface_create";
+    priv fn text_place(l: u64, x: i32, y: i32, at: u64, more: u64) -> i32 = "pango_layout_xy_to_index";
+    priv fn text_caret(l: u64, at: i32, strong: u64, weak: u64) = "pango_layout_get_cursor_pos";
+    priv fn sound_open(server: u64, @ptr program: [u8], way: i32, device: u64, @ptr what: [u8], form: u64, map: u64, room: u64, fault: u64) -> u64 = "pa_simple_new";
+    priv fn sound_put(s: u64, @ptr data: [i16], bytes: u64, fault: u64) -> i32 = "pa_simple_write";
+    priv fn sound_late(s: u64, fault: u64) -> u64 = "pa_simple_get_latency";
+    priv fn sound_end(s: u64) = "pa_simple_free";
+
     priv fn face_how() -> u64 = "cairo_font_options_create";
     priv fn face_how_end(o: u64) = "cairo_font_options_destroy";
     priv fn face_smooth(o: u64, how: i32) = "cairo_font_options_set_antialias";
@@ -101,7 +109,8 @@ pub struct Card {
     trouble: i32 = 0i32, lost: bool = false, light: bool = false
 }
 priv const UI_FONT: str = "Segoe UI Variable Text"
-priv const ICON_FONT: str = "Segoe Fluent Icons"
+/// Fluent's signs under the numbers of Windows' own, made by tools/signs.py.
+priv const ICON_FONT: str = "Bloodscreen Signs"
 priv const PLAIN_FONTS: str = "Inter,Cantarell,Ubuntu,Noto Sans,DejaVu Sans,sans-serif"
 
 priv const A_SURFACE: u64 = 1
@@ -136,6 +145,8 @@ priv fn card_open(light: bool) -> Result<Card, i32> needs { Os, Com, std.Unsafe 
     Com.surface_end(s)
     c.shadow = Os.memory(64); c.blur = Os.memory(64); c.streak = Os.memory(64)
     for x in [c.shadow, c.blur, c.streak] { let _ = Os.fill(x, 0i32, 64) }
+    let signs = path_z("${folder_of(own_path(m))}/assets/fonts")
+    let _ = Com.fonts_add(0, signs.view_of())
     c.fonts_again([])
     c.place(0.0, 0.0, 1.0)
     .Ok(c)
@@ -545,3 +556,28 @@ fn Card.read(mut c: Card, s: Sheet) -> Vec<u32> needs { Os, Com, std.Unsafe } {
     out
 }
 fn Card.save(mut c: Card, s: Sheet, name: str) -> bool needs { Os, Com, std.Unsafe } { let n = path_z(name); Com.flush(it_of(s.bitmap)); Com.save_png(it_of(s.bitmap), n.view_of()) == 0i32 }
+
+fn Card.sign(mut c: Card, b: Box, size: f64, colour: u32, code: u32) needs { Com, std.Unsafe } { if code != 0u32 { let f = c.style(size, 400i32, false, ICON_FONT, 1i32, false); c.letters_how(f, b, colour, std.text.from_scalar(code), 4) } }
+/// Text in a field, ready to be drawn and asked where its letters are. The note holds the text and how far down it begins.
+fn Card.lines(mut c: Card, f: u64, room: Box, text: str, many: bool) -> u64 needs { Com, std.Unsafe } {
+    let l = laid(c, f, text)
+    if many { Com.text_room(l, (room.w * 1024.0).to_i32()); Com.text_wrap(l, 2i32) }
+    Com.text_size(l, c.m + OUT, c.m + OUT + 4)
+    let n = Com.room(32)
+    put_long(n + 8, l)
+    put_real(n + 16, if many { 0.0 } else { (room.h - get_i(c.m + OUT + 4).to_f64() / 1024.0) / 2.0 })
+    n
+}
+priv fn lines_end(l: u64) needs { Com, std.Unsafe } { Com.object_end(get_long(l + 8)); Com.memory_end(l) }
+fn Card.lines_at(c: Card, l: u64, text: str, x: f64, y: f64) -> u64 needs { Com, std.Unsafe } {
+    let _ = Com.text_place(get_long(l + 8), (limit(x, -9999.0, 99999.0) * 1024.0).to_i32(), (limit(y - get_real(l + 16), 0.0, 99999.0) * 1024.0).to_i32(), c.m + OUT, c.m + OUT + 4)
+    // In the right half of a letter it is the place after it.
+    let i = std.num.min(std.num.max(get_i(c.m + OUT), 0i32).to_u64(), text.len())
+    for _ in 0..std.num.max(get_i(c.m + OUT + 4), 0i32) { if i < text.len() { i = i + std.text.decode_char(text, i).len } }
+    i
+}
+fn Card.lines_caret(c: Card, l: u64, text: str, caret: u64) -> (f64, f64) needs { Com, std.Unsafe } {
+    Com.text_caret(get_long(l + 8), std.num.min(caret, text.len()).to_i32(), c.m + OUT, 0)
+    (get_i(c.m + OUT).to_f64() / 1024.0, get_i(c.m + OUT + 4).to_f64() / 1024.0 + get_real(l + 16))
+}
+fn Card.lines_draw(c: Card, l: u64, room: Box, colour: u32) needs { Com, std.Unsafe } { let p = pen_of(c); c.colour(colour); Com.go(p, room.x, room.y + get_real(l + 16)); Com.text_show(p, get_long(l + 8)) }

@@ -36,6 +36,45 @@ pub shareable extern service Os {
     priv fn shared_view(at: u64, n: u64, rights: i32, how: i32, f: i32, from: i64) -> u64 = "mmap";
     priv fn shared_end(at: u64, n: u64) -> i32 = "munmap";
     priv fn close(f: i32) -> i32 = "close";
+    priv fn tell(process: i32, what: i32) -> i32 = "kill";
+    priv fn wait(files: u64, n: u64, ms: i32) -> i32 = "poll";
+    priv fn language(what: i32, @ptr name: [u8]) -> u64 = "setlocale";
+
+    priv fn x_open(name: u64) -> u64 = "XOpenDisplay";
+    priv fn x_root(d: u64) -> u64 = "XDefaultRootWindow";
+    priv fn x_screen(d: u64) -> i32 = "XDefaultScreen";
+    priv fn x_look(d: u64, screen: i32) -> u64 = "XDefaultVisual";
+    priv fn x_wide(d: u64, screen: i32) -> i32 = "XDisplayWidth";
+    priv fn x_high(d: u64, screen: i32) -> i32 = "XDisplayHeight";
+    priv fn x_wish(d: u64, @ptr program: [u8], @ptr name: [u8]) -> u64 = "XGetDefault";
+    priv fn x_window(d: u64, parent: u64, x: i32, y: i32, w: u32, h: u32, edge: u32, edge_ink: u64, ink: u64) -> u64 = "XCreateSimpleWindow";
+    priv fn x_window_end(d: u64, w: u64) -> i32 = "XDestroyWindow";
+    priv fn x_show(d: u64, w: u64) -> i32 = "XMapRaised";
+    priv fn x_title(d: u64, w: u64, @ptr name: [u8]) -> i32 = "XStoreName";
+    priv fn x_atom(d: u64, @ptr name: [u8], only: i32) -> u64 = "XInternAtom";
+    priv fn x_note(d: u64, w: u64, name: u64, kind: u64, bits: i32, how: i32, data: u64, n: i32) -> i32 = "XChangeProperty";
+    priv fn x_note_read(d: u64, w: u64, name: u64, from: i64, n: i64, remove: i32, kind: u64, kind_out: u64, bits_out: u64, n_out: u64, more_out: u64, data_out: u64) -> i32 = "XGetWindowProperty";
+    priv fn x_listen(d: u64, w: u64, what: i64) -> i32 = "XSelectInput";
+    priv fn x_closing(d: u64, w: u64, atoms: u64, n: i32) -> i32 = "XSetWMProtocols";
+    priv fn x_repeat(d: u64, on: i32, out: u64) -> i32 = "XkbSetDetectableAutoRepeat";
+    priv fn x_waiting(d: u64) -> i32 = "XPending";
+    priv fn x_next(d: u64, event: u64) -> i32 = "XNextEvent";
+    priv fn x_eaten(event: u64, w: u64) -> i32 = "XFilterEvent";
+    priv fn x_file(d: u64) -> i32 = "XConnectionNumber";
+    priv fn x_flush(d: u64) -> i32 = "XFlush";
+    priv fn x_sign(event: u64, n: i32) -> u64 = "XLookupKeysym";
+    priv fn x_typing(@ptr how: [u8]) -> u64 = "XSetLocaleModifiers";
+    priv fn x_typing_open(d: u64, a: u64, b: u64, c: u64) -> u64 = "XOpenIM";
+    priv fn x_typing_for(im: u64, @ptr style: [u8], how: u64, @ptr client: [u8], w: u64, end: u64) -> u64 = "XCreateIC";
+    priv fn x_letters(ic: u64, event: u64, to: u64, n: i32, sign: u64, how: u64) -> i32 = "Xutf8LookupString";
+    priv fn x_pointer(d: u64, shape: u32) -> u64 = "XCreateFontCursor";
+    priv fn x_pointer_set(d: u64, w: u64, c: u64) -> i32 = "XDefineCursor";
+    priv fn x_send(d: u64, w: u64, pass: i32, what: i64, event: u64) -> i32 = "XSendEvent";
+    priv fn x_clip_take(d: u64, name: u64, w: u64, time: u64) -> i32 = "XSetSelectionOwner";
+    priv fn x_clip_owner(d: u64, name: u64) -> u64 = "XGetSelectionOwner";
+    priv fn x_clip_ask(d: u64, name: u64, kind: u64, to: u64, w: u64, time: u64) -> i32 = "XConvertSelection";
+    priv fn x_found(d: u64, w: u64, kind: i32, event: u64) -> i32 = "XCheckTypedWindowEvent";
+    priv fn x_free(p: u64) -> i32 = "XFree";
 }
 
 /// Text as C wants it, with a 0 behind it. Windows' strokes in paths are turned.
@@ -191,3 +230,51 @@ fn Board.get(b: Board, n: u64) -> i64 needs { std.Unsafe } { std.ffi.Ptr.from_ra
 fn Board.set(b: Board, n: u64, v: i64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<i64>(b.place + n * 8).write(v) }
 fn Board.words(b: Board) -> str needs { std.Unsafe } { get_words(b.place + 1024, 4000) }
 fn Board.say(b: Board, s: str) needs { std.Unsafe } { let z = zero(s); for i in 0..std.num.min(z.len(), 3999) { std.ffi.MutPtr.from_raw<u8>(b.place + 1024 + i).write(z[i]) }; std.ffi.MutPtr.from_raw<u8>(b.place + 1024 + 3999).write(0u8) }
+
+/// Starts another copy of this program with these words, in which names stand in double quotes. Gives its number, or 0.
+/// Every name goes through the shell in single quotes, whatever is in it.
+priv fn start_copy(m: u64, words: str) -> u64 needs { Os, std.Unsafe } {
+    let (line, inside) = (quoted(own_path(m)), false)
+    for p in words.split("\"") {
+        if inside { line.push(" ${quoted(p)}") } else { for w in p.split(" ") { if w != "" { line.push(" ${quoted(w)}") } } }
+        inside = !inside
+    }
+    std.num.parse_u64(run_words("$line > /dev/null 2>&1 < /dev/null & echo $$!").trim()) ?? 0
+}
+priv fn has_ended(p: u64) -> bool needs { Os } { p == 0 || Os.tell(p.to_i32(), 0i32) != 0i32 }
+/// Waits until a copy of the program has ended, `ms` at most.
+priv fn job_wait(p: u64, ms: u32) needs { Os } { for _ in 0..(ms / 20u32).to_u64() { if has_ended(p) { return }; let _ = Os.nap(20000u32) } }
+/// Nothing has to be given back here.
+priv fn job_end(p: u64) { }
+/// Only these two are asked for: films and pictures.
+priv fn known_folder(m: u64, id: (u64, u64)) -> str needs { Os, std.Unsafe } { run_words("xdg-user-dir ${if id.0 == 0x455B99B518989B1Du64 { "VIDEOS" } else { "PICTURES" }} 2> /dev/null").trim().clone() }
+/// Shows the folder of this file.
+priv fn reveal(m: u64, name: str) needs { Os, std.Unsafe } { let _ = run_words("xdg-open ${quoted(folder_of(name))} > /dev/null 2>&1 < /dev/null &") }
+
+/// The desktop's own windows for files: Zenity, as GNOME and most others have it, or KDialog of KDE. `kinds` is a list like "Videos|*.mp4;*.mov|".
+priv fn ask_file(m: u64, h: u64, save: bool, kinds: str, name: str, folder: str, tail: str) -> Option<str> needs { Os, std.Unsafe } {
+    let parts = kinds.split("|")
+    let (what, ends) = (parts[0].clone(), if parts.len() > 1 { parts[1].replace(";", " ") } else { "*" })
+    let start = "${if folder == "" { "." } else { folder.replace("\\", "/") }}/$name"
+    let save_z = if save { "--save --confirm-overwrite" } else { "" }
+    let out = run_words("if command -v zenity > /dev/null; then zenity --file-selection $save_z --filename=${quoted(start)} --file-filter=${quoted("$what | $ends")} 2> /dev/null; else kdialog ${if save { "--getsavefilename" } else { "--getopenfilename" }} ${quoted(start)} ${quoted("$ends|$what")} 2> /dev/null; fi").trim_end()
+    if out == "" { return .None }
+    if save && tail != "" && !out.lower().ends_with(".$tail") { .Some("$out.$tail") } else { .Some(out.clone()) }
+}
+priv fn ask_folder(m: u64, h: u64) -> Option<str> needs { Os, Com, std.Unsafe } {
+    let out = run_words("if command -v zenity > /dev/null; then zenity --file-selection --directory 2> /dev/null; else kdialog --getexistingdirectory 2> /dev/null; fi").trim_end()
+    if out == "" { .None } else { .Some(out.clone()) }
+}
+priv fn ask_colour(m: u64, h: u64, now: u32) -> Option<u32> needs { Os, std.Unsafe } {
+    let start = "rgb(${(now >> 16u32) & 255u32},${(now >> 8u32) & 255u32},${now & 255u32})"
+    let out = run_words("if command -v zenity > /dev/null; then zenity --color-selection --color=${quoted(start)} 2> /dev/null; else kdialog --getcolor 2> /dev/null; fi").trim().clone()
+    if out.starts_with("#") && out.len() >= 7 { return .Some(css_colour(out[0..7])) }
+    // rgb(1,2,3) or rgba(1,2,3,1)
+    let (n, all): (u32, Vec<u32>) = (0u32, [])
+    let on = false
+    for b in std.bytes.of_str(out).view_of() {
+        if b >= 48u8 && b <= 57u8 { n = std.num.min(n * 10u32 + (b - 48u8).to_u32(), 9999u32); on = true } else if on { all.push(n); n = 0u32; on = false }
+    }
+    if all.len() < 3 { return .None }
+    .Some(0xff000000u32 | (std.num.min(all[0], 255u32) << 16u32) | (std.num.min(all[1], 255u32) << 8u32) | std.num.min(all[2], 255u32))
+}

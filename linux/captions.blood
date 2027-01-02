@@ -1,0 +1,35 @@
+/// Fetches the speech model and writes captions, in a copy of the program, so that the window goes on.
+namespace bloodscreen
+
+/// The file as it was in this very state of the repository, so that later changes there cannot change it. The same as in `src/film/model.blood`.
+priv const MODEL_ADDRESS: str = "https://raw.githubusercontent.com/tuancookiez-hub/bloodscreen/4df6ac6a16ca39481046175fa4733fb545f502d9/assets/speech/whisper-tiny.bin"
+priv const MODEL_PRINT: str = "05cabf5758cf0d49fa12e9df048a6f71ecaad02b9f5b447a070d543fc5e555f3"
+priv const NO_MODEL: str = "The speech model could not be downloaded. Check the internet connection and try again."
+
+priv fn model_place(m: u64) -> Option<str> needs { Os, std.Unsafe } { let f = "${data_folder(m)}/whisper-tiny.bin"; if file_exists(m, f) { .Some(f) } else { .None } }
+/// What is not exactly the model is not kept.
+priv fn model_fetch(m: u64, file: str, b: Board) -> bool needs { Os, std.Unsafe } {
+    b.set(JOB_FETCH, 1)
+    let good = fetch_file(m, MODEL_ADDRESS, "$file.part") && run_words("sha256sum ${quoted("$file.part")}").starts_with(MODEL_PRINT) && swap_file(m, "$file.part", file)
+    b.set(JOB_FETCH, 0)
+    if !good { delete_file(m, "$file.part") }
+    good
+}
+/// captions FILM OUT.txt BOARD: writes what is said, a line for each phrase with its times in milliseconds.
+priv fn captions(a: Vec<str>) -> u8 needs { Os, Com, std.Unsafe, std.sys.Stdio, std.tasks.Tasks } {
+    let m = Os.memory(BIG)
+    let .Some(b) = board_open(m, a[3]) else { return 1u8 }
+    let sound = source_open(m, a[1])
+    let long = hns(run_words("ffprobe -v quiet -show_entries format=duration -of csv=p=0 ${quoted(a[1].replace("\\", "/"))} < /dev/null")) ?? 0i64
+    sound.need(m, 0, 4800)
+    if sound.end() < 9600 { b.say("This film has no sound."); b.set(JOB_END, JOB_BAD); return 1u8 }
+    let model = "${data_folder(m)}/whisper-tiny.bin"
+    if model_place(m) is .None && !model_fetch(m, model, b) { b.say(NO_MODEL); b.set(JOB_END, JOB_BAD); return 1u8 }
+    let .Some(s) = speech_open(m, model) else { b.say("The speech model is missing."); b.set(JOB_END, JOB_BAD); return 1u8 }
+    let x = hearing_new(move sound)
+    let text = ""
+    for p in s.listen(m, mut x, long / 10000000, b) { text.push("${whole(p.from * 1000.0)}\t${whole(p.to * 1000.0)}\t${p.text}\n") }
+    let good = write_words(m, a[2], text)
+    b.set(JOB_END, if good { JOB_GOOD } else { JOB_BAD })
+    if good { 0u8 } else { 1u8 }
+}

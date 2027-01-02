@@ -457,3 +457,7 @@ priv fn captions_of(list: Vec<Phrase>, least: u64, most: u64) -> Vec<Phrase> {
     for i in 1..out.len() { if out[i - 1].to > out[i].from { out[i - 1].to = std.f64.max(out[i].from, out[i - 1].from + 0.02) } }
     out
 }
+
+// Numbers in a file, the small end first.
+priv fn word_at(b: Vec<u8>, i: u64) -> u64 { b[i].to_u64() | (b[i + 1].to_u64() << 8) }
+priv fn long_at(b: Vec<u8>, i: u64) -> u64 { word_at(b, i) | (word_at(b, i + 2) << 16) }

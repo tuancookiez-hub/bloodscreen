@@ -1,8 +1,6 @@
 /// `seal`: the compiler cannot give a program an icon, so it makes the finished copy of itself.
 namespace bloodscreen
 
-priv fn word_at(b: Vec<u8>, i: u64) -> u64 { b[i].to_u64() | (b[i + 1].to_u64() << 8) }
-priv fn long_at(b: Vec<u8>, i: u64) -> u64 { word_at(b, i) | (word_at(b, i + 2) << 16) }
 priv fn seal(m: u64, icon_name: str, out: str) -> bool needs { Os, std.Unsafe } {
     let .Some(program) = read_file(m, own_path(m)) else { return false }
     let .Some(icon) = read_file(m, icon_name) else { return false }

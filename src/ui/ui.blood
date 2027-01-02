@@ -285,6 +285,4 @@ fn Ui.pointed(mut u: Ui) -> bool needs { Os, std.Unsafe } {
     if u.x >= 0.0 && !u.down { u.x = -1.0; u.y = -1.0; u.again = true }
     false
 }
-
-
-
+fn Ui.come_up(u: Ui) needs { Os } { let _ = Os.show(u.h, 5i32); let _ = Os.to_front(u.h) }

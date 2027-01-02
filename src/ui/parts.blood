@@ -162,19 +162,14 @@ fn Ui.field(mut u: Ui, id: str, b: Box, text: str, many: bool) -> Option<str> ne
     let f = u.c.style(13.0, 400i32, false, UI_FONT, 0i32, many)
     let room = b.shrink(8.0)
     let m = u.c.m
-    let n = put_text(m + TEXT, TEXT_ROOM, text)
-    if Com.c6(at(u.c.writer, DW_LAYOUT), u.c.writer, m + TEXT, n, f, fb(room.w), fb(room.h), m + OUT) < 0i32 { return .None }
-    let l = get_long(m + OUT)
-    defer let_go(l)
-    let _ = Com.c1(at(l, TF_DOWN), l, if many { 0 } else { 2 })
+    let l = u.c.lines(f, room, text, many)
+    if l == 0 { return .None }
+    defer lines_end(l)
     if u.over(b) && u.active == "" { u.pointer = 32513 }
     if u.hit && u.over(b) {
         u.focus = id.clone()
         u.all = u.twice
-        let _ = Com.hit(at(l, TL_HIT), l, (u.x - room.x).to_f32(), (u.y - room.y).to_f32(), m + LIST, m + LIST + 4, m + LIST + 8)
-        // Counted in units of Windows, kept in bytes.
-        let want = get(m + LIST + 8).to_u64() + (if get(m + LIST) != 0u32 { 1 } else { 0 })
-        u.caret = bytes_at(text, want)
+        u.caret = u.c.lines_at(l, text, u.x - room.x, u.y - room.y)
         on = true
     } else if u.hit && on { u.focus = ""; on = false }
     let s = text.clone()
@@ -214,19 +209,15 @@ fn Ui.field(mut u: Ui, id: str, b: Box, text: str, many: bool) -> Option<str> ne
     }
     u.c.clip(b.shrink(2.0))
     if on && u.all && s.len() > 0 { u.c.fill(room, faint(u.t.main, 0.5)) }
-    u.c.colour(u.t.ink)
-    put_f(m, room.x); put_f(m + 4, room.y)
-    let _ = Com.c4(at(u.c.pen, DC_LAYOUT), u.c.pen, get_long(m), l, u.c.ink, 0)
+    u.c.lines_draw(l, room, u.t.ink)
     if on && !changed {
-        let _ = Com.c5(at(l, TL_RANGE_METRICS), l, units_at(s, u.caret), 0, m + LIST, m + LIST + 4, m + LIST + 16)
-        u.c.fill(box(room.x + get_f(m + LIST), room.y + get_f(m + LIST + 4), 1.5, 17.0), u.t.bright)
+        let p = u.c.lines_caret(l, s, u.caret)
+        u.c.fill(box(room.x + p.0, room.y + p.1, 1.5, 17.0), u.t.bright)
     }
     u.c.clip_end()
     if changed { .Some(s) } else { .None }
 }
 priv fn step_back(s: str, i: u64) -> u64 { if i == 0 { return 0 }; let p = i - 1; while p > 0 && (s.byte(p) & 0xC0u8) == 0x80u8 { p = p - 1 }; p }
-priv fn bytes_at(s: str, units: u64) -> u64 { let (i, n) = (0u64, 0u64); while i < s.len() && n < units { let d = std.text.decode_char(s, i); i = i + d.len; n = n + if d.c >= 0x10000u32 { 2 } else { 1 } }; i }
-priv fn units_at(s: str, bytes: u64) -> u64 { let (i, n) = (0u64, 0u64); while i < s.len() && i < bytes { let d = std.text.decode_char(s, i); i = i + d.len; n = n + if d.c >= 0x10000u32 { 2 } else { 1 } }; n }
 priv fn clock_text(ms: f64) -> str {
     let t = std.f64.max(ms, 0.0).to_u64()
     let (minutes, seconds, tenths) = (t / 60000, t / 1000 % 60, t / 100 % 10)

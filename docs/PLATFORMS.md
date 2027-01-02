@@ -33,26 +33,26 @@ The same split is used by Bloodshot (one core, a host for each system) and by Bl
 
 ## Shared ground
 
-- [~] Shared code apart from Windows code: the film engine is, the editor is not yet
+- [x] Shared code apart from Windows code: the film engine and the editor
 - [x] Windows still checks, passes its 27 tests and builds after the split (owner's PC)
 - [x] `tools/assemble.py` (builds in Docker)
 
 ## Linux
 
-- [~] Files, time and the board they share (Docker). Starting other copies of the program is open
+- [~] Files, time and the board they share (Docker). Starting other copies of the program is only compiled
 - [x] Drawing: shapes, pictures, text, shadows and blur (Docker, compared with Windows)
 - [x] Reading films (Docker, MP4 with H.264)
 - [x] Writing films with sound, and GIF (Docker)
 - [x] `still` and `export` give the same picture as Windows: 97 to 99 % alike, other fonts apart
 - [ ] Export is quick enough: 55 s for a restless film of 7.5 s (151 s at first), Windows needs 3.4 s. Cairo draws on one core; next is to share the film out over all cores
-- [ ] Signs on the buttons: Windows' icon font is not on Linux
-- [ ] The editor: window, mouse, keys, clipboard, file dialogs
-- [ ] Sound while playing
+- [~] Signs on the buttons: Microsoft's Fluent icons (MIT), cut down to 70 by `tools/signs.py`
+- [~] The editor: window, mouse, keys, clipboard, file dialogs (Zenity or KDialog). Missing: files dropped on the window
+- [~] Sound while playing
 - [ ] Recording the screen, a window, sound, microphone and webcam on X11
 - [ ] Recording on Wayland
 - [ ] The path of the pointer, for automatic zooms
 - [ ] Screenshots
-- [ ] Captions
+- [~] Captions, with the speech model fetched by curl
 - [ ] arm64, as asked for in issue #3
 
 ## macOS

@@ -55,7 +55,7 @@ priv fn editor_new(move s: Session) -> Editor {
     let (saved, length) = (write_project(s.project), s.length)
     Editor { s, steady: l, saved, wide: length }
 }
-fn Editor.close(mut e: Editor, m: u64) needs { Os, Com, std.Unsafe } { e.player.stop(); e.strip_close(); if e.src.len() > 0 { e.src[0].close(); e.src.clear() }; drop_sheet(mut e.preview); if e.ears.len() > 0 { e.ears[0].set(JOB_HALT, 1); let _ = Os.wait_for(e.ear_job, 8000u32); delete_file(m, e.ear_file) }; e.s.close(); if e.board.len() > 0 { e.board[0].set(JOB_HALT, 1); let _ = Os.wait_for(e.job, 5000u32); delete_file(m, e.plan) } }
+fn Editor.close(mut e: Editor, m: u64) needs { Os, Com, std.Unsafe } { e.player.stop(); e.strip_close(); if e.src.len() > 0 { e.src[0].close(); e.src.clear() }; drop_sheet(mut e.preview); if e.ears.len() > 0 { e.ears[0].set(JOB_HALT, 1); job_wait(e.ear_job, 8000u32); delete_file(m, e.ear_file) }; e.s.close(); if e.board.len() > 0 { e.board[0].set(JOB_HALT, 1); job_wait(e.job, 5000u32); delete_file(m, e.plan) } }
 fn Editor.touch(mut e: Editor) { e.touched = true; e.drawn = false }
 fn Editor.say(mut e: Editor, m: u64, s: str) needs { Os, std.Unsafe } { e.said = s.clone(); e.said_at = now_s(m) }
 /// Keeps the state before a change, once the mouse is let go.
@@ -242,7 +242,7 @@ fn Editor.hearing(mut e: Editor, m: u64, c: Conf) -> bool needs { Os, std.Unsafe
     let (state, words, stopped) = (e.ears[0].get(JOB_END), e.ears[0].words(), e.ears[0].get(JOB_HALT) == 1)
     let text = read_words(m, e.ear_file) ?? ""
     delete_file(m, e.ear_file)
-    let _ = Os.close_handle(e.ear_job)
+    job_end(e.ear_job)
     e.ears[0].close(); e.ears.clear()
     if stopped { return true }
     if state != JOB_GOOD { e.say(m, if words != "" { words } else { "Could not generate captions." }); return true }
@@ -303,7 +303,7 @@ fn Editor.watch(mut e: Editor, m: u64) -> bool needs { Os, std.Unsafe } {
     delete_file(m, e.plan)
     e.say(m, if state == JOB_GOOD { "Exported: ${name_of(e.out)}" } else if words == "stopped" { "Export stopped." } else if words != "" { words } else { "The export broke off." })
     e.name = if state == JOB_GOOD { e.out.clone() } else { "" }
-    let _ = Os.close_handle(e.job)
+    job_end(e.job)
     e.board[0].close(); e.board.clear()
     true
 }
@@ -388,7 +388,6 @@ fn Editor.show(mut e: Editor, mut u: Ui) -> u64 needs { Os, Com, std.Unsafe } {
     if u.up || (!u.down && e.touched) { e.settle() }
     wish
 }
-priv fn reveal(m: u64, name: str) needs { Os, std.Unsafe } { let _ = put_text(m + TEXT, TEXT_ROOM, "explorer.exe"); let _ = put_text(m + TEXT2, TEXT_ROOM, "/select,\"$name\""); let _ = Os.run_file(0, 0, m + TEXT, m + TEXT2, 0, 1i32) }
 
 /// Keyframes are marks on the time line that parts and the red line hold on to. They are not kept in the project, as in OpenScreen.
 fn Editor.add_mark(mut e: Editor) { let t = std.f64.round(e.t); for k in e.marks { if std.f64.abs(k - t) < 1.0 { return } }; e.marks.push(t); e.mark = t }

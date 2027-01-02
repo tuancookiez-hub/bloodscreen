@@ -463,3 +463,30 @@ fn Card.png(mut c: Card, w: u64, h: u64, data: Vec<u32>) -> Vec<u8> needs { Os, 
     whole.slice(0, std.num.min(i, n))
 }
 fn Card.save(mut c: Card, s: Sheet, name: str) -> bool needs { Os, Com, std.Unsafe } { let p = c.read(s); let b = c.png(s.w.to_u64(), s.h.to_u64(), p); b.len() > 0 && write_file(c.m, name, b.view_of()) }
+/// Text in a field, ready to be drawn and asked where its letters are. Give it back with `lines_end`.
+fn Card.lines(mut c: Card, f: u64, room: Box, text: str, many: bool) -> u64 needs { Com, std.Unsafe } {
+    let n = put_text(c.m + TEXT, TEXT_ROOM, text)
+    if Com.c6(at(c.writer, DW_LAYOUT), c.writer, c.m + TEXT, n, f, fb(room.w), fb(room.h), c.m + OUT) < 0i32 { return 0 }
+    let l = get_long(c.m + OUT)
+    let _ = Com.c1(at(l, TF_DOWN), l, if many { 0 } else { 2 })
+    l
+}
+priv fn lines_end(l: u64) needs { Com, std.Unsafe } { let_go(l) }
+/// The place in `text`, in bytes, that is at this point. Windows counts in units of its own.
+fn Card.lines_at(c: Card, l: u64, text: str, x: f64, y: f64) -> u64 needs { Com, std.Unsafe } {
+    let a = c.m + LIST
+    let _ = Com.hit(at(l, TL_HIT), l, x.to_f32(), y.to_f32(), a, a + 4, a + 8)
+    bytes_at(text, get(a + 8).to_u64() + (if get(a) != 0u32 { 1 } else { 0 }))
+}
+fn Card.lines_caret(c: Card, l: u64, text: str, caret: u64) -> (f64, f64) needs { Com, std.Unsafe } {
+    let a = c.m + LIST
+    let _ = Com.c5(at(l, TL_RANGE_METRICS), l, units_at(text, caret), 0, a, a + 4, a + 16)
+    (get_f(a), get_f(a + 4))
+}
+fn Card.lines_draw(c: Card, l: u64, room: Box, colour: u32) needs { Com, std.Unsafe } {
+    c.colour(colour)
+    put_f(c.m, room.x); put_f(c.m + 4, room.y)
+    let _ = Com.c4(at(c.pen, DC_LAYOUT), c.pen, get_long(c.m), l, c.ink, 0)
+}
+priv fn bytes_at(s: str, units: u64) -> u64 { let (i, n) = (0u64, 0u64); while i < s.len() && n < units { let d = std.text.decode_char(s, i); i = i + d.len; n = n + if d.c >= 0x10000u32 { 2 } else { 1 } }; i }
+priv fn units_at(s: str, bytes: u64) -> u64 { let (i, n) = (0u64, 0u64); while i < s.len() && i < bytes { let d = std.text.decode_char(s, i); i = i + d.len; n = n + if d.c >= 0x10000u32 { 2 } else { 1 } }; n }
