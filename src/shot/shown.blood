@@ -411,7 +411,7 @@ priv fn run_paper(mut u: Ui, bitmap: u64, w: f64, h: f64, name: str) needs { Os,
     drop_sheet(mut p.base)
     u.shut()
 }
-/// Puts the next picture in the place of this one. The window stays where it is and as large as it is, and so do the chosen tool and colour.
+/// Puts the next picture in the place of this one. The window comes to the screen the user works on. On that one it stays where it is, and so do the chosen tool and colour.
 fn Paper.take(mut p: Paper, mut u: Ui, from: u64) needs { Os, Com, std.Unsafe } {
     let m = u.c.m
     let _ = put_text(m + TEXT, 200, "Local\\bloodscreen-next-$from")
@@ -421,6 +421,7 @@ fn Paper.take(mut p: Paper, mut u: Ui, from: u64) needs { Os, Com, std.Unsafe } 
     if at != 0 && get(at) == 0u32 && get_long(at + 8) > 0 {
         put(at, HAND_SEEN)
         let _ = Os.show(u.h, if Os.minimised(u.h) != 0i32 { 9i32 } else { 5i32 })
+        u.come_here()
         let _ = Os.to_front(u.h)
         p.done()
         // Left as it is, it keeps its drawing. The new picture is saved and copied all the same.

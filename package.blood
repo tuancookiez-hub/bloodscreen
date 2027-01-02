@@ -1,6 +1,6 @@
 Package {
     name: "bloodscreen"
-    version: "0.2.4"
+    version: "0.2.5"
     entry: "bloodscreen.main"
     // Only Windows' own libraries, and no C. urlmon fetches a Google font when the user adds one, wininet the speech model when
     // captions are first asked for, and nothing else goes online.

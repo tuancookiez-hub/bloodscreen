@@ -200,3 +200,11 @@ test "the eraser changes nothing where nothing is, and one pull comes back toget
 test "whether new recordings zoom by themselves is remembered" {
     assert(conf_parse("").wand && !conf_parse(conf_text(Conf { wand: false })).wand && conf_parse(conf_text(Conf {})).wand)
 }
+test "a window goes to another screen whole, and as large as that one shows things" {
+    let (a, b) = (Spot { w: 3440i32, h: 1376i32 }, Spot { x: 3440i32, w: 1920i32, h: 1016i32 })
+    assert(moved_to(Spot { x: 100i32, y: 50i32, w: 1060i32, h: 600i32 }, a, b, 1.0) == Spot { x: 3540i32, y: 50i32, w: 1060i32, h: 600i32 })
+    // Too far to the right and too high for the smaller one.
+    assert(moved_to(Spot { x: 1940i32, y: 400i32, w: 1500i32, h: 1100i32 }, a, b, 1.0) == Spot { x: 3860i32, y: 0i32, w: 1500i32, h: 1016i32 })
+    // A screen at the left, which begins below 0 and shows all half as large again.
+    assert(moved_to(Spot { x: 10i32, y: 20i32, w: 1000i32, h: 500i32 }, a, Spot { x: -2560i32, y: -200i32, w: 2560i32, h: 1400i32 }, 1.5) == Spot { x: -2545i32, y: -170i32, w: 1500i32, h: 750i32 })
+}

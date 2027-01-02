@@ -19,6 +19,38 @@ fn Ui.outer(u: Ui) -> Spot needs { Os, std.Unsafe } {
 }
 fn Ui.screen(u: Ui) -> Spot needs { Os, std.Unsafe } { spot_of(bounds_of(u.c.m, Os.monitor_of(u.h, 2u32), false)) }
 
+priv fn scaled(v: i32, k: f64) -> i32 { std.f64.round(v.to_f64() * k).to_i32() }
+/// Where a window goes on another screen: as far from the edges as it was, as large as that screen shows things, and wholly on it.
+/// `from` and `to` are the free places of the two screens, and `k` is how much larger the new one shows things.
+priv fn moved_to(w: Spot, from: Spot, to: Spot, k: f64) -> Spot {
+    let (wide, high) = (std.num.min(scaled(w.w, k), to.w), std.num.min(scaled(w.h, k), to.h))
+    Spot { x: inside_of(to.x + scaled(w.x - from.x, k), to.x, to.w - wide), y: inside_of(to.y + scaled(w.y - from.y, k), to.y, to.h - high), w: wide, h: high }
+}
+/// A screen without its taskbar, and how large it shows things.
+priv fn free_place(m: u64, screen: u64) -> (Spot, f64) needs { Os, std.Unsafe } {
+    put(m + LIST, 40u32)
+    let _ = Os.monitor_info(screen, m + LIST)
+    let (x, y) = (get_i(m + LIST + 20), get_i(m + LIST + 24))
+    let s = Spot { x, y, w: get_i(m + LIST + 28) - x, h: get_i(m + LIST + 32) - y }
+    let _ = Os.monitor_dpi(screen, 0i32, m + OUT, m + OUT + 4)
+    (s, std.f64.max(get(m + OUT).to_f64(), 96.0) / 96.0)
+}
+/// Brings the window to the screen where the pointer is. On that one already, it stays as it is.
+fn Ui.come_here(mut u: Ui) needs { Os, std.Unsafe } {
+    let m = u.c.m
+    if Os.pointer(m + OUT) == 0i32 { return }
+    let (here, was) = (Os.monitor_at(get_long(m + OUT), 2u32), Os.monitor_of(u.h, 2u32))
+    if here == 0 || was == 0 || here == was { return }
+    // One that fills its screen fills the other as well, and has its old size there when it is made smaller.
+    let full = (Os.window_style(u.h, -16i32) & 0x01000000i64) != 0i64
+    if full { let _ = Os.show(u.h, 4i32) }
+    let ((from, k0), (to, k1)) = (free_place(m, was), free_place(m, here))
+    let s = moved_to(u.outer(), from, to, k1 / k0)
+    let _ = Os.place(u.h, 0i64, s.x, s.y, s.w, s.h, 0x14u32)
+    if full { let _ = Os.show(u.h, 3i32) }
+    u.again = true
+}
+
 fn Bar.usual(b: Bar) -> f64 { if b.small { COMPACT } else { NORMAL } }
 /// The bar's length as it is needed now. While it records there is less on it.
 fn Bar.long(b: Bar) -> f64 {
